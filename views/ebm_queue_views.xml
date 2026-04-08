@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- List view -->
+    <record id="ebm_queue_list_view" model="ir.ui.view">
+        <field name="name">ebm.queue.list</field>
+        <field name="model">ebm.queue</field>
+        <field name="arch" type="xml">
+            <list string="EBM Queue" default_order="create_date asc"
+                  decoration-danger="status == 'dead'"
+                  decoration-warning="status in ('retry','processing')"
+                  decoration-success="status == 'sent'"
+                  decoration-muted="status == 'cancelled'">
+                <field name="create_date" string="Queued At"/>
+                <field name="ref"/>
+                <field name="operation"/>
+                <field name="company_id"/>
+                <field name="status" widget="badge"
+                       decoration-success="status == 'sent'"
+                       decoration-warning="status in ('pending','processing','retry')"
+                       decoration-danger="status == 'dead'"
+                       decoration-muted="status == 'cancelled'"/>
+                <field name="retry_count"/>
+                <field name="next_retry_at" optional="show"/>
+                <field name="ebm_rcpt_no" optional="show"/>
+                <field name="move_id" optional="show"/>
+                <field name="picking_id" optional="show"/>
+                <field name="pos_order_id" optional="show"/>
+                <field name="last_error" optional="hide"/>
+                <button name="action_retry_now" type="object"
+                        string="Retry Now" icon="fa-refresh"
+                        invisible="status not in ['dead','retry']"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form view -->
+    <record id="ebm_queue_form_view" model="ir.ui.view">
+        <field name="name">ebm.queue.form</field>
+        <field name="model">ebm.queue</field>
+        <field name="arch" type="xml">
+            <form string="EBM Queue Entry">
+                <header>
+                    <button name="action_retry_now" type="object"
+                            string="Force Retry" class="btn-primary"
+                            invisible="status not in ['dead','retry','pending']"/>
+                    <button name="action_mark_not_required" type="object"
+                            string="Cancel (Not Required)" class="btn-secondary"
+                            confirm="This will mark the item as cancelled. Continue?"
+                            invisible="status in ('sent','cancelled')"/>
+                    <field name="status" widget="statusbar"
+                           statusbar_visible="pending,processing,sent,cancelled"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Queue Info">
+                            <field name="ref"/>
+                            <field name="operation"/>
+                            <field name="company_id"/>
+                            <field name="retry_count"/>
+                            <field name="next_retry_at" invisible="status != 'retry'"/>
+                        </group>
+                        <group string="Related Document">
+                            <field name="move_id"/>
+                            <field name="picking_id"/>
+                            <field name="pos_order_id"/>
+                        </group>
+                    </group>
+                    <group string="EBM Receipt" invisible="not ebm_rcpt_no">
+                        <field name="ebm_rcpt_no"/>
+                        <field name="ebm_intrl_data"/>
+                        <field name="ebm_rcpt_sign"/>
+                        <field name="ebm_vsdc_rcpt_date"/>
+                    </group>
+                    <group string="Error Details" invisible="not last_error">
+                        <field name="last_error" nolabel="1" readonly="1"/>
+                    </group>
+                    <group string="Payload (JSON)" groups="base.group_system">
+                        <field name="payload_json" nolabel="1" readonly="1" widget="text"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Action — domain replaces search_default_pending context
+         since the custom search view caused Odoo 17 arch validation
+         errors on fresh install of new models -->
+    <record id="action_ebm_queue" model="ir.actions.act_window">
+        <field name="name">EBM Submission Queue</field>
+        <field name="res_model">ebm.queue</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('status', 'not in', ['sent', 'cancelled'])]</field>
+        <field name="context">{'search_default_status': 'pending'}</field>
+    </record>
+
+</odoo>

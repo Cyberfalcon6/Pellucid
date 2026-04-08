@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+<t t-name="rra_ebm.DashboardTemplate" owl="1">
+    <div class="o_ebm_dashboard">
+
+        <!-- ── Loading ──────────────────────────────────────────────────── -->
+        <t t-if="state.loading">
+            <div class="o_ebm_loading">
+                <i class="fa fa-spinner fa-spin fa-2x"/>
+                <p>Loading EBM data…</p>
+            </div>
+        </t>
+
+        <t t-else="">
+
+            <!-- ── Header ───────────────────────────────────────────────── -->
+            <div class="o_ebm_header">
+                <div class="o_ebm_header_left">
+                    <h2>RRA EBM Dashboard</h2>
+                    <span class="o_ebm_refresh_time">
+                        Last refreshed: <t t-esc="state.lastRefresh"/>
+                        <button class="btn btn-sm btn-link" t-on-click="_load">
+                            <i class="fa fa-refresh"/> Refresh
+                        </button>
+                    </span>
+                </div>
+            </div>
+
+            <!-- ── KPI Cards ─────────────────────────────────────────────── -->
+            <div class="o_ebm_kpi_row">
+
+                <div class="o_ebm_kpi_card o_ebm_kpi_success" t-on-click="openSentToday">
+                    <div class="o_ebm_kpi_value">
+                        <t t-esc="state.kpis.sent_today ?? 0"/>
+                    </div>
+                    <div class="o_ebm_kpi_label">Sent Today</div>
+                </div>
+
+                <div class="o_ebm_kpi_card o_ebm_kpi_warning" t-on-click="openPending">
+                    <div class="o_ebm_kpi_value">
+                        <t t-esc="state.kpis.pending_now ?? 0"/>
+                    </div>
+                    <div class="o_ebm_kpi_label">Pending / In Queue</div>
+                </div>
+
+                <div class="o_ebm_kpi_card o_ebm_kpi_danger" t-on-click="openFailed">
+                    <div class="o_ebm_kpi_value">
+                        <t t-esc="state.kpis.failed_total ?? 0"/>
+                    </div>
+                    <div class="o_ebm_kpi_label">Failed (all time)</div>
+                </div>
+
+                <div class="o_ebm_kpi_card o_ebm_kpi_info">
+                    <div class="o_ebm_kpi_value">
+                        <t t-esc="state.kpis.active_companies ?? 0"/>
+                    </div>
+                    <div class="o_ebm_kpi_label">Active Companies</div>
+                </div>
+
+            </div>
+
+            <!-- ── Per-company table ──────────────────────────────────────── -->
+            <div class="o_ebm_section">
+                <h4 class="o_ebm_section_title">Company / Branch Status</h4>
+                <table class="o_ebm_table">
+                    <thead>
+                        <tr>
+                            <th>Company</th>
+                            <th>Status</th>
+                            <th>Sent Today</th>
+                            <th>Pending</th>
+                            <th>Failed</th>
+                            <th>Last Code Sync</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <t t-if="state.companies.length === 0">
+                            <tr>
+                                <td colspan="6" class="o_ebm_empty">
+                                    No EBM-enabled companies found.
+                                </td>
+                            </tr>
+                        </t>
+                        <t t-foreach="state.companies" t-as="co" t-key="co.id">
+                            <tr>
+                                <td class="o_ebm_company_name">
+                                    <t t-esc="co.name"/>
+                                </td>
+                                <td>
+                                    <span t-attf-class="o_ebm_badge {{co.initialized ? 'o_ebm_badge_active' : 'o_ebm_badge_warning'}}">
+                                        <t t-esc="co.initialized ? 'Active' : 'Not Initialized'"/>
+                                    </span>
+                                </td>
+                                <td class="o_ebm_num o_ebm_success">
+                                    <t t-esc="co.sent_today"/>
+                                </td>
+                                <td class="o_ebm_num o_ebm_warn">
+                                    <t t-esc="co.pending_now"/>
+                                </td>
+                                <td class="o_ebm_num o_ebm_danger">
+                                    <t t-esc="co.failed_total"/>
+                                </td>
+                                <td class="o_ebm_muted">
+                                    <t t-esc="co.last_sync"/>
+                                </td>
+                            </tr>
+                        </t>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- ── Failing items ──────────────────────────────────────────── -->
+            <div class="o_ebm_section">
+                <h4 class="o_ebm_section_title">
+                    Failed Submissions
+                    <t t-if="state.failing.length > 0">
+                        <span class="o_ebm_badge o_ebm_badge_danger">
+                            <t t-esc="state.failing.length"/>
+                        </span>
+                    </t>
+                </h4>
+
+                <t t-if="state.failing.length === 0">
+                    <div class="o_ebm_empty_state">
+                        <i class="fa fa-check-circle fa-2x o_ebm_success"/>
+                        <p>No failed submissions. All clear.</p>
+                    </div>
+                </t>
+
+                <t t-else="">
+                    <table class="o_ebm_table">
+                        <thead>
+                            <tr>
+                                <th>Reference</th>
+                                <th>Operation</th>
+                                <th>Company</th>
+                                <th>Retries</th>
+                                <th>Last Error</th>
+                                <th>Failed At</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="state.failing" t-as="item" t-key="item.id">
+                                <tr>
+                                    <td class="o_ebm_ref">
+                                        <t t-esc="item.ref"/>
+                                    </td>
+                                    <td>
+                                        <span class="o_ebm_badge o_ebm_badge_op">
+                                            <t t-esc="item.operation"/>
+                                        </span>
+                                    </td>
+                                    <td><t t-esc="item.company"/></td>
+                                    <td class="o_ebm_num">
+                                        <t t-esc="item.retry_count"/>
+                                    </td>
+                                    <td class="o_ebm_error_text">
+                                        <t t-esc="item.last_error"/>
+                                    </td>
+                                    <td class="o_ebm_muted">
+                                        <t t-esc="fmtDate(item.write_date)"/>
+                                    </td>
+                                    <td>
+                                        <button
+                                            class="btn btn-sm btn-warning o_ebm_retry_btn"
+                                            t-on-click="() => retryItem(item.id)">
+                                            <i class="fa fa-refresh"/> Retry
+                                        </button>
+                                    </td>
+                                </tr>
+                            </t>
+                        </tbody>
+                    </table>
+                    <div class="o_ebm_view_all">
+                        <button class="btn btn-sm btn-link" t-on-click="openFailed">
+                            View all failed items →
+                        </button>
+                    </div>
+                </t>
+            </div>
+
+        </t>
+    </div>
+</t>
+
+</templates>

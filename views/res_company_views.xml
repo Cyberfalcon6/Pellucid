@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_company_form_ebm" model="ir.ui.view">
+        <field name="name">res.company.form.ebm</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@class='oe_button_box']" position="inside">
+                <button name="action_ebm_initialize"
+                        type="object"
+                        string="Connect to RRA / EBM"
+                        class="oe_stat_button"
+                        icon="fa-plug"
+                        invisible="ebm_initialized == True"/>
+                <button name="action_ebm_initialize"
+                        type="object"
+                        string="EBM: Active"
+                        class="oe_stat_button btn-success"
+                        icon="fa-check-circle"
+                        invisible="ebm_initialized == False"/>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="RRA EBM" name="ebm_config">
+                    <group string="EBM Connection">
+                        <group>
+                            <field name="ebm_enabled"/>
+                            <field name="ebm_environment"/>
+                            <field name="ebm_status" widget="badge"
+                                   decoration-success="ebm_status == 'active'"
+                                   decoration-warning="ebm_status == 'configured'"
+                                   decoration-danger="ebm_status == 'not_configured'"/>
+                        </group>
+                        <group>
+                            <field name="ebm_tin"/>
+                            <field name="ebm_branch_id"/>
+                            <field name="ebm_device_serial"/>
+                            <field name="ebm_vsdc_url"/>
+                        </group>
+                    </group>
+                    <group string="Sync Info" invisible="ebm_initialized == False">
+                        <field name="ebm_initialized" readonly="1"/>
+                        <field name="ebm_last_sync_dt" readonly="1"/>
+                        <button name="action_sync_codes"
+                                type="object"
+                                string="Sync Standard Codes from RRA"
+                                class="btn-secondary"
+                                icon="fa-refresh"
+                                invisible="ebm_initialized == False"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

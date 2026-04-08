@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <!-- EBM receipt data block (reusable) -->
+    <t t-name="rra_ebm_connector.EbmReceiptBlock">
+        <div class="ebm-receipt-block" style="border-top: 1px dashed #000; margin-top: 8px; padding-top: 8px; font-size: 11px;">
+            <div style="text-align:center; font-weight: bold; margin-bottom: 4px;">
+                *** RRA EBM RECEIPT ***
+            </div>
+            <t t-if="order.ebm_rcpt_no">
+                <div>Receipt No: <t t-esc="order.ebm_rcpt_no"/></div>
+            </t>
+            <t t-if="order.ebm_intrl_data">
+                <div>Internal Data: <t t-esc="order.ebm_intrl_data"/></div>
+            </t>
+            <t t-if="order.ebm_rcpt_sign">
+                <div>Signature: <t t-esc="order.ebm_rcpt_sign"/></div>
+            </t>
+            <t t-if="order.ebm_vsdc_rcpt_date">
+                <div>VSDC Date: <t t-esc="order.ebm_vsdc_rcpt_date"/></div>
+            </t>
+            <t t-if="!order.ebm_rcpt_no">
+                <div style="color: red; text-align: center;">
+                    EBM: Pending submission...
+                </div>
+            </t>
+        </div>
+    </t>
+
+    <!-- Fix C-5: Inherit the POS OrderReceipt and inject EBM block -->
+    <t t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('pos-receipt')]" position="inside">
+            <t t-call="rra_ebm_connector.EbmReceiptBlock">
+                <t t-set="order" t-value="props.data"/>
+            </t>
+        </xpath>
+    </t>
+
+</templates>

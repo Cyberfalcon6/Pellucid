@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="ebm_sync_codes_wizard_form_view" model="ir.ui.view">
+        <field name="name">ebm.sync.codes.wizard.form</field>
+        <field name="model">ebm.sync.codes.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Sync RRA Standard Codes">
+                <sheet>
+                    <div class="alert alert-info" role="alert" invisible="state == 'done'">
+                        This will pull the latest standard codes and item classification
+                        codes from the RRA EBM server via your VSDC.
+                    </div>
+                    <group invisible="state != 'done'">
+                        <field name="result_message" readonly="1" nolabel="1"/>
+                    </group>
+                    <group invisible="state == 'done'">
+                        <field name="company_id" readonly="1"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_sync" type="object"
+                            string="Sync Now" class="btn-primary"
+                            invisible="state == 'done'"/>
+                    <button string="Close" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

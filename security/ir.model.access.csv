@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_ebm_log_user,EBM Log User,model_ebm_log,account.group_account_user,1,0,0,0
+access_ebm_log_manager,EBM Log Manager,model_ebm_log,account.group_account_manager,1,0,1,0
+access_ebm_init_wizard_user,EBM Init Wizard User,model_ebm_init_wizard,base.group_user,1,1,1,1
+access_ebm_sync_wizard_user,EBM Sync Wizard User,model_ebm_sync_codes_wizard,base.group_user,1,1,1,1
+access_ebm_queue_user,EBM Queue User,model_ebm_queue,account.group_account_user,1,1,1,0
+access_ebm_queue_manager,EBM Queue Manager,model_ebm_queue,account.group_account_manager,1,1,1,1

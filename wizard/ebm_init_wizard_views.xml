@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="ebm_init_wizard_form_view" model="ir.ui.view">
+        <field name="name">ebm.init.wizard.form</field>
+        <field name="model">ebm.init.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Connect to RRA / EBM">
+                <sheet>
+                    <div class="alert alert-info" role="alert" invisible="state == 'done'">
+                        <strong>Before initializing:</strong> Ensure your VSDC WAR is deployed
+                        and running at the URL below, and that your TIN, Branch ID, and
+                        Device Serial Number have been approved by RRA via
+                        <a href="https://myrra.rra.gov.rw" target="_blank">myrra.rra.gov.rw</a>.
+                    </div>
+                    <div class="alert alert-success" role="alert"
+                         invisible="state != 'done' or '✅' not in (result_message or '')">
+                        <field name="result_message" readonly="1" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-danger" role="alert"
+                         invisible="state != 'done' or 'EBM error' not in (result_message or '')">
+                        <field name="result_message" readonly="1" nolabel="1"/>
+                    </div>
+                    <group string="EBM Credentials" invisible="state == 'done'">
+                        <group>
+                            <field name="company_id" readonly="1"/>
+                            <field name="tin" placeholder="e.g. 999993204"/>
+                            <field name="branch_id" placeholder="00"/>
+                            <field name="device_serial" placeholder="e.g. dvc999993204"/>
+                        </group>
+                        <group>
+                            <field name="vsdc_url" placeholder="http://localhost:8080"/>
+                            <field name="environment"/>
+                            <field name="sync_products"/>
+                        </group>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_initialize" type="object"
+                            string="Register Branch" class="btn-primary"
+                            invisible="state == 'done'"/>
+                    <button string="Close" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

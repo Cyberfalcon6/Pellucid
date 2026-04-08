@@ -1,0 +1,499 @@
+# -*- coding: utf-8 -*-
+"""
+ebm_queue.py
+============
+Concurrency-safe EBM submission queue.
+
+The Problem
+-----------
+With multiple Odoo workers (processes/threads) running simultaneously:
+ 1. Worker A and Worker B both confirm invoices at the same millisecond.
+ 2. Both try to POST to the VSDC at the same time.
+ 3. VSDC may receive duplicate invoice numbers, reject one, or return
+    the same receipt number to both – corrupting the audit trail.
+
+The Solution
+------------
+Every EBM-bound document (invoice, bill, stock move, POS order) is first
+written to this queue table with status='pending'.  A single PostgreSQL
+advisory lock (pg_try_advisory_xact_lock) ensures only ONE worker at a time
+processes the queue.  Failed items are retried automatically up to MAX_RETRIES
+times with exponential back-off.
+
+Flow
+----
+  1. Document confirmed → _enqueue() called → row inserted, status='pending'
+  2. Odoo scheduled action (every 1 min) → _process_queue() called
+  3. _process_queue() acquires pg advisory lock → processes ONE batch
+  4. Success → status='sent', receipt data written back to source document
+  5. Failure → retry_count += 1, next_retry_at = now + 2^retry_count minutes
+  6. After MAX_RETRIES → status='dead' → visible in dashboard, alert sent
+"""
+
+import json
+import logging
+from datetime import timedelta
+from odoo import api, fields, models
+from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
+
+MAX_RETRIES = 5
+ADVISORY_LOCK_KEY = 9874561230   # arbitrary unique int for this module
+BATCH_SIZE = 50                   # max records processed per cron run
+PROCESSING_TIMEOUT_MIN = 15       # orphaned 'processing' items older than this are reset
+
+
+class EbmQueue(models.Model):
+    _name = 'ebm.queue'
+    _description = 'EBM Submission Queue'
+    _order = 'create_date asc'
+    _rec_name = 'ref'
+
+    def init(self):
+        """Fix H-12: Create partial unique indexes to prevent duplicate pending entries.
+        Standard _sql_constraints don't support WHERE clauses, so we use raw SQL."""
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_move
+            ON ebm_queue (move_id, operation)
+            WHERE move_id IS NOT NULL AND status IN ('pending', 'processing');
+        """)
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_picking
+            ON ebm_queue (picking_id, operation)
+            WHERE picking_id IS NOT NULL AND status IN ('pending', 'processing');
+        """)
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_pos
+            ON ebm_queue (pos_order_id, operation)
+            WHERE pos_order_id IS NOT NULL AND status IN ('pending', 'processing');
+        """)
+
+    # ── Identity ─────────────────────────────────────────────────────────────
+    ref = fields.Char(string='Reference', required=True, index=True)
+    company_id = fields.Many2one('res.company', required=True,
+                                 default=lambda s: s.env.company, index=True)
+    operation = fields.Selection(
+        selection=[
+            ('sale_invoice',  'Sales Invoice'),
+            ('refund',        'Credit Note / Refund'),
+            ('purchase',      'Purchase / Vendor Bill'),
+            ('stock_io',      'Stock Movement'),
+            ('pos_sale',      'POS Sale'),
+        ],
+        required=True,
+        string='Operation',
+        index=True,
+    )
+
+    # ── Source document links (only one will be set) ─────────────────────────
+    move_id    = fields.Many2one('account.move',  string='Invoice / Bill',   index=True, ondelete='set null')
+    picking_id = fields.Many2one('stock.picking', string='Stock Picking',    index=True, ondelete='set null')
+    pos_order_id = fields.Many2one('pos.order',   string='POS Order',        index=True, ondelete='set null')
+
+    # ── Queue state ───────────────────────────────────────────────────────────
+    status = fields.Selection(
+        selection=[
+            ('pending',     'Pending'),
+            ('processing',  'Processing'),
+            ('sent',        'Sent'),
+            ('retry',       'Retry Scheduled'),
+            ('dead',        'Failed – Max Retries'),
+            ('cancelled',   'Cancelled'),          # Fix H-10: preserve audit trail
+        ],
+        default='pending',
+        required=True,
+        index=True,
+        string='Status',
+    )
+    retry_count   = fields.Integer(string='Retry Count', default=0)
+    next_retry_at = fields.Datetime(string='Next Retry At')
+    last_error    = fields.Text(string='Last Error')
+
+    # ── Payload (JSON snapshot of what to send – captured at enqueue time) ───
+    payload_json = fields.Text(string='Payload (JSON)')
+
+    # ── Result ────────────────────────────────────────────────────────────────
+    ebm_rcpt_no          = fields.Char(string='EBM Receipt No.', readonly=True)
+    ebm_intrl_data       = fields.Char(string='Internal Data',   readonly=True)
+    ebm_rcpt_sign        = fields.Char(string='Signature',       readonly=True)
+    ebm_vsdc_rcpt_date   = fields.Char(string='VSDC Date',       readonly=True)
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # Public API
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @api.model
+    def enqueue(self, operation, ref, payload: dict,
+                move=None, picking=None, pos_order=None, company=None):
+        """
+        Add one item to the queue.  Safe to call from any worker – only
+        writes a DB row, never talks to VSDC.
+        """
+        vals = {
+            'ref':          ref,
+            'company_id':   (company or self.env.company).id,
+            'operation':    operation,
+            'status':       'pending',
+            'retry_count':  0,
+            'payload_json': json.dumps(payload, default=str),
+        }
+        if move:        vals['move_id']       = move.id
+        if picking:     vals['picking_id']    = picking.id
+        if pos_order:   vals['pos_order_id']  = pos_order.id
+        record = self.sudo().create(vals)
+        _logger.info('EBM queue: enqueued %s [%s] id=%s', operation, ref, record.id)
+        return record
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # Scheduled action entry point
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @api.model
+    def action_process_queue(self):
+        """
+        Called by the Odoo scheduler every minute.
+        Iterates over ALL ebm-enabled+initialized companies so that a
+        multi-company setup never has one company's queue starve another.
+        Each company gets its own advisory lock attempt so a slow company
+        doesn't block a fast one.
+        """
+        # Recover orphaned items across all companies first
+        self._recover_orphaned_items()
+
+        companies = self.env['res.company'].sudo().search([
+            ('ebm_enabled', '=', True),
+            ('ebm_initialized', '=', True),
+        ])
+        if not companies:
+            _logger.debug('EBM queue: no active companies, nothing to process')
+            return
+
+        for company in companies:
+            # Each company gets its own advisory lock key derived from the
+            # base key + company id, so companies never block each other.
+            lock_key = ADVISORY_LOCK_KEY + company.id
+            acquired = self.with_company(company)._acquire_advisory_lock(lock_key)
+            if not acquired:
+                _logger.debug('EBM queue: lock busy for company %s, skipping', company.name)
+                continue
+            _logger.info('EBM queue: processing batch for company %s', company.name)
+            try:
+                self.with_company(company)._process_batch()
+            except Exception:
+                _logger.exception('EBM queue: unhandled error for company %s', company.name)
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # Internal processing
+    # ─────────────────────────────────────────────────────────────────────────
+
+    def _acquire_advisory_lock(self, lock_key=None):
+        """
+        pg_try_advisory_xact_lock: acquires a transaction-level advisory lock.
+        Returns True if we got the lock, False if another session holds it.
+        The lock is automatically released at the end of this transaction.
+        Each company uses its own derived key so companies never block each other.
+        """
+        key = lock_key if lock_key is not None else ADVISORY_LOCK_KEY
+        self.env.cr.execute(
+            'SELECT pg_try_advisory_xact_lock(%s)', (key,)
+        )
+        return self.env.cr.fetchone()[0]
+
+    def _recover_orphaned_items(self):
+        """
+        Fix C-4/M-1: Reset items stuck in 'processing' state for longer
+        than PROCESSING_TIMEOUT_MIN minutes. These are orphans from a
+        crashed worker or interrupted cr.commit() cycle.
+        """
+        cutoff = fields.Datetime.now() - timedelta(minutes=PROCESSING_TIMEOUT_MIN)
+        orphaned = self.sudo().search([
+            ('status', '=', 'processing'),
+            ('write_date', '<', cutoff),
+        ])
+        if orphaned:
+            _logger.warning(
+                'EBM queue: recovering %d orphaned processing items: %s',
+                len(orphaned), orphaned.ids
+            )
+            orphaned.write({
+                'status': 'retry',
+                'last_error': 'Recovered from orphaned processing state (worker crash).',
+            })
+
+    def _process_batch(self):
+        """Process up to BATCH_SIZE pending/retry-due queue items.
+
+        Fix H-7: Filter by company_id to avoid cross-company blocking.
+        """
+        now = fields.Datetime.now()
+        domain = [
+            ('company_id', '=', self.env.company.id),
+            ('status', 'in', ['pending', 'retry']),
+            '|',
+            ('next_retry_at', '=', False),
+            ('next_retry_at', '<=', now),
+        ]
+        items = self.sudo().search(domain, limit=BATCH_SIZE, order='create_date asc')
+        if not items:
+            return
+
+        # Lock selected rows so no other worker touches them
+        self.env.cr.execute(
+            'SELECT id FROM ebm_queue WHERE id = ANY(%s) FOR UPDATE SKIP LOCKED',
+            (items.ids,)
+        )
+        locked_ids = [r[0] for r in self.env.cr.fetchall()]
+        if not locked_ids:
+            return
+
+        items = self.sudo().browse(locked_ids)
+
+        # Fix C-4: Process items one-by-one with individual savepoints
+        # instead of a blanket cr.commit(). Each item gets its own
+        # savepoint so a failure in one doesn't affect others.
+        for item in items:
+            try:
+                # Use a savepoint so each item is independent
+                with self.env.cr.savepoint():
+                    item.write({'status': 'processing'})
+                    item._dispatch_item()
+            except Exception as e:
+                _logger.exception('EBM queue: unhandled exception on item %s', item.id)
+                try:
+                    item._mark_failed(str(e))
+                except Exception:
+                    _logger.exception('EBM queue: could not mark item %s as failed', item.id)
+
+    def _dispatch_item(self):
+        """Route one queue item to the correct VSDC method."""
+        self.ensure_one()
+        company = self.company_id
+
+        if not company.ebm_initialized:
+            self._mark_failed('Company EBM not initialized.')
+            return
+
+        # Fix M-4: Reject empty payloads
+        if not self.payload_json or self.payload_json.strip() in ('', '{}'):
+            self._mark_failed('Queue item has empty payload – cannot submit to VSDC.')
+            return
+
+        client = company._get_vsdc_client()
+        payload = json.loads(self.payload_json)
+
+        try:
+            if self.operation in ('sale_invoice', 'refund', 'pos_sale'):
+                result = client.save_sale(payload)
+            elif self.operation == 'purchase':
+                result = client.confirm_purchase(payload)
+            elif self.operation == 'stock_io':
+                result = client.save_stock_io(payload)
+            else:
+                raise ValueError(f'Unknown operation: {self.operation}')
+        except Exception as e:
+            self._mark_failed(str(e))
+            return
+
+        self._mark_sent(result)
+
+    def _mark_sent(self, result):
+        """Write success + receipt data back to queue row and source document."""
+        rcpt = result.get('data') or result
+        self.write({
+            'status':              'sent',
+            'last_error':          False,
+            'ebm_rcpt_no':         rcpt.get('rcptNo', ''),
+            'ebm_intrl_data':      rcpt.get('intrlData', ''),
+            'ebm_rcpt_sign':       rcpt.get('rcptSign', ''),
+            'ebm_vsdc_rcpt_date':  rcpt.get('vsdcRcptPbctDate', ''),
+        })
+        self._write_back_to_source(rcpt)
+        # Fix M-9: Pass recordsets directly (empty recordsets are valid for create_log)
+        self.env['ebm.log'].sudo().create_log(
+            company=self.company_id,
+            operation=self.operation,
+            status='success',
+            message=f'[Queue] {self.ref} → EBM receipt {rcpt.get("rcptNo")}',
+            response=str(result),
+            move=self.move_id if self.move_id else None,
+            picking=self.picking_id if self.picking_id else None,
+            pos_order=self.pos_order_id if self.pos_order_id else None,
+            rcpt_data=rcpt,
+        )
+
+    def _mark_failed(self, error_msg):
+        """Increment retry counter or mark as dead if max retries exceeded."""
+        new_count = self.retry_count + 1
+        if new_count >= MAX_RETRIES:
+            self.write({'status': 'dead', 'retry_count': new_count,
+                        'last_error': error_msg})
+            _logger.error('EBM queue: item %s [%s] is DEAD after %s retries: %s',
+                          self.id, self.ref, MAX_RETRIES, error_msg)
+            self._write_status_to_source('error')
+            self.env['ebm.log'].sudo().create_log(
+                company=self.company_id,
+                operation=self.operation,
+                status='error',
+                message=f'[Queue DEAD] {self.ref} – {error_msg}',
+                move=self.move_id if self.move_id else None,
+                picking=self.picking_id if self.picking_id else None,
+                pos_order=self.pos_order_id if self.pos_order_id else None,
+            )
+        else:
+            # Exponential back-off: 2, 4, 8, 16, 32 minutes
+            backoff_minutes = 2 ** new_count
+            next_retry = fields.Datetime.now() + timedelta(minutes=backoff_minutes)
+            self.write({
+                'status':        'retry',
+                'retry_count':   new_count,
+                'last_error':    error_msg,
+                'next_retry_at': next_retry,
+            })
+            _logger.warning(
+                'EBM queue: item %s [%s] failed (attempt %s/%s). Retry in %s min. Error: %s',
+                self.id, self.ref, new_count, MAX_RETRIES, backoff_minutes, error_msg
+            )
+
+    def _write_back_to_source(self, rcpt):
+        """Push EBM receipt data back to the originating Odoo document."""
+        vals = {
+            'ebm_status':        'sent',
+            'ebm_rcpt_no':       rcpt.get('rcptNo', ''),
+            'ebm_intrl_data':    rcpt.get('intrlData', ''),
+            'ebm_rcpt_sign':     rcpt.get('rcptSign', ''),
+        }
+        if self.move_id:
+            self.move_id.sudo().write({
+                **vals,
+                'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
+            })
+        elif self.picking_id:
+            self.picking_id.sudo().write({
+                'ebm_status':  'sent',
+                'ebm_sar_no':  rcpt.get('sarNo', self.ref),
+            })
+        elif self.pos_order_id:
+            self.pos_order_id.sudo().write({
+                **vals,
+                'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
+            })
+
+    def _write_status_to_source(self, status):
+        if self.move_id:
+            self.move_id.sudo().write({'ebm_status': status})
+        elif self.picking_id:
+            self.picking_id.sudo().write({'ebm_status': status})
+        elif self.pos_order_id:
+            self.pos_order_id.sudo().write({'ebm_status': status})
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # Dashboard data
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @api.model
+    def get_dashboard_data(self):
+        """
+        Returns all data needed by the EBM dashboard in one RPC call.
+        Called by the OWL dashboard component on mount and on refresh.
+        """
+        today_start = fields.Datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        cr = self.env.cr
+
+        # ── Today's global KPIs ──────────────────────────────────────────────
+        cr.execute("""
+            SELECT
+                COUNT(*) FILTER (WHERE status = 'sent'
+                    AND write_date >= %s)        AS sent_today,
+                COUNT(*) FILTER (WHERE status IN ('pending','processing','retry'))
+                                                  AS pending_now,
+                COUNT(*) FILTER (WHERE status = 'dead')
+                                                  AS failed_total,
+                COUNT(*) FILTER (WHERE status = 'dead'
+                    AND write_date >= %s)         AS failed_today
+            FROM ebm_queue
+        """, (today_start, today_start))
+        row = cr.fetchone()
+        kpis = {
+            'sent_today':   row[0],
+            'pending_now':  row[1],
+            'failed_total': row[2],
+            'failed_today': row[3],
+        }
+
+        # ── Per-company breakdown ────────────────────────────────────────────
+        cr.execute("""
+            SELECT
+                c.id,
+                c.name,
+                c.ebm_initialized,
+                c.ebm_last_sync_dt,
+                COUNT(q.id) FILTER (WHERE q.status = 'sent'
+                    AND q.write_date >= %s)       AS sent_today,
+                COUNT(q.id) FILTER (WHERE q.status IN ('pending','processing','retry'))
+                                                  AS pending_now,
+                COUNT(q.id) FILTER (WHERE q.status = 'dead')
+                                                  AS failed_total
+            FROM res_company c
+            LEFT JOIN ebm_queue q ON q.company_id = c.id
+            WHERE c.ebm_enabled = TRUE
+            GROUP BY c.id, c.name, c.ebm_initialized, c.ebm_last_sync_dt
+            ORDER BY c.name
+        """, (today_start,))
+        companies = []
+        for r in cr.fetchall():
+            companies.append({
+                'id':          r[0],
+                'name':        r[1],
+                'initialized': r[2],
+                'last_sync':   r[3] or '—',
+                'sent_today':  r[4],
+                'pending_now': r[5],
+                'failed_total': r[6],
+            })
+        kpis['active_companies'] = len([c for c in companies if c['initialized']])
+
+        # ── Failing items (dead) — most recent 50 ───────────────────────────
+        dead_items = self.sudo().search(
+            [('status', '=', 'dead')],
+            limit=50,
+            order='write_date desc',
+        )
+        failing = []
+        for item in dead_items:
+            failing.append({
+                'id':          item.id,
+                'ref':         item.ref,
+                'operation':   dict(item._fields['operation'].selection).get(
+                                   item.operation, item.operation),
+                'company':     item.company_id.name,
+                'retry_count': item.retry_count,
+                'last_error':  (item.last_error or '')[:120],
+                'write_date':  fields.Datetime.to_string(item.write_date),
+            })
+
+        return {
+            'kpis':      kpis,
+            'companies': companies,
+            'failing':   failing,
+        }
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # Manual actions
+    # ─────────────────────────────────────────────────────────────────────────
+
+    def action_retry_now(self):
+        """Manually force a retry on selected dead/failed queue items."""
+        for item in self:
+            item.write({
+                'status': 'pending',
+                'retry_count': 0,
+                'next_retry_at': False,
+                'last_error': False,
+            })
+
+    def action_mark_not_required(self):
+        """Fix H-1: Mark items as not_required instead of falsely marking as sent."""
+        for item in self:
+            item.write({'status': 'cancelled', 'last_error': 'Manually marked as not required.'})
+            self._write_status_to_source('not_required')

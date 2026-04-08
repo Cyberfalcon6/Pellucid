@@ -1,0 +1,164 @@
+/* ── EBM Dashboard ─────────────────────────────────────────────────────── */
+
+.o_ebm_dashboard {
+    padding: 24px;
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
+/* Loading */
+.o_ebm_loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 80px;
+    color: var(--text-muted);
+    gap: 16px;
+}
+
+/* Header */
+.o_ebm_header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+}
+.o_ebm_header h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--headings-color, #2c2c2c);
+}
+.o_ebm_refresh_time {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+/* KPI row */
+.o_ebm_kpi_row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 32px;
+}
+@media (max-width: 900px) {
+    .o_ebm_kpi_row { grid-template-columns: repeat(2, 1fr); }
+}
+
+.o_ebm_kpi_card {
+    border-radius: 8px;
+    padding: 20px 24px;
+    cursor: pointer;
+    transition: opacity .15s;
+    border: 1px solid transparent;
+}
+.o_ebm_kpi_card:hover { opacity: .88; }
+
+.o_ebm_kpi_success { background: #e9f7ef; border-color: #a8d5b5; }
+.o_ebm_kpi_warning { background: #fef9e7; border-color: #f8d874; }
+.o_ebm_kpi_danger  { background: #fdecea; border-color: #f1a9a0; }
+.o_ebm_kpi_info    { background: #eaf4fb; border-color: #a9cce3; cursor: default; }
+
+.o_ebm_kpi_value {
+    font-size: 36px;
+    font-weight: 500;
+    line-height: 1;
+    margin-bottom: 6px;
+}
+.o_ebm_kpi_success .o_ebm_kpi_value { color: #1e8449; }
+.o_ebm_kpi_warning .o_ebm_kpi_value { color: #9a6c00; }
+.o_ebm_kpi_danger  .o_ebm_kpi_value { color: #c0392b; }
+.o_ebm_kpi_info    .o_ebm_kpi_value { color: #1a6ea0; }
+
+.o_ebm_kpi_label {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+/* Sections */
+.o_ebm_section {
+    margin-bottom: 32px;
+}
+.o_ebm_section_title {
+    font-size: 15px;
+    font-weight: 500;
+    margin-bottom: 12px;
+    color: var(--headings-color, #2c2c2c);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Tables */
+.o_ebm_table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.o_ebm_table thead th {
+    text-align: left;
+    padding: 8px 12px;
+    background: var(--gray-100, #f8f9fa);
+    border-bottom: 2px solid var(--border-color, #dee2e6);
+    font-weight: 500;
+    color: var(--text-muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+.o_ebm_table tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-color, #dee2e6);
+    vertical-align: middle;
+}
+.o_ebm_table tbody tr:last-child td { border-bottom: none; }
+.o_ebm_table tbody tr:hover td { background: var(--gray-100, #f8f9fa); }
+
+.o_ebm_company_name { font-weight: 500; }
+.o_ebm_num          { text-align: center; font-weight: 500; }
+.o_ebm_success      { color: #1e8449; }
+.o_ebm_warn         { color: #9a6c00; }
+.o_ebm_danger       { color: #c0392b; }
+.o_ebm_muted        { color: var(--text-muted); font-size: 12px; }
+.o_ebm_ref          { font-family: var(--font-family-monospace, monospace); font-size: 12px; }
+.o_ebm_error_text   { max-width: 280px; color: var(--text-muted); font-size: 12px; }
+
+/* Badges */
+.o_ebm_badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 500;
+}
+.o_ebm_badge_active  { background: #d5f5e3; color: #1e8449; }
+.o_ebm_badge_warning { background: #fef9e7; color: #9a6c00; }
+.o_ebm_badge_danger  { background: #fdecea; color: #c0392b; }
+.o_ebm_badge_op      { background: #eaf4fb; color: #1a6ea0; }
+
+/* Empty states */
+.o_ebm_empty {
+    text-align: center;
+    padding: 24px;
+    color: var(--text-muted);
+}
+.o_ebm_empty_state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 32px;
+    color: var(--text-muted);
+    background: var(--gray-100, #f8f9fa);
+    border-radius: 8px;
+}
+
+/* Retry button */
+.o_ebm_retry_btn { white-space: nowrap; }
+
+/* View all link */
+.o_ebm_view_all {
+    text-align: right;
+    margin-top: 8px;
+}

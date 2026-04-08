@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_partner_form_ebm" model="ir.ui.view">
+        <field name="name">res.partner.form.ebm</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='vat']" position="after">
+                <button name="action_validate_tin_ebm"
+                        type="object"
+                        string="Validate TIN (EBM)"
+                        class="btn-secondary btn-sm"
+                        icon="fa-check-circle"
+                        invisible="not vat"/>
+                <field name="ebm_tin_valid" widget="badge"
+                       decoration-success="ebm_tin_valid == 'valid'"
+                       decoration-danger="ebm_tin_valid == 'invalid'"
+                       decoration-muted="ebm_tin_valid == 'not_checked'"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

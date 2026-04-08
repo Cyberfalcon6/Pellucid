@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+import logging
+from odoo import api, fields, models
+from odoo.exceptions import UserError
+from ..vsdc_client import VSDCClient
+
+_logger = logging.getLogger(__name__)
+
+STOCK_IO_TYPES = {
+    'outgoing': '11', 'incoming': '01',
+    'internal': '12', 'adjust_in': '02', 'adjust_out': '13',
+}
+
+# RRA tax type → default rate (fallback)
+EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
+
+
+class StockPicking(models.Model):
+    _inherit = 'stock.picking'
+
+    ebm_status = fields.Selection(
+        selection=[
+            ('not_required','Not Required'), ('pending','Pending'),
+            ('queued','Queued'), ('sent','Sent to EBM'), ('error','Error'),
+        ],
+        string='EBM Status', default='pending', copy=False, tracking=True,
+    )
+    ebm_sar_no   = fields.Char(string='EBM SAR No.', readonly=True, copy=False)
+    ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
+
+    def button_validate(self, **kwargs):
+        res = super().button_validate(**kwargs)
+        for picking in self:
+            company = picking.company_id
+            if company.ebm_enabled and company.ebm_initialized:
+                try:
+                    picking._enqueue_stock_to_ebm()
+                except Exception as e:
+                    _logger.warning('EBM stock enqueue failed for %s: %s', picking.name, e)
+        return res
+
+    def action_send_stock_to_ebm(self):
+        for picking in self:
+            if not picking.company_id.ebm_initialized:
+                raise UserError('EBM is not initialized.')
+            picking._enqueue_stock_to_ebm(force=True)
+
+    @staticmethod
+    def _get_move_qty_done(move):
+        """Fix H-8: Odoo 17 renamed quantity_done to quantity on stock.move.
+        Try the new name first, fall back to old name for compatibility."""
+        if hasattr(move, 'quantity') and not callable(getattr(move, 'quantity', None)):
+            return move.quantity
+        return getattr(move, 'quantity_done', 0)
+
+    def _enqueue_stock_to_ebm(self, force=False):
+        self.ensure_one()
+        if not force and self.ebm_status in ('queued', 'sent'):
+            return
+
+        sar_type = STOCK_IO_TYPES.get(self.picking_type_code, '12')
+        item_list = []
+        for seq, move in enumerate(self.move_ids.filtered(
+                lambda m: m.state == 'done' and m.product_id), start=1):
+            product = move.product_id.product_tmpl_id
+            tax_ty = product.ebm_tax_ty_cd or 'B'
+            qty_done = self._get_move_qty_done(move)
+            unit_cost = move.product_id.standard_price
+            tot_cost = unit_cost * qty_done
+            # Fix C-7: Use actual tax rate from product taxes, not hardcoded
+            tax_rt = EBM_TAX_RATES.get(tax_ty, 0.0)
+            if move.product_id.taxes_id:
+                for tax in move.product_id.taxes_id:
+                    if tax.amount:
+                        tax_rt = tax.amount
+                        break
+            tax_amt = tot_cost * (tax_rt / 100.0)
+            item_list.append({
+                'itemSeq': seq, 'itemCd': product.ebm_item_cd or '',
+                'itemClsCd': product.ebm_item_cls_cd or '',
+                'itemNm': move.product_id.name,
+                'bcd': product.ebm_bcd or move.product_id.barcode or '',
+                'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
+                'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
+                'qty': qty_done, 'unitCostAmt': unit_cost,
+                'totCostAmt': tot_cost, 'taxblAmt': tot_cost,
+                'taxTyCd': tax_ty, 'taxAmt': tax_amt, 'totAmt': tot_cost + tax_amt,
+            })
+
+        if not item_list:
+            self.ebm_status = 'not_required'
+            return
+
+        tot_taxable = sum(i['taxblAmt'] for i in item_list)
+        tot_tax = sum(i['taxAmt'] for i in item_list)
+        payload = {
+            'sarNo': self.name, 'orgSarNo': '', 'regTyCd': 'M',
+            'custTin': (self.partner_id.vat if self.partner_id else '') or '',
+            'custNm': (self.partner_id.name if self.partner_id else '') or '',
+            'custBhfId': '00', 'sarTyCd': sar_type,
+            'ocrnDt': VSDCClient.format_date(self.date_done or self.scheduled_date),
+            'totItemCnt': len(item_list), 'totTaxblAmt': tot_taxable,
+            'totTaxAmt': tot_tax, 'totAmt': tot_taxable + tot_tax,
+            'remark': self.note or '',
+            'regrId': self.env.user.login, 'regrNm': self.env.user.name,
+            'modrId': self.env.user.login, 'modrNm': self.env.user.name,
+            'itemList': item_list,
+        }
+
+        # Fix H-10: Cancel old entries instead of deleting
+        old = self.env['ebm.queue'].sudo().search([
+            ('picking_id', '=', self.id), ('status', 'in', ['dead', 'retry', 'pending'])
+        ])
+        if old:
+            old.write({'status': 'cancelled'})
+
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='stock_io', ref=self.name,
+            payload=payload, picking=self, company=self.company_id,
+        )
+        self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})

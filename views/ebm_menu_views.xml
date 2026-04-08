@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── Root app menu ──────────────────────────────────────────────────── -->
+
+    <menuitem
+        id="menu_rra_ebm_root"
+        name="RRA EBM"
+        sequence="75"/>
+
+    <!-- ── Dashboard (home page) ─────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_dashboard"
+        name="Dashboard"
+        parent="menu_rra_ebm_root"
+        action="action_ebm_dashboard"
+        sequence="10"/>
+
+    <!-- ── Submission Queue ──────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_queue"
+        name="Submission Queue"
+        parent="menu_rra_ebm_root"
+        action="action_ebm_queue"
+        sequence="20"/>
+
+    <!-- ── Transaction Logs ──────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_logs"
+        name="Transaction Logs"
+        parent="menu_rra_ebm_root"
+        action="action_ebm_log"
+        sequence="30"/>
+
+    <!-- ── Products ──────────────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_products"
+        name="Products"
+        parent="menu_rra_ebm_root"
+        sequence="40"/>
+
+    <menuitem
+        id="menu_rra_ebm_product_list"
+        name="Product Registration"
+        parent="menu_rra_ebm_products"
+        action="action_ebm_product_list"
+        sequence="10"/>
+
+    <!-- ── Configuration ─────────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_config"
+        name="Configuration"
+        parent="menu_rra_ebm_root"
+        sequence="90"/>
+
+    <menuitem
+        id="menu_rra_ebm_companies"
+        name="Companies / Branches"
+        parent="menu_rra_ebm_config"
+        action="action_ebm_company_config"
+        sequence="10"/>
+
+    <menuitem
+        id="menu_rra_ebm_sync_codes"
+        name="Sync RRA Codes"
+        parent="menu_rra_ebm_config"
+        action="action_ebm_sync_codes_wizard"
+        sequence="20"/>
+
+    <menuitem
+        id="menu_rra_ebm_settings"
+        name="Settings"
+        parent="menu_rra_ebm_config"
+        action="base_setup.action_general_configuration"
+        sequence="30"/>
+
+</odoo>

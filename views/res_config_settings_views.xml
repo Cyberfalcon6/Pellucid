@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_ebm" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.ebm</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app data-string="RRA EBM" string="RRA EBM">
+                    <block title="EBM Integration" name="ebm_settings">
+                        <setting id="ebm_enabled_setting"
+                                 string="Enable RRA EBM"
+                                 help="Activate Electronic Billing Machine integration with Rwanda Revenue Authority.">
+                            <field name="ebm_enabled"/>
+                        </setting>
+                        <setting id="ebm_environment_setting"
+                                 string="Environment"
+                                 help="Choose Production for live RRA submissions, Sandbox for testing.">
+                            <field name="ebm_environment"/>
+                        </setting>
+                    </block>
+                    <div invisible="not ebm_enabled">
+                    <block title="VSDC Connection" name="vsdc_settings"
+                           >
+                        <setting id="ebm_vsdc_url_setting"
+                                 string="VSDC URL"
+                                 help="Base URL of your locally deployed VSDC WAR (e.g. http://localhost:8080).">
+                            <field name="ebm_vsdc_url"/>
+                        </setting>
+                        <setting id="ebm_tin_setting"
+                                 string="TIN"
+                                 help="Your Taxpayer Identification Number registered with RRA.">
+                            <field name="ebm_tin"/>
+                        </setting>
+                        <setting id="ebm_branch_setting"
+                                 string="Branch ID"
+                                 help="Branch/office ID (00 for head office).">
+                            <field name="ebm_branch_id"/>
+                        </setting>
+                        <setting id="ebm_device_setting"
+                                 string="Device Serial"
+                                 help="VSDC serial number assigned by RRA.">
+                            <field name="ebm_device_serial"/>
+                        </setting>
+                    </block></div>
+                      <div invisible="not ebm_enabled">
+                    <block title="Status" name="ebm_status_block"
+                           invisible="not ebm_enabled">
+                        <setting string="Initialized">
+                            <field name="ebm_initialized" readonly="1"/>
+                        </setting>
+                    </block>
+                    </div>
+                </app>
+            </xpath>
+        </field>
+    </record>
+</odoo>

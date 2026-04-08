@@ -1,0 +1,138 @@
+# -*- coding: utf-8 -*-
+import logging
+from odoo import api, fields, models
+from odoo.exceptions import UserError
+from ..vsdc_client import VSDCClient
+
+_logger = logging.getLogger(__name__)
+
+EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
+
+
+class PosOrder(models.Model):
+    _inherit = 'pos.order'
+
+    ebm_status = fields.Selection(
+        selection=[
+            ('not_required', 'Not Required'), ('pending', 'Pending'),
+            ('queued', 'Queued'), ('sent', 'Sent to EBM'), ('error', 'Error'),
+        ],
+        string='EBM Status', default='pending', copy=False,
+    )
+    ebm_rcpt_no        = fields.Char(string='EBM Receipt No.',   readonly=True, copy=False)
+    ebm_intrl_data     = fields.Char(string='EBM Internal Data', readonly=True, copy=False)
+    ebm_rcpt_sign      = fields.Char(string='EBM Signature',     readonly=True, copy=False)
+    ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date', readonly=True, copy=False)
+    ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
+
+    def write(self, vals):
+        """
+        Odoo 17+ removed _process_order. The reliable hook for POS is to
+        watch for the state transitioning to 'done' (or 'invoiced') via write().
+        """
+        res = super().write(vals)
+        if vals.get('state') in ('done', 'invoiced'):
+            for order in self:
+                company = order.company_id
+                if company.ebm_enabled and company.ebm_initialized:
+                    try:
+                        order._enqueue_pos_to_ebm()
+                    except Exception as e:
+                        _logger.warning('EBM POS enqueue failed for %s: %s', order.name, e)
+        return res
+
+    def action_send_pos_to_ebm(self):
+        for order in self:
+            if not order.company_id.ebm_initialized:
+                raise UserError('EBM is not initialized.')
+            order._enqueue_pos_to_ebm(force=True)
+
+    @staticmethod
+    def _get_pos_line_tax_rate(line, tax_ty):
+        if line.tax_ids_after_fiscal_position:
+            for tax in line.tax_ids_after_fiscal_position:
+                if tax.amount:
+                    return tax.amount
+        elif line.tax_ids:
+            for tax in line.tax_ids:
+                if tax.amount:
+                    return tax.amount
+        return EBM_TAX_RATES.get(tax_ty, 0.0)
+
+    def _enqueue_pos_to_ebm(self, force=False):
+        self.ensure_one()
+        if not force and self.ebm_status in ('queued', 'sent'):
+            return
+
+        is_refund = self.amount_total < 0
+        item_list = []
+        tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+        taxable_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+
+        for seq, line in enumerate(self.lines, start=1):
+            product = line.product_id.product_tmpl_id
+            tax_ty = product.ebm_tax_ty_cd or 'B'
+            taxable_amt = line.price_subtotal
+            tax_rt = self._get_pos_line_tax_rate(line, tax_ty)
+            tax_amt = taxable_amt * (tax_rt / 100.0)
+            tax_totals[tax_ty] += tax_amt
+            taxable_totals[tax_ty] += taxable_amt
+            item_list.append({
+                'itemSeq': seq, 'itemCd': product.ebm_item_cd or '',
+                'itemClsCd': product.ebm_item_cls_cd or '',
+                'itemNm': line.product_id.name,
+                'bcd': product.ebm_bcd or line.product_id.barcode or '',
+                'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
+                'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
+                'qty': line.qty, 'prc': line.price_unit, 'splyAmt': taxable_amt,
+                'dcRt': line.discount or 0,
+                'dcAmt': (line.price_unit * line.qty) - taxable_amt,
+                'taxblAmt': taxable_amt, 'taxTyCd': tax_ty,
+                'taxAmt': tax_amt, 'totAmt': taxable_amt + tax_amt, 'itemExprDt': '',
+            })
+
+        pmt_cd = '01'
+        if self.payment_ids:
+            pm = (self.payment_ids[0].payment_method_id.name or '').lower()
+            if any(k in pm for k in ('card', 'visa', 'maste')):
+                pmt_cd = '03'
+            elif any(k in pm for k in ('mobile', 'mtn', 'airtel')):
+                pmt_cd = '04'
+            elif 'bank' in pm:
+                pmt_cd = '02'
+
+        payload = {
+            'invcNo': self.pos_reference or self.name, 'orgInvcNo': '',
+            'cfmDt': VSDCClient.now_dt(),
+            'salesDt': VSDCClient.format_date(self.date_order),
+            'stockRlsDt': VSDCClient.format_date(self.date_order),
+            'rcptTyCd': 'R' if is_refund else 'S',
+            'salesTyCd': 'C' if is_refund else 'N',
+            'pmtTyCd': pmt_cd,
+            'custTin': (self.partner_id.vat if self.partner_id else '') or '',
+            'custNm': (self.partner_id.name if self.partner_id else 'Walk-in') or 'Walk-in',
+            'custBhfId': '00', 'prchrAcptcYn': 'N',
+            'totItemCnt': len(item_list),
+            'taxblAmtA': taxable_totals['A'], 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': tax_totals['A'],
+            'taxblAmtB': taxable_totals['B'], 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': tax_totals['B'],
+            'taxblAmtC': taxable_totals['C'], 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': tax_totals['C'],
+            'taxblAmtD': taxable_totals['D'], 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': tax_totals['D'],
+            'totTaxblAmt': sum(taxable_totals.values()),
+            'totTaxAmt': sum(tax_totals.values()),
+            'totAmt': abs(self.amount_total), 'remark': '',
+            'regrId': self.env.user.login, 'regrNm': self.env.user.name,
+            'modrId': self.env.user.login, 'modrNm': self.env.user.name,
+            'itemList': item_list,
+        }
+
+        old = self.env['ebm.queue'].sudo().search([
+            ('pos_order_id', '=', self.id), ('status', 'in', ['dead', 'retry', 'pending'])
+        ])
+        if old:
+            old.write({'status': 'cancelled'})
+
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='pos_sale', ref=self.pos_reference or self.name,
+            payload=payload, pos_order=self, company=self.company_id,
+        )
+        self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})

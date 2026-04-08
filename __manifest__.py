@@ -1,0 +1,42 @@
+# -*- coding: utf-8 -*-
+{
+    'name': 'RRA EBM',
+    'version': '3.0.0',
+    'category': 'Accounting/Rwanda',
+    'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
+    'author': 'iConsult Ltd',
+    'depends': ['base', 'account', 'stock', 'point_of_sale', 'purchase', 'web'],
+    'data': [
+        'security/ir.model.access.csv',
+        'data/ebm_tax_data.xml',
+        'data/ebm_uom_data.xml',
+        'data/ebm_cron.xml',
+        'views/res_config_settings_views.xml',
+        'views/res_company_views.xml',
+        'views/account_move_views.xml',
+        'views/product_views.xml',
+        'views/res_partner_views.xml',
+        'views/stock_picking_views.xml',
+        'views/ebm_log_views.xml',
+        'views/ebm_queue_views.xml',
+        'views/ebm_dashboard_views.xml',
+        'views/ebm_menu_views.xml',
+        'wizard/ebm_init_wizard_views.xml',
+        'wizard/ebm_sync_codes_wizard_views.xml',
+    ],
+    'assets': {
+        'web.assets_backend': [
+            'rra_ebm_connector/static/src/css/ebm_dashboard.css',
+            'rra_ebm_connector/static/src/js/ebm_dashboard.js',
+            'rra_ebm_connector/static/src/xml/ebm_dashboard.xml',
+        ],
+        'point_of_sale.assets': [
+            'rra_ebm_connector/static/src/js/pos_ebm.js',
+            'rra_ebm_connector/static/src/xml/pos_receipt.xml',
+        ],
+    },
+    'application': True,
+    'license': 'LGPL-3',
+    'installable': True,
+    'auto_install': False,
+}

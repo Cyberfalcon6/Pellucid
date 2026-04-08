@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="product_template_form_ebm" model="ir.ui.view">
+        <field name="name">product.template.form.ebm</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@class='oe_button_box']" position="inside">
+                <button name="action_register_ebm_item"
+                        type="object"
+                        class="oe_stat_button"
+                        icon="fa-barcode"
+                        invisible="ebm_registered == True">
+                    <div class="o_stat_info">
+                        <span class="o_stat_text">Register on EBM</span>
+                    </div>
+                </button>
+                <button type="object"
+                        name="action_register_ebm_item"
+                        class="oe_stat_button btn-success"
+                        icon="fa-check"
+                        invisible="ebm_registered == False">
+                    <div class="o_stat_info">
+                        <span class="o_stat_text">EBM Registered</span>
+                    </div>
+                </button>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="RRA EBM" name="ebm_tab">
+                    <group string="EBM Classification" col="2">
+                        <group>
+                            <field name="ebm_item_cls_cd"/>
+                            <field name="ebm_item_ty_cd"/>
+                            <field name="ebm_tax_ty_cd"/>
+                            <field name="ebm_orign_nat_cd"/>
+                        </group>
+                        <group>
+                            <field name="ebm_pkg_unit_cd"/>
+                            <field name="ebm_qty_unit_cd"/>
+                            <field name="ebm_bcd"/>
+                        </group>
+                    </group>
+                    <group string="EBM Registration Status">
+                        <field name="ebm_registered" readonly="1"/>
+                        <field name="ebm_item_cd" readonly="1" invisible="not ebm_item_cd"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="product_template_tree_ebm" model="ir.ui.view">
+        <field name="name">product.template.tree.ebm</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='list_price']" position="after">
+                <field name="ebm_registered" optional="show" string="EBM" widget="boolean_toggle"/>
+                <field name="ebm_tax_ty_cd" optional="hide" string="Tax Type"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

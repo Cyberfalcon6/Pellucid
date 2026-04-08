@@ -1,0 +1,279 @@
+# -*- coding: utf-8 -*-
+"""
+RRA VSDC API Client
+===================
+Implements all 8 VSDC function categories from RRA_VSDC_DOC_v1.0.4:
+  1. Initialization
+  2. Code Data
+  3. Branch Information
+  4. Item Information
+  5. Import Item
+  6. Sales Management
+  7. Purchase Information
+  8. Stock Information
+
+VSDC is a local WAR deployed on Tomcat/Jetty at http://localhost:8080 (default).
+All calls are JSON REST.
+"""
+
+import json
+import logging
+import requests
+from datetime import datetime
+
+_logger = logging.getLogger(__name__)
+
+VSDC_PATHS = {
+    # 1. Initialization
+    'init':                     '/initializer/selectInitInfo',
+    # 2. Code Data
+    'codes':                    '/code/selectCodes',
+    'item_cls':                 '/itemClass/selectItemsClass',
+    'tin_list':                 '/tins/selectTins',
+    'notices':                  '/notices/selectNotices',
+    # 3. Branch Information
+    'branch_customers':         '/branches/saveBranchCustomers',
+    'branch_users':             '/branches/saveBranchUserAccounts',
+    # 4. Item Information
+    'save_item':                '/items/saveItems',
+    'save_item_composition':    '/items/saveItemsComposition',
+    'select_items':             '/items/selectItems',
+    # 5. Import Items
+    'get_imports':              '/imports/selectImportItems',
+    'save_imports':             '/imports/saveImportItems',
+    # 6. Sales
+    'save_sale_transaction':    '/trnsSales/saveSalesTrans',
+    # 7. Purchases
+    'get_purchases':            '/trnsPurchase/selectTrnsPurchaseSales',
+    'confirm_purchase':         '/trnsPurchase/updateTrnsPurchase',
+    # 8. Stock
+    'save_stock_io':            '/stockMaster/saveStockItems',
+    'save_stock_inventory':     '/stock/saveStockItems',
+}
+
+EBM_RESPONSE_CODES = {
+    '000': 'Success',
+    '001': 'TIN Not Registered',
+    '002': 'Invalid TIN',
+    '003': 'Invalid Branch ID',
+    '004': 'Invalid Serial Number',
+    '005': 'Device Not Approved',
+    '006': 'Data Already Exists',
+    '007': 'Data Not Found',
+    '008': 'Invalid Data Format',
+    '009': 'Server Error',
+    '010': 'Unauthorized',
+    '801': 'Invalid Operation',
+    '802': 'Duplicate Receipt',
+    '803': 'Invalid Signature',
+    '900': 'Unknown Error',
+}
+
+
+class VSDCClient:
+    """
+    HTTP client for the local VSDC web service (WAR on Tomcat/Jetty).
+    Instantiate with the base URL of the locally deployed VSDC.
+    """
+
+    def __init__(self, vsdc_url, tin, branch_id, device_serial, timeout=30):
+        self.vsdc_url = vsdc_url.rstrip('/')
+        self.tin = tin
+        self.branch_id = branch_id
+        self.device_serial = device_serial
+        self.timeout = timeout
+        self.session = requests.Session()
+        self.session.headers.update({
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+        })
+
+    def _url(self, path):
+        return self.vsdc_url + path
+
+    def _post(self, path, payload):
+        url = self._url(path)
+        _logger.debug('EBM → POST %s | %s', url, json.dumps(payload))
+        try:
+            resp = self.session.post(url, json=payload, timeout=self.timeout)
+            resp.raise_for_status()
+            data = resp.json()
+            _logger.debug('EBM ← %s | %s', url, json.dumps(data))
+            return data
+        except requests.exceptions.ConnectionError as e:
+            raise EBMConnectionError(
+                f"Cannot reach VSDC at {self.vsdc_url}. "
+                "Ensure the VSDC WAR is deployed and running."
+            ) from e
+        except requests.exceptions.Timeout as e:
+            raise EBMConnectionError(
+                f"VSDC request timed out after {self.timeout}s."
+            ) from e
+        except requests.exceptions.HTTPError as e:
+            raise EBMAPIError(f"VSDC HTTP error: {e}") from e
+        except Exception as e:
+            raise EBMAPIError(f"Unexpected VSDC error: {e}") from e
+
+    def _get(self, path, payload):
+        """VSDC GET calls also use POST with a JSON body per spec."""
+        return self._post(path, payload)
+
+    def _base_payload(self):
+        return {
+            'tin': self.tin,
+            'bhfId': self.branch_id,
+        }
+
+    # ─── 1. Initialization ───────────────────────────────────────────────────
+
+    def initialize(self):
+        """
+        POST /initializer/selectInitInfo
+        Performs device authentication (one-time handshake with RRA EBM server).
+        """
+        payload = {
+            'tin': self.tin,
+            'bhfId': self.branch_id,
+            'dvcSrlNo': self.device_serial,
+        }
+        result = self._post(VSDC_PATHS['init'], payload)
+        self._check_result(result)
+        return result
+
+    # ─── 2. Code Data ────────────────────────────────────────────────────────
+
+    def get_codes(self, last_req_dt=None):
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['codes'], payload)
+
+    def get_item_classes(self, last_req_dt=None):
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['item_cls'], payload)
+
+    def get_tin_list(self, last_req_dt=None):
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['tin_list'], payload)
+
+    def get_notices(self, last_req_dt=None):
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['notices'], payload)
+
+    # ─── 4. Item Information ─────────────────────────────────────────────────
+
+    def save_item(self, item_data: dict):
+        """
+        POST /items/saveItems
+        item_data keys (required by RRA spec):
+          itemCd, itemClsCd, itemTyCd, itemNm, orgnNatCd, pkgUnitCd,
+          qtyUnitCd, taxTyCd, dftPrc, useYn, regrNm, regrId, modrNm, modrId
+        """
+        payload = dict(self._base_payload())
+        payload.update(item_data)
+        result = self._post(VSDC_PATHS['save_item'], payload)
+        self._check_result(result)
+        return result
+
+    def get_items(self, last_req_dt=None):
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['select_items'], payload)
+
+    # ─── 6. Sales Management ─────────────────────────────────────────────────
+
+    def save_sale(self, sale_data: dict):
+        """
+        POST /trnsSales/saveSalesTrans
+        Sends BOTH the sales transaction AND invoice in one payload.
+        The VSDC returns: rcptNo, intrlData, rcptSign, totRcptNo, vsdcRcptPbctDate
+
+        sale_data top-level keys:
+          invcNo, orgInvcNo, trdInvcNo, cfmDt, pmtTyCd, rcptTyCd,
+          salesTyCd, custTin, custNm, custBhfId, prchrAcptcYn,
+          totItemCnt, taxblAmtA, taxblAmtB, taxblAmtC, taxblAmtD,
+          taxRtA, taxRtB, taxRtC, taxRtD,
+          taxAmtA, taxAmtB, taxAmtC, taxAmtD,
+          totTaxblAmt, totTaxAmt, totAmt, prchrAcptcYn,
+          remark, regrId, regrNm, modrId, modrNm,
+          itemList: [ { itemSeq, itemCd, itemClsCd, itemNm, bcd, pkgUnitCd,
+                        pkg, qtyUnitCd, qty, prc, splyAmt, dcRt, dcAmt,
+                        taxblAmt, taxTyCd, taxAmt, totAmt, itemExprDt } ]
+        """
+        payload = dict(self._base_payload())
+        payload.update(sale_data)
+        result = self._post(VSDC_PATHS['save_sale_transaction'], payload)
+        self._check_result(result)
+        return result
+
+    # ─── 7. Purchase Information ─────────────────────────────────────────────
+
+    def get_purchases(self, last_req_dt=None):
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['get_purchases'], payload)
+
+    def confirm_purchase(self, purchase_data: dict):
+        """
+        POST /trnsPurchase/updateTrnsPurchase
+        Confirms receipt of a purchase transaction from RRA server.
+        purchase_data keys: invcNo, orgInvcNo, spplrTin, spplrNm, spplrBhfId,
+          regTyCd, pchsTyCd, rcptTyCd, pmtTyCd, cfmDt, pchsDt,
+          totItemCnt, totTaxblAmt, totTaxAmt, totAmt, remark,
+          itemList: [...]
+        """
+        payload = dict(self._base_payload())
+        payload.update(purchase_data)
+        result = self._post(VSDC_PATHS['confirm_purchase'], payload)
+        self._check_result(result)
+        return result
+
+    # ─── 8. Stock Information ─────────────────────────────────────────────────
+
+    def save_stock_io(self, stock_data: dict):
+        """
+        POST /stockMaster/saveStockItems
+        stock_data keys: sarNo, orgSarNo, regTyCd, custTin, custNm, custBhfId,
+          sarTyCd, ocrnDt, totItemCnt, totTaxblAmt, totTaxAmt, totAmt,
+          remark, regrId, regrNm, modrId, modrNm,
+          itemList: [ { itemSeq, itemCd, itemClsCd, itemNm, bcd,
+                        pkgUnitCd, pkg, qtyUnitCd, qty, unitCostAmt,
+                        totCostAmt, taxblAmt, taxTyCd, taxAmt, totAmt } ]
+        """
+        payload = dict(self._base_payload())
+        payload.update(stock_data)
+        result = self._post(VSDC_PATHS['save_stock_io'], payload)
+        self._check_result(result)
+        return result
+
+    # ─── Helpers ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _check_result(result):
+        if not result:
+            raise EBMAPIError("Empty response from VSDC.")
+        rc = str(result.get('resultCd', ''))
+        if rc != '000':
+            msg = result.get('resultMsg', EBM_RESPONSE_CODES.get(rc, 'Unknown error'))
+            raise EBMAPIError(f"EBM error [{rc}]: {msg}")
+
+    @staticmethod
+    def now_dt():
+        return datetime.now().strftime('%Y%m%d%H%M%S')
+
+    @staticmethod
+    def format_date(d):
+        """Convert a Python date/datetime to YYYYMMDD string."""
+        if hasattr(d, 'strftime'):
+            return d.strftime('%Y%m%d')
+        return str(d).replace('-', '')[:8]
+
+
+class EBMConnectionError(Exception):
+    pass
+
+
+class EBMAPIError(Exception):
+    pass

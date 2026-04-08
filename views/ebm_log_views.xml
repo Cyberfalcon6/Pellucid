@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="ebm_log_list_view" model="ir.ui.view">
+        <field name="name">ebm.log.list</field>
+        <field name="model">ebm.log</field>
+        <field name="arch" type="xml">
+            <list string="EBM Transaction Logs" default_order="create_date desc"
+                  decoration-success="status == 'success'"
+                  decoration-danger="status == 'error'"
+                  decoration-warning="status == 'pending'">
+                <field name="create_date" string="Date"/>
+                <field name="company_id"/>
+                <field name="operation"/>
+                <field name="status" widget="badge"
+                       decoration-success="status == 'success'"
+                       decoration-danger="status == 'error'"
+                       decoration-warning="status == 'pending'"/>
+                <field name="ebm_rcpt_no"/>
+                <field name="move_id" optional="show"/>
+                <field name="picking_id" optional="show"/>
+                <field name="pos_order_id" optional="show"/>
+                <field name="message"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="ebm_log_form_view" model="ir.ui.view">
+        <field name="name">ebm.log.form</field>
+        <field name="model">ebm.log</field>
+        <field name="arch" type="xml">
+            <form string="EBM Log Entry">
+                <sheet>
+                    <group>
+                        <group string="Transaction">
+                            <field name="create_date" string="Date" readonly="1"/>
+                            <field name="company_id" readonly="1"/>
+                            <field name="operation" readonly="1"/>
+                            <field name="status" readonly="1" widget="badge"
+                                   decoration-success="status == 'success'"
+                                   decoration-danger="status == 'error'"
+                                   decoration-warning="status == 'pending'"/>
+                        </group>
+                        <group string="Related Documents">
+                            <field name="move_id" readonly="1"/>
+                            <field name="picking_id" readonly="1"/>
+                            <field name="pos_order_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="EBM Receipt" invisible="not ebm_rcpt_no">
+                        <field name="ebm_rcpt_no" readonly="1"/>
+                        <field name="ebm_intrl_data" readonly="1"/>
+                        <field name="ebm_rcpt_sign" readonly="1"/>
+                        <field name="ebm_vsdc_rcpt_pbct_date" readonly="1"/>
+                    </group>
+                    <group string="Message">
+                        <field name="message" readonly="1" nolabel="1"/>
+                    </group>
+                    <group string="Raw Response">
+                        <field name="response" readonly="1" nolabel="1" widget="text"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ebm_log" model="ir.actions.act_window">
+        <field name="name">EBM Transaction Logs</field>
+        <field name="res_model">ebm.log</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>
