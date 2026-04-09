@@ -67,6 +67,7 @@ EBM_RESPONSE_CODES = {
     '802': 'Duplicate Receipt',
     '803': 'Invalid Signature',
     '900': 'Unknown Error',
+    '902': 'Already Registered',
 }
 
 
@@ -139,6 +140,33 @@ class VSDCClient:
         result = self._post(VSDC_PATHS['init'], payload)
         self._check_result(result)
         return result
+
+    def manual_initialize(self, vsdc_url=None):
+        """
+        POST /initializer/selectInitInfo
+        Allows overriding the URL and accepts '902' (Already Registered) as success.
+        """
+        original_url = self.vsdc_url
+        if vsdc_url:
+            self.vsdc_url = vsdc_url.rstrip('/')
+            
+        try:
+            payload = {
+                'tin': self.tin,
+                'bhfId': self.branch_id,
+                'dvcSrlNo': self.device_serial,
+            }
+            result = self._post(VSDC_PATHS['init'], payload)
+            
+            rc = str(result.get('resultCd', ''))
+            if rc not in ['000', '902']:
+                msg = result.get('resultMsg', EBM_RESPONSE_CODES.get(rc, 'Unknown error'))
+                raise EBMAPIError(f"EBM error [{rc}]: {msg}")
+                
+            return result.get('data', {})
+        finally:
+            if vsdc_url:
+                self.vsdc_url = original_url
 
     # ─── 2. Code Data ────────────────────────────────────────────────────────
 

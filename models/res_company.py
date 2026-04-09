@@ -53,6 +53,10 @@ class ResCompany(models.Model):
         readonly=True,
         help='Last datetime codes were pulled from EBM server.',
     )
+    ebm_sdc_id = fields.Char(string='SDC ID', readonly=True)
+    ebm_mrc_no = fields.Char(string='MRC No', readonly=True)
+    ebm_intrl_key = fields.Char(string='Internal Key', readonly=True)
+    ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
 
     # ─── Computed display ────────────────────────────────────────────────────
 
@@ -139,6 +143,44 @@ class ResCompany(models.Model):
             response=str(result),
         )
         return result
+
+
+    # ─── Manual Initialization ───────────────────────────────────────────────
+    def action_ebm_manual_initialize(self):
+        self.ensure_one()
+        
+        if self.ebm_status == 'active':
+            raise UserError("This device is already initialized and active.")
+
+        client = self._get_vsdc_client()
+        
+        try:
+            init_data = client.manual_initialize(vsdc_url="http://vsdc_bridge:8080/vsdc")
+            
+            self.write({
+                'ebm_sdc_id': init_data.get('sdcId'),
+                'ebm_mrc_no': init_data.get('mrcNo'),
+                'ebm_intrl_key': init_data.get('intrlKey'),
+                'ebm_sign_key': init_data.get('signKey'),
+                'ebm_initialized': True,
+            })
+            
+            # Optional: log success if desired
+            if 'ebm.log' in self.env:
+                self.env['ebm.log'].sudo().create_log(
+                    company=self,
+                    operation='initialization',
+                    status='success',
+                    message='EBM manual initialization successful.',
+                    response=str(init_data),
+                )
+                
+        except EBMAPIError as e:
+            raise UserError(f"RRA Initialization Failed: {str(e)}")
+        except Exception as e:
+            raise UserError(f"Could not connect to VSDC Bridge: {str(e)}")
+
+
 
     # ─── Sync standard codes ─────────────────────────────────────────────────
 

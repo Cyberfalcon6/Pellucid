@@ -23,6 +23,12 @@
                 <page string="RRA EBM" name="ebm_config">
                     <group string="EBM Connection">
                         <group>
+                            <button name="action_ebm_manual_initialize" 
+                                    type="object" 
+                                    invisible="ebm_initialized" 
+                                    class="btn-primary" 
+                                    icon="fa-circle" 
+                                    string="Initialize EBM(Manual)"/>  
                             <field name="ebm_enabled"/>
                             <field name="ebm_environment"/>
                             <field name="ebm_status" widget="badge"
