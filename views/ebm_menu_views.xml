@@ -68,6 +68,13 @@
         sequence="20"/>
 
     <menuitem
+        id="menu_rra_ebm_item_classes"
+        name="Item Class Codes"
+        parent="menu_rra_ebm_config"
+        action="action_ebm_item_class"
+        sequence="25"/>
+
+    <menuitem
         id="menu_rra_ebm_settings"
         name="Settings"
         parent="menu_rra_ebm_config"

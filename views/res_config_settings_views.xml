@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="base.res_config_settings_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//form" position="inside">
-                <app data-string="RRA EBM" string="RRA EBM">
+                <app data-string="RRA EBM" string="RRA EBM" name="rra_ebm_connector" id="rra_ebm_connector">
                     <block title="EBM Integration" name="ebm_settings">
                         <setting id="ebm_enabled_setting"
                                  string="Enable RRA EBM"
@@ -46,8 +46,11 @@
                       <div invisible="not ebm_enabled">
                     <block title="Status" name="ebm_status_block"
                            invisible="not ebm_enabled">
-                        <setting string="Initialized">
+                        <setting string="Initialized" help="Indicates if the VSDC initialization handshake was successful.">
                             <field name="ebm_initialized" readonly="1"/>
+                        </setting>
+                        <setting string="Verify Status" help="Check if VSDC is already initialized externally.">
+                            <button name="action_ebm_check_status" type="object" string="Check Configuration" class="btn-secondary" icon="fa-refresh"/>
                         </setting>
                     </block>
                     </div>

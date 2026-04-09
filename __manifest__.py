@@ -19,6 +19,7 @@
         'views/stock_picking_views.xml',
         'views/ebm_log_views.xml',
         'views/ebm_queue_views.xml',
+        'views/ebm_item_class_views.xml',
         'views/ebm_dashboard_views.xml',
         'views/ebm_menu_views.xml',
         'wizard/ebm_init_wizard_views.xml',

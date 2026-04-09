@@ -155,7 +155,8 @@ class ResCompany(models.Model):
         client = self._get_vsdc_client()
         
         try:
-            init_data = client.manual_initialize(vsdc_url="http://vsdc_bridge:8080/vsdc")
+            result = client.manual_initialize(vsdc_url=self.ebm_vsdc_url)
+            init_data = result.get('data') or {}
             
             self.write({
                 'ebm_sdc_id': init_data.get('sdcId'),
@@ -165,15 +166,26 @@ class ResCompany(models.Model):
                 'ebm_initialized': True,
             })
             
-            # Optional: log success if desired
+            # log full result for auditing (crucial if keys are ever lost)
             if 'ebm.log' in self.env:
                 self.env['ebm.log'].sudo().create_log(
                     company=self,
                     operation='initialization',
-                    status='success',
-                    message='EBM manual initialization successful.',
-                    response=str(init_data),
+                    status='success' if result.get('resultCd') == '000' else 'warning',
+                    message=f"RRA [rc={result.get('resultCd')}]: {result.get('resultMsg', 'Success')}",
+                    response=str(result),
                 )
+            
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': 'EBM Verified',
+                    'message': 'Device successfully verified and synced with RRA!',
+                    'type': 'success',
+                    'sticky': False,
+                }
+            }
                 
         except EBMAPIError as e:
             raise UserError(f"RRA Initialization Failed: {str(e)}")
@@ -186,14 +198,46 @@ class ResCompany(models.Model):
 
     def action_sync_codes(self):
         self.ensure_one()
-        if not self.ebm_initialized:
-            raise UserError('Please initialize EBM first.')
         client = self._get_vsdc_client()
         try:
-            codes = client.get_codes(self.ebm_last_sync_dt)
-            item_classes = client.get_item_classes(self.ebm_last_sync_dt)
-        except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(str(e))
+            codes_result = client.get_codes(self.ebm_last_sync_dt)
+            cls_result = client.get_item_classes(self.ebm_last_sync_dt)
+            
+            # Check for API-level errors (like 900 - No Header Info)
+            for res, label in [(codes_result, 'Codes'), (cls_result, 'Item Classes')]:
+                rc = str(res.get('resultCd', '000'))
+                if rc != '000':
+                    msg = res.get('resultMsg') or f"Unknown EBM error {rc}"
+                    raise UserError(f"RRA Sync Error ({label}): {msg} (Code: {rc})")
+                    
+        except EBMConnectionError as e:
+            raise UserError(f"Connection Failed: {str(e)}")
+        except EBMAPIError as e:
+            raise UserError(f"RRA API Error: {str(e)}")
+
+        # Persist item class codes to the searchable model
+        item_cls_list = (cls_result.get('data') or {}).get('itemClsList', [])
+        new_count = 0
+        if item_cls_list:
+            new_count = self.env['ebm.item.class'].sync_from_vsdc(item_cls_list)
+
         from ..vsdc_client import VSDCClient as _C
         self.ebm_last_sync_dt = _C.now_dt()
-        return {'codes': codes, 'item_classes': item_classes}
+
+        total = self.env['ebm.item.class'].sudo().search_count([])
+        msg = (
+            f'Sync complete. {new_count} new item class(es) added '
+            f'({total} total in database).'
+            if item_cls_list
+            else 'Sync complete. No new item classes returned (list may already be current).'
+        )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'Standard Codes Synced',
+                'message': msg,
+                'type': 'success',
+                'sticky': False,
+            },
+        }

@@ -42,7 +42,7 @@ VSDC_PATHS = {
     'get_imports':              '/imports/selectImportItems',
     'save_imports':             '/imports/saveImportItems',
     # 6. Sales
-    'save_sale_transaction':    '/trnsSales/saveSalesTrans',
+    'save_sale_transaction':    '/trnsSales/saveSales',
     # 7. Purchases
     'get_purchases':            '/trnsPurchase/selectTrnsPurchaseSales',
     'confirm_purchase':         '/trnsPurchase/updateTrnsPurchase',
@@ -94,12 +94,21 @@ class VSDCClient:
 
     def _post(self, path, payload):
         url = self._url(path)
-        _logger.debug('EBM → POST %s | %s', url, json.dumps(payload))
+        _logger.info('EBM → POST %s | %s', url, json.dumps(payload))
+        
+        # Tomcat 9+ strictly enforces RFC 3986 and rejects underscores in the Host header.
+        # This causes docker-compose services like 'vsdc_bridge' to fail with HTTP 400.
+        import urllib.parse
+        parsed = urllib.parse.urlparse(url)
+        headers = {}
+        if parsed.hostname and '_' in parsed.hostname:
+            headers['Host'] = 'localhost'
+            
         try:
-            resp = self.session.post(url, json=payload, timeout=self.timeout)
+            resp = self.session.post(url, json=payload, headers=headers, timeout=self.timeout)
             resp.raise_for_status()
             data = resp.json()
-            _logger.debug('EBM ← %s | %s', url, json.dumps(data))
+            _logger.info('EBM ← %s | %s', url, json.dumps(data))
             return data
         except requests.exceptions.ConnectionError as e:
             raise EBMConnectionError(
@@ -143,30 +152,34 @@ class VSDCClient:
 
     def manual_initialize(self, vsdc_url=None):
         """
-        POST /initializer/selectInitInfo
-        Allows overriding the URL and accepts '902' (Already Registered) as success.
+        Trigger hand-shake with RRA (/initializer/selectInitInfo).
+        Returns the full RRA response dictionary.
         """
-        original_url = self.vsdc_url
         if vsdc_url:
             self.vsdc_url = vsdc_url.rstrip('/')
-            
+
+        payload = {
+            'tin': self.tin,
+            'bhfId': self.branch_id or '00',
+            'dvcSrlNo': self.device_serial,
+        }
         try:
-            payload = {
-                'tin': self.tin,
-                'bhfId': self.branch_id,
-                'dvcSrlNo': self.device_serial,
-            }
             result = self._post(VSDC_PATHS['init'], payload)
             
             rc = str(result.get('resultCd', ''))
             if rc not in ['000', '902']:
                 msg = result.get('resultMsg', EBM_RESPONSE_CODES.get(rc, 'Unknown error'))
                 raise EBMAPIError(f"EBM error [{rc}]: {msg}")
+            
+            if rc == '902' and not result.get('data'):
+                # Special case for deadlock diagnosis
+                _logger.warning("RRA says 'Already Registered' (902) but returned no keys. "
+                                "Reset on RRA portal required.")
                 
-            return result.get('data', {})
-        finally:
-            if vsdc_url:
-                self.vsdc_url = original_url
+            return result
+        except (EBMConnectionError, EBMAPIError) as e:
+            _logger.error("Initialization failed: %s", e)
+            raise
 
     # ─── 2. Code Data ────────────────────────────────────────────────────────
 

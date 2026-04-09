@@ -29,7 +29,9 @@
                 <page string="RRA EBM" name="ebm_tab">
                     <group string="EBM Classification" col="2">
                         <group>
-                            <field name="ebm_item_cls_cd"/>
+                            <field name="ebm_item_cls_id"
+                                   options="{'no_create': True, 'no_open': True}"
+                                   placeholder="Search by code or description…"/>
                             <field name="ebm_item_ty_cd"/>
                             <field name="ebm_tax_ty_cd"/>
                             <field name="ebm_orign_nat_cd"/>

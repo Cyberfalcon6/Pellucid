@@ -27,9 +27,18 @@ class ProductTemplate(models.Model):
 
     # ─── EBM Fields ──────────────────────────────────────────────────────────
 
+    ebm_item_cls_id = fields.Many2one(
+        comodel_name='ebm.item.class',
+        string='EBM Item Class',
+        domain="[('is_leaf','=',True)]",
+        help='Select the RRA item classification code. Sync codes first if list is empty.',
+    )
+    # Backward-compat computed field so existing code reading .ebm_item_cls_cd still works
     ebm_item_cls_cd = fields.Char(
-        string='EBM Item Class Code',
-        help='RRA item classification code (from EBM code list).',
+        string='EBM Item Class Code (raw)',
+        compute='_compute_ebm_item_cls_cd',
+        store=False,
+        help='Code read from the linked EBM Item Class record.',
     )
     ebm_item_ty_cd = fields.Selection(
         selection=PRODUCT_TYPE_CODES,
@@ -73,6 +82,13 @@ class ProductTemplate(models.Model):
         help='Product barcode to report to EBM.',
     )
 
+    # ─── Compute helpers ─────────────────────────────────────────────────────
+
+    @api.depends('ebm_item_cls_id', 'ebm_item_cls_id.code')
+    def _compute_ebm_item_cls_cd(self):
+        for rec in self:
+            rec.ebm_item_cls_cd = rec.ebm_item_cls_id.code if rec.ebm_item_cls_id else ''
+
     # ─── Register item with EBM ───────────────────────────────────────────────
 
     def action_register_ebm_item(self):
@@ -84,15 +100,17 @@ class ProductTemplate(models.Model):
 
     def _register_single_item(self, company):
         """Send this product to EBM /items/saveItems."""
-        if not self.ebm_item_cls_cd:
-            raise UserError(f'Product "{self.name}" has no EBM Item Class Code set.')
+        cls_code = self.ebm_item_cls_id.code if self.ebm_item_cls_id else ''
+        if not cls_code:
+            raise UserError(f'Product "{self.name}" has no EBM Item Class set. '
+                            'Please select one from the EBM tab.')
         if not self.ebm_item_ty_cd:
             raise UserError(f'Product "{self.name}" has no EBM Product Type set.')
 
         client = company._get_vsdc_client()
         item_data = {
             'itemCd': self.ebm_item_cd or '',        # empty = new item
-            'itemClsCd': self.ebm_item_cls_cd,
+            'itemClsCd': cls_code,
             'itemTyCd': self.ebm_item_ty_cd,
             'itemNm': self.name,
             'orgnNatCd': self.ebm_orign_nat_cd or 'RW',

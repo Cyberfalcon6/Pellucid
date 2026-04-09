@@ -75,6 +75,13 @@ class EbmDashboard extends Component {
         await this._load();
     }
 
+    async onRetryClick(ev) {
+        const itemId = parseInt(ev.currentTarget.dataset.itemId, 10);
+        if (!isNaN(itemId)) {
+            await this.retryItem(itemId);
+        }
+    }
+
     openQueue(extraDomain) {
         this.action.doAction({
             type: "ir.actions.act_window",

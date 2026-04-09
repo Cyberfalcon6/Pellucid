@@ -484,6 +484,7 @@ class EbmQueue(models.Model):
 
     def action_retry_now(self):
         """Manually force a retry on selected dead/failed queue items."""
+        count = len(self)
         for item in self:
             item.write({
                 'status': 'pending',
@@ -491,6 +492,16 @@ class EbmQueue(models.Model):
                 'next_retry_at': False,
                 'last_error': False,
             })
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'Retry Scheduled',
+                'message': f'{count} item(s) reset to pending. The queue will process them on the next cron run.',
+                'type': 'success',
+                'sticky': False,
+            },
+        }
 
     def action_mark_not_required(self):
         """Fix H-1: Mark items as not_required instead of falsely marking as sent."""

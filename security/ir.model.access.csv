@@ -5,3 +5,5 @@ access_ebm_init_wizard_user,EBM Init Wizard User,model_ebm_init_wizard,base.grou
 access_ebm_sync_wizard_user,EBM Sync Wizard User,model_ebm_sync_codes_wizard,base.group_user,1,1,1,1
 access_ebm_queue_user,EBM Queue User,model_ebm_queue,account.group_account_user,1,1,1,0
 access_ebm_queue_manager,EBM Queue Manager,model_ebm_queue,account.group_account_manager,1,1,1,1
+access_ebm_item_class_user,EBM Item Class User,model_ebm_item_class,base.group_user,1,0,0,0
+access_ebm_item_class_manager,EBM Item Class Manager,model_ebm_item_class,account.group_account_manager,1,1,1,1

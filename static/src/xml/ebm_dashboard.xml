@@ -165,7 +165,8 @@
                                     <td>
                                         <button
                                             class="btn btn-sm btn-warning o_ebm_retry_btn"
-                                            t-on-click="() => retryItem(item.id)">
+                                            t-att-data-item-id="item.id"
+                                            t-on-click="onRetryClick">
                                             <i class="fa fa-refresh"/> Retry
                                         </button>
                                     </td>

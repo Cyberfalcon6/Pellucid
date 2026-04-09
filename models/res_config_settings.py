@@ -40,3 +40,8 @@ class ResConfigSettings(models.TransientModel):
         readonly=True,
         string='EBM Initialized',
     )
+
+    def action_ebm_check_status(self):
+        self.ensure_one()
+        if self.company_id:
+            return self.company_id.action_ebm_manual_initialize()

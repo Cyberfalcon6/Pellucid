@@ -71,14 +71,27 @@ class AccountMove(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
         company = self.company_id
+
+        # Validate that all products have EBM classification codes before queuing.
+        # Empty itemClsCd causes the VSDC bridge to crash with a garbled response.
+        missing_cls = []
         for line in self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'):
             product = line.product_id.product_tmpl_id
-            if not product.ebm_registered:
+            if not product.ebm_item_cls_id:
+                missing_cls.append(product.name)
+            elif not product.ebm_registered:
                 try:
                     product._register_single_item(company)
                 except Exception as e:
                     _logger.warning('Auto-register failed for %s: %s', product.name, e)
+
+        if missing_cls:
+            raise UserError(
+                'The following products are missing their EBM Item Class Code (ebm_item_cls_cd). '
+                'Please set it on each product before submitting to EBM:\n\n'
+                + '\n'.join(f'  • {name}' for name in missing_cls)
+            )
 
         payload = self._build_sale_payload()
         operation = 'refund' if self.move_type in ('out_refund', 'in_refund') else 'sale_invoice'

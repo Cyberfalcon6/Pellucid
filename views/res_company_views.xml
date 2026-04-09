@@ -23,12 +23,24 @@
                 <page string="RRA EBM" name="ebm_config">
                     <group string="EBM Connection">
                         <group>
-                            <button name="action_ebm_manual_initialize" 
-                                    type="object" 
-                                    invisible="ebm_initialized" 
-                                    class="btn-primary" 
-                                    icon="fa-circle" 
-                                    string="Initialize EBM(Manual)"/>  
+                            <div class="o_row" colspan="2">
+                                <button name="action_ebm_manual_initialize" 
+                                        type="object" 
+                                        invisible="ebm_initialized == True" 
+                                        class="btn-primary" 
+                                        icon="fa-circle" 
+                                        title="Initialize EBM Manually"
+                                        help="Run the EBM synchronization handshake manually."
+                                        string="Initialize EBM Manually"/>
+                                <button name="action_ebm_manual_initialize" 
+                                        type="object" 
+                                        invisible="ebm_initialized == False" 
+                                        class="btn-secondary" 
+                                        icon="fa-refresh" 
+                                        title="Verify EBM Status"
+                                        help="Check the EBM server for the device status."
+                                        string="Verify / Sync Status"/>
+                            </div>  
                             <field name="ebm_enabled"/>
                             <field name="ebm_environment"/>
                             <field name="ebm_status" widget="badge"
@@ -43,15 +55,14 @@
                             <field name="ebm_vsdc_url"/>
                         </group>
                     </group>
-                    <group string="Sync Info" invisible="ebm_initialized == False">
+                    <group string="Sync Info">
                         <field name="ebm_initialized" readonly="1"/>
                         <field name="ebm_last_sync_dt" readonly="1"/>
                         <button name="action_sync_codes"
                                 type="object"
                                 string="Sync Standard Codes from RRA"
                                 class="btn-secondary"
-                                icon="fa-refresh"
-                                invisible="ebm_initialized == False"/>
+                                icon="fa-refresh"/>
                     </group>
                 </page>
             </xpath>

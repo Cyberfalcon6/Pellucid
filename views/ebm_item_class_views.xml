@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── List view ───────────────────────────────────────────────────────── -->
+    <record id="ebm_item_class_tree" model="ir.ui.view">
+        <field name="name">ebm.item.class.tree</field>
+        <field name="model">ebm.item.class</field>
+        <field name="arch" type="xml">
+            <list string="EBM Item Classes" default_order="code asc"
+                  decoration-muted="not is_leaf">
+                <field name="code" string="Class Code"/>
+                <field name="name" string="Description"/>
+                <field name="level" string="Level"/>
+                <field name="is_leaf" string="Selectable" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ── Form view ───────────────────────────────────────────────────────── -->
+    <record id="ebm_item_class_form" model="ir.ui.view">
+        <field name="name">ebm.item.class.form</field>
+        <field name="model">ebm.item.class</field>
+        <field name="arch" type="xml">
+            <form string="EBM Item Class">
+                <sheet>
+                    <group>
+                        <group string="Identification">
+                            <field name="code"/>
+                            <field name="name"/>
+                        </group>
+                        <group string="Hierarchy">
+                            <field name="level"/>
+                            <field name="is_leaf"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ── Search view ─────────────────────────────────────────────────────── -->
+    <record id="ebm_item_class_search" model="ir.ui.view">
+        <field name="name">ebm.item.class.search</field>
+        <field name="model">ebm.item.class</field>
+        <field name="arch" type="xml">
+            <search string="Search Item Classes">
+                <field name="code" string="Code"/>
+                <field name="name" string="Description"/>
+                <filter name="leaf_only" string="Selectable (Level 4)" domain="[('is_leaf','=',True)]"/>
+                <separator/>
+                <filter name="group_level" string="Group by Level" context="{'group_by':'level'}"/>
+            </search>
+        </field>
+    </record>
+
+    <!-- ── Action ──────────────────────────────────────────────────────────── -->
+    <record id="action_ebm_item_class" model="ir.actions.act_window">
+        <field name="name">EBM Item Classes</field>
+        <field name="res_model">ebm.item.class</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="ebm_item_class_search"/>
+        <field name="context">{'search_default_leaf_only': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No item class codes yet.
+            </p>
+            <p>
+                Go to <b>EBM → Company Settings</b> and click
+                <b>Sync Standard Codes</b> to download the full
+                RRA classification list from the VSDC bridge.
+            </p>
+        </field>
+    </record>
+
+</odoo>
