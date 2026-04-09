@@ -6,6 +6,7 @@
     <menuitem
         id="menu_rra_ebm_root"
         name="RRA EBM"
+        web_icon="rra_ebm_connector,static/description/icon.png"
         sequence="75"/>
 
     <!-- ── Dashboard (home page) ─────────────────────────────────────────── -->
