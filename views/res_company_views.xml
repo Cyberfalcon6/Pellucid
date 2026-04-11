@@ -48,6 +48,7 @@
                                    decoration-success="ebm_status == 'active'"
                                    decoration-warning="ebm_status == 'configured'"
                                    decoration-danger="ebm_status == 'not_configured'"/>
+                            <field name="ebm_training_mode" widget="boolean_toggle"/>
                         </group>
                         <group>
                             <field name="ebm_tin"/>
@@ -90,6 +91,17 @@
                                widget="char"
                                string="Failure Reason"
                                class="text-danger"/>
+                    </group>
+                    <group string="Branch Maintenance" invisible="not ebm_initialized">
+                        <p class="text-muted" colspan="2">
+                            Update the RRA directory with your current Odoo users and customers.
+                        </p>
+                        <button name="action_sync_branch_users" 
+                                type="object" string="Sync Branch Users" 
+                                class="btn-secondary" icon="fa-users"/>
+                        <button name="action_sync_branch_customers" 
+                                type="object" string="Sync Branch Customers" 
+                                class="btn-secondary" icon="fa-address-book"/>
                     </group>
                 </page>
             </xpath>

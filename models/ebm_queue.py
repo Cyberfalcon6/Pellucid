@@ -82,6 +82,7 @@ class EbmQueue(models.Model):
         selection=[
             ('sale_invoice',  'Sales Invoice'),
             ('refund',        'Credit Note / Refund'),
+            ('proforma',      'Proforma Invoice'),
             ('purchase',      'Purchase / Vendor Bill'),
             ('stock_io',      'Stock Movement'),
             ('pos_sale',      'POS Sale'),

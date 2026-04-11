@@ -18,8 +18,7 @@
                             icon="fa-cloud-download"
                             help="Pull latest incoming purchases from the RRA server"/>
                     <button name="action_mark_ignored" type="object"
-                            string="Mark as Ignored"
-                            invisible="not id"/>
+                            string="Mark as Ignored"/>
                 </header>
 
                 <field name="pch_dt" string="Date"/>
@@ -50,6 +49,11 @@
         <field name="model">ebm.purchase.inbox</field>
         <field name="arch" type="xml">
             <form string="RRA Purchase Record" create="false">
+                <header>
+                    <button name="action_convert_to_bill" string="Create Vendor Bill" type="object" class="btn-primary" invisible="status != 'new'"/>
+                    <button name="action_mark_ignored" string="Mark Ignored" type="object" invisible="status != 'new'"/>
+                    <field name="status" widget="statusbar" statusbar_visible="new,converted,ignored"/>
+                </header>
                 <sheet>
                     <group col="2">
                         <group string="Supplier Information">
@@ -61,10 +65,6 @@
                             <field name="rra_invc_no" readonly="1"/>
                             <field name="pch_dt" readonly="1"/>
                             <field name="cfm_dt" readonly="1"/>
-                            <field name="status" readonly="1" widget="badge"
-                                   decoration-success="status == 'converted'"
-                                   decoration-warning="status == 'ignored'"
-                                   decoration-info="status == 'new'"/>
                             <field name="move_id" readonly="1"/>
                         </group>
                     </group>

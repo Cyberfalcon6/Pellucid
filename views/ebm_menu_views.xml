@@ -41,6 +41,13 @@
         action="action_ebm_purchase_inbox"
         sequence="35"/>
 
+    <menuitem
+        id="menu_rra_ebm_import_inbox"
+        name="Import Inbox"
+        parent="menu_rra_ebm_root"
+        action="action_ebm_import_inbox"
+        sequence="36"/>
+
     <!-- ── Products ──────────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_products"
@@ -77,11 +84,18 @@
         sequence="20"/>
 
     <menuitem
-        id="menu_rra_ebm_item_classes"
+        id="menu_rra_ebm_item_class"
         name="Item Class Codes"
         parent="menu_rra_ebm_config"
         action="action_ebm_item_class"
         sequence="25"/>
+
+    <menuitem
+        id="menu_rra_ebm_standard_codes"
+        name="RRA Standard Codes"
+        parent="menu_rra_ebm_config"
+        action="action_ebm_code"
+        sequence="26"/>
 
     <menuitem
         id="menu_rra_ebm_settings"

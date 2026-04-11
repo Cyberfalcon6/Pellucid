@@ -58,9 +58,21 @@ class AccountMove(models.Model):
     ebm_rcpt_sign      = fields.Char(string='EBM Signature',    readonly=True, copy=False)
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date',readonly=True, copy=False)
     ebm_refund_reason  = fields.Selection(selection=REFUND_REASON_CODES, string='EBM Refund Reason')
-    ebm_payment_method = fields.Selection(
-        selection=EBM_PAYMENT_SELECTION, string='EBM Payment Method', default='cash',
+    ebm_payment_method_id = fields.Many2one(
+        'ebm.code', string='EBM Payment Method',
+        domain="[('code_class','=','07')]",
     )
+    ebm_payment_method = fields.Char(
+        string='EBM Payment Method Code',
+        compute='_compute_ebm_payment_method_cd',
+        store=False,
+    )
+    ebm_sales_ty_cd = fields.Selection([
+        ('N', 'Normal'),
+        ('P', 'Proforma'),
+        ('T', 'Training'),
+        ('C', 'Copy / Refund'),
+    ], default='N', string='EBM Invoice Type', copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
 
@@ -79,7 +91,7 @@ class AccountMove(models.Model):
                 raise UserError('EBM is not initialized for this company.')
             move._enqueue_to_ebm(force=True)
 
-    def _enqueue_to_ebm(self, force=False):
+    def _enqueue_to_ebm(self, force=False, proforma=False):
         self.ensure_one()
         if not force and self.ebm_status in ('queued', 'sent'):
             return
@@ -111,8 +123,12 @@ class AccountMove(models.Model):
                 + '\n'.join(f'  • {name}' for name in missing_cls)
             )
 
-        payload = self._build_sale_payload()
-        operation = 'refund' if self.move_type in ('out_refund', 'in_refund') else 'sale_invoice'
+        payload = self._build_sale_payload(proforma=proforma)
+        
+        if proforma:
+            operation = 'proforma'
+        else:
+            operation = 'refund' if self.move_type in ('out_refund', 'in_refund') else 'sale_invoice'
 
         # Fix H-10: Cancel old queue entries instead of deleting (preserve audit trail)
         old = self.env['ebm.queue'].sudo().search([
@@ -127,6 +143,19 @@ class AccountMove(models.Model):
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
 
+    @api.depends('ebm_payment_method_id', 'ebm_payment_method_id.code')
+    def _compute_ebm_payment_method_cd(self):
+        for rec in self:
+            rec.ebm_payment_method = rec.ebm_payment_method_id.code if rec.ebm_payment_method_id else ''
+
+    def action_send_proforma_to_ebm(self):
+        self.ensure_one()
+        if self.state != 'draft':
+            raise UserError('Proforma can only be sent for Draft invoices.')
+        if not self.company_id.ebm_initialized:
+            raise UserError('EBM is not initialized.')
+        self._enqueue_to_ebm(force=True, proforma=True)
+
     @staticmethod
     def _compute_line_tax_amt(line, taxable_amt):
         """Compute tax amount from actual tax objects on the invoice line."""
@@ -134,7 +163,7 @@ class AccountMove(models.Model):
             return sum(t.amount / 100.0 * taxable_amt for t in line.tax_ids)
         return 0.0
 
-    def _build_sale_payload(self):
+    def _build_sale_payload(self, is_refund=False, proforma=False):
         is_refund = self.move_type in ('out_refund', 'in_refund')
         item_list = []
         tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
@@ -206,16 +235,44 @@ class AccountMove(models.Model):
         h_taxable = sum(i['taxblAmt'] for i in item_list)
         h_tax = sum(i['taxAmt'] for i in item_list)
 
+        # Transaction type logic
+        sales_ty = 'N'
+        rcpt_ty = 'S'
+        status_cd = '02'
+        
+        if is_refund:
+            sales_ty = 'C'
+            rcpt_ty = 'R'
+            status_cd = '05'
+        elif proforma:
+            sales_ty = 'P'
+            rcpt_ty = 'P'
+            status_cd = '01'
+        elif self.company_id.ebm_training_mode:
+            sales_ty = 'T'
+            rcpt_ty = 'T'
+            status_cd = '02'
+        else:
+            sales_ty = self.ebm_sales_ty_cd or 'N'
+            if sales_ty == 'P':
+                rcpt_ty = 'P'
+                status_cd = '01'
+            elif sales_ty == 'T':
+                rcpt_ty = 'T'
+
+        # Payment method logic
+        pmt_ty = self.ebm_payment_method or '01'
+
         payload = {
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': org_invc_no,
             'cfmDt': VSDCClient.now_dt(),
             'salesDt': VSDCClient.format_date(self.invoice_date or self.date),
             'stockRlsDt': VSDCClient.now_dt(),
-            'salesSttsCd': '02',
-            'rcptTyCd': 'R' if is_refund else 'S',
-            'salesTyCd': 'C' if is_refund else 'N',
-            'pmtTyCd': PAYMENT_METHODS.get(self.ebm_payment_method or 'cash', '01'),
+            'salesSttsCd': status_cd,
+            'rcptTyCd': rcpt_ty,
+            'salesTyCd': sales_ty,
+            'pmtTyCd': pmt_ty,
             'prcOrdCd': (self.ref or (self.name or '').replace('/', '').replace('-', ''))[:6],
             'custTin': self.partner_id.vat or '',
             'custNm': self.partner_id.name or '',
@@ -235,7 +292,7 @@ class AccountMove(models.Model):
             'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
-        if is_refund and self.ebm_refund_reason:
+        if (is_refund or sales_ty == 'C') and self.ebm_refund_reason:
             payload['rfdRsnCd'] = self.ebm_refund_reason
         return payload
 

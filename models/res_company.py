@@ -81,6 +81,10 @@ class ResCompany(models.Model):
     ebm_sdc_id = fields.Char(string='SDC ID', readonly=True)
     ebm_mrc_no = fields.Char(string='MRC No', readonly=True)
     ebm_intrl_key = fields.Char(string='Internal Key', readonly=True)
+    ebm_training_mode = fields.Boolean(
+        string='EBM Training Mode',
+        help='If enabled, all new sales will be submitted with status Training (salesTyCd: T).',
+    )
     ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
 
     # ─── Computed display ────────────────────────────────────────────────────
@@ -120,6 +124,85 @@ class ResCompany(models.Model):
             device_serial=self.ebm_device_serial or '',
             timeout=timeout,
         )
+
+    # ─── Branch Sync Actions ─────────────────────────────────────────────────
+
+    def action_sync_branch_users(self):
+        """Sync Odoo users with EBM access to RRA Branch Users directory."""
+        self.ensure_one()
+        client = self._get_vsdc_client()
+        
+        # Find users with accounting access in this company
+        users = self.env['res.users'].search([
+            ('company_ids', 'in', self.id),
+            ('groups_id', 'in', self.env.ref('account.group_account_user').id)
+        ])
+        
+        user_list = []
+        for u in users:
+            user_list.append({
+                'userId': (u.login or '')[:20],
+                'userNm': (u.name or '')[:20],
+                'adrs': (u.partner_id.contact_address or '')[:100],
+                'telNo': (u.partner_id.phone or '')[:20],
+                'useYn': 'Y',
+            })
+            
+        if not user_list:
+            raise UserError("No users found to sync.")
+
+        try:
+            client.save_branch_users({'userList': user_list})
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': 'EBM Branch Sync',
+                    'message': f'Successfully synced {len(user_list)} user(s) to RRA.',
+                    'type': 'success',
+                }
+            }
+        except Exception as e:
+            raise UserError(f"Branch User sync failed: {e}")
+
+    def action_sync_branch_customers(self):
+        """Sync Odoo companies/customers to RRA Branch Customers directory."""
+        self.ensure_one()
+        client = self._get_vsdc_client()
+        
+        # Sync significant customers (those with a VAT/TIN)
+        partners = self.env['res.partner'].search([
+            ('vat', '!=', False),
+            ('is_company', '=', True)
+        ], limit=100) # Spec may have limits on payload size
+        
+        cust_list = []
+        for p in partners:
+            cust_list.append({
+                'custNo': str(p.id),
+                'custNm': (p.name or '')[:100],
+                'custTin': (p.vat or '')[:20],
+                'adrs': (p.contact_address or '')[:100],
+                'telNo': (p.phone or '')[:20],
+                'useYn': 'Y',
+            })
+
+        if not cust_list:
+            raise UserError("No customers with TIN found to sync.")
+
+        try:
+            client.save_branch_customers({'custList': cust_list})
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': 'EBM Branch Sync',
+                    'message': f'Successfully synced {len(cust_list)} customer(s) to RRA.',
+                    'type': 'success',
+                }
+            }
+        except Exception as e:
+            raise UserError(f"Branch Customer sync failed: {e}")
 
     # ─── Initialization ──────────────────────────────────────────────────────
 
@@ -286,19 +369,24 @@ class ResCompany(models.Model):
                         msg = res.get('resultMsg') or f'Unknown EBM error {rc}'
                         raise EBMAPIError(f'RRA Sync Error ({label}): {msg} (Code: {rc})')
 
+                # Upsert standard code data (Payment, Units, etc.)
+                all_codes_list = (codes_result.get('data') or {}).get('clsList', [])
+                total_new_codes = 0
+                for cls_group in all_codes_list:
+                    cls_cd = cls_group.get('cdCls')
+                    dtl_list = cls_group.get('dtlList', [])
+                    if cls_cd and dtl_list:
+                        total_new_codes += self.env['ebm.code'].sync_from_vsdc(cls_cd, dtl_list)
+
                 # Upsert item class codes
                 item_cls_list = (cls_result.get('data') or {}).get('itemClsList', [])
-                new_count = 0
+                new_item_cls = 0
                 if item_cls_list:
-                    new_count = self.env['ebm.item.class'].sync_from_vsdc(item_cls_list)
+                    new_item_cls = self.env['ebm.item.class'].sync_from_vsdc(item_cls_list)
 
                 now_dt = VSDCClient.now_dt()
-                total = self.env['ebm.item.class'].sudo().search_count([])
-                msg = (
-                    f'{new_count} new item class(es) added ({total} total).'
-                    if item_cls_list
-                    else 'No new item classes returned (list is current).'
-                )
+                msg = f"Sync complete. {total_new_codes} standard codes and {new_item_cls} item classes updated."
+
 
                 company.sudo().write({
                     'ebm_codes_sync_state': 'idle',

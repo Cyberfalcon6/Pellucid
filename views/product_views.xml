@@ -32,21 +32,32 @@
                             <field name="ebm_item_cls_id"
                                    options="{'no_create': True, 'no_open': True}"
                                    placeholder="Search by code or description…"/>
-                            <field name="ebm_item_ty_cd"/>
-                            <field name="ebm_tax_ty_cd"/>
+                            <field name="ebm_item_ty_id" options="{'no_create': True}"/>
+                            <field name="ebm_tax_ty_id" options="{'no_create': True}"/>
                             <field name="ebm_orign_nat_cd"/>
                         </group>
                         <group>
-                            <field name="ebm_pkg_unit_cd"/>
-                            <field name="ebm_qty_unit_cd"/>
+                            <field name="ebm_pkg_unit_id" options="{'no_create': True}"/>
+                            <field name="ebm_qty_unit_id" options="{'no_create': True}"/>
                             <field name="ebm_bcd"/>
                         </group>
                     </group>
-                    <group string="EBM Registration Status">
-                        <field name="ebm_registered" readonly="1"/>
-                        <field name="ebm_item_cd" readonly="1" invisible="not ebm_item_cd"/>
-                        <field name="ebm_stock_master_sent" readonly="1"/>
-                        <button name="action_push_initial_ebm_stock" string="Push Initial EBM Stock" type="object" class="btn-secondary" invisible="ebm_stock_master_sent == True or ebm_registered == False"/>
+                    <group string="EBM Registration &amp; Composition">
+                        <group>
+                            <field name="ebm_registered" readonly="1"/>
+                            <field name="ebm_item_cd" readonly="1" invisible="not ebm_item_cd"/>
+                            <field name="ebm_stock_master_sent" readonly="1"/>
+                        </group>
+                        <group>
+                            <button name="action_push_initial_ebm_stock" 
+                                    string="Push Initial EBM Stock" 
+                                    type="object" class="btn-secondary" 
+                                    invisible="ebm_stock_master_sent == True or ebm_registered == False"/>
+                            <button name="action_sync_composition_to_ebm"
+                                    string="Sync Composition (BoM)"
+                                    type="object" class="btn-secondary"
+                                    invisible="ebm_registered == False"/>
+                        </group>
                     </group>
                 </page>
             </xpath>

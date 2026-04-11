@@ -23,6 +23,8 @@
         'views/ebm_item_class_views.xml',
         'views/ebm_dashboard_views.xml',
         'views/ebm_purchase_inbox_views.xml',
+        'views/ebm_import_inbox_views.xml',
+        'views/ebm_code_views.xml',
         'views/ebm_menu_views.xml',
         'wizard/ebm_init_wizard_views.xml',
         'wizard/ebm_sync_codes_wizard_views.xml',

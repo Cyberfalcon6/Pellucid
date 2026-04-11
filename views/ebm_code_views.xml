@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ebm_code_tree" model="ir.ui.view">
+        <field name="name">ebm.code.tree</field>
+        <field name="model">ebm.code</field>
+        <field name="arch" type="xml">
+            <list string="RRA Standard Codes" create="false" edit="false">
+                <field name="code_class"/>
+                <field name="code"/>
+                <field name="name"/>
+                <field name="use_yn"/>
+                <field name="display_name" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ebm_code_search" model="ir.ui.view">
+        <field name="name">ebm.code.search</field>
+        <field name="model">ebm.code</field>
+        <field name="arch" type="xml">
+            <search string="Search codes">
+                <field name="name" filter_domain="['|', ('name', 'ilike', self), ('code', 'ilike', self)]"/>
+                <field name="code_class"/>
+                <filter string="Payment Methods (07)" name="payment" domain="[('code_class', '=', '07')]"/>
+                <filter string="Quantity Units (10)" name="qty" domain="[('code_class', '=', '10')]"/>
+                <filter string="Package Units (11)" name="pkg" domain="[('code_class', '=', '11')]"/>
+                <group expand="0" string="Group By">
+                    <filter string="Code Class" name="group_by_class" context="{'group_by': 'code_class'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_ebm_code" model="ir.actions.act_window">
+        <field name="name">RRA Standard Codes</field>
+        <field name="res_model">ebm.code</field>
+        <field name="view_mode">list</field>
+        <field name="search_view_id" ref="view_ebm_code_search"/>
+        <field name="help" type="html">
+          <p class="o_view_nocontent_smiling_face">
+            No RRA codes found.
+          </p><p>
+            Click "Sync RRA Codes" in the Configuration menu to pull the latest codes from the VSDC.
+          </p>
+        </field>
+    </record>
+</odoo>

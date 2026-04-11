@@ -314,6 +314,44 @@ class VSDCClient:
         self._check_result(result)
         return result
 
+    # ─── 3. Branch Information ───────────────────────────────────────────────
+
+    def save_branch_users(self, users_data: dict):
+        """POST /branches/saveBrancheUsers"""
+        payload = dict(self._base_payload())
+        payload.update(users_data)
+        result = self._post(VSDC_PATHS['branch_users'], payload)
+        self._check_result(result)
+        return result
+
+    def save_branch_customers(self, customers_data: dict):
+        """POST /branches/saveBrancheCustomers"""
+        payload = dict(self._base_payload())
+        payload.update(customers_data)
+        result = self._post(VSDC_PATHS['branch_customers'], payload)
+        self._check_result(result)
+        return result
+
+    # ─── 4. Item Composition ─────────────────────────────────────────────────
+
+    def save_item_composition(self, composition_data: dict):
+        """POST /items/saveItemsComposition"""
+        payload = dict(self._base_payload())
+        payload.update(composition_data)
+        result = self._post(VSDC_PATHS['save_item_composition'], payload)
+        self._check_result(result)
+        return result
+
+    # ─── 5. Import Item ──────────────────────────────────────────────────────
+
+    def save_import_item(self, import_data: dict):
+        """POST /imports/saveImportItems"""
+        payload = dict(self._base_payload())
+        payload.update(import_data)
+        result = self._post(VSDC_PATHS['save_imports'], payload)
+        self._check_result(result)
+        return result
+
     # ─── Helpers ─────────────────────────────────────────────────────────────
 
     @staticmethod
