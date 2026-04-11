@@ -43,6 +43,15 @@ class ResCompany(models.Model):
         string='Environment',
         default='sandbox',
     )
+    ebm_price_type = fields.Selection(
+        selection=[
+            ('inclusive', 'Tax Inclusive (Recommended for EBM 2.1)'),
+            ('exclusive', 'Tax Exclusive'),
+        ],
+        string='EBM Price Computation',
+        default='inclusive',
+        help='Determine how prices and discounts are calculated for the EBM payload.'
+    )
     ebm_initialized = fields.Boolean(
         string='EBM Initialized',
         default=False,
@@ -52,6 +61,22 @@ class ResCompany(models.Model):
         string='Last Code Sync',
         readonly=True,
         help='Last datetime codes were pulled from EBM server.',
+    )
+    ebm_codes_sync_state = fields.Selection(
+        selection=[
+            ('idle', 'Idle'),
+            ('syncing', 'Syncing…'),
+            ('error', 'Last Sync Failed'),
+        ],
+        string='Codes Sync State',
+        default='idle',
+        readonly=True,
+        help='Async state of the Sync Standard Codes from RRA operation.',
+    )
+    ebm_codes_sync_error = fields.Char(
+        string='Sync Error',
+        readonly=True,
+        help='Reason the last code sync failed. Cleared on next successful sync.',
     )
     ebm_sdc_id = fields.Char(string='SDC ID', readonly=True)
     ebm_mrc_no = fields.Char(string='MRC No', readonly=True)
@@ -82,7 +107,7 @@ class ResCompany(models.Model):
 
     # ─── VSDC client factory ─────────────────────────────────────────────────
 
-    def _get_vsdc_client(self):
+    def _get_vsdc_client(self, timeout=30):
         self.ensure_one()
         if not self.ebm_tin:
             raise UserError('EBM TIN is not set on this company.')
@@ -93,7 +118,7 @@ class ResCompany(models.Model):
             tin=self.ebm_tin,
             branch_id=self.ebm_branch_id or '00',
             device_serial=self.ebm_device_serial or '',
-            timeout=30,
+            timeout=timeout,
         )
 
     # ─── Initialization ──────────────────────────────────────────────────────
@@ -194,50 +219,134 @@ class ResCompany(models.Model):
 
 
 
-    # ─── Sync standard codes ─────────────────────────────────────────────────
+    # ─── Sync standard codes (async via cron) ─────────────────────────────────
 
     def action_sync_codes(self):
+        """Schedule an async RRA code sync and return immediately.
+
+        The button marks ebm_codes_sync_state = 'syncing' and wakes the
+        dedicated cron job.  The actual VSDC API calls run in the cron
+        worker (no HTTP worker timeout applies there).
+        """
         self.ensure_one()
-        client = self._get_vsdc_client()
-        try:
-            codes_result = client.get_codes(self.ebm_last_sync_dt)
-            cls_result = client.get_item_classes(self.ebm_last_sync_dt)
-            
-            # Check for API-level errors (like 900 - No Header Info)
-            for res, label in [(codes_result, 'Codes'), (cls_result, 'Item Classes')]:
-                rc = str(res.get('resultCd', '000'))
-                if rc != '000':
-                    msg = res.get('resultMsg') or f"Unknown EBM error {rc}"
-                    raise UserError(f"RRA Sync Error ({label}): {msg} (Code: {rc})")
-                    
-        except EBMConnectionError as e:
-            raise UserError(f"Connection Failed: {str(e)}")
-        except EBMAPIError as e:
-            raise UserError(f"RRA API Error: {str(e)}")
+        if self.ebm_codes_sync_state == 'syncing':
+            raise UserError('A code sync is already in progress. Please wait for it to finish.')
 
-        # Persist item class codes to the searchable model
-        item_cls_list = (cls_result.get('data') or {}).get('itemClsList', [])
-        new_count = 0
-        if item_cls_list:
-            new_count = self.env['ebm.item.class'].sync_from_vsdc(item_cls_list)
+        self.sudo().write({'ebm_codes_sync_state': 'syncing'})
 
-        from ..vsdc_client import VSDCClient as _C
-        self.ebm_last_sync_dt = _C.now_dt()
-
-        total = self.env['ebm.item.class'].sudo().search_count([])
-        msg = (
-            f'Sync complete. {new_count} new item class(es) added '
-            f'({total} total in database).'
-            if item_cls_list
-            else 'Sync complete. No new item classes returned (list may already be current).'
+        # Wake the cron reliably by dropping its nextcall to now.
+        # The cron runner picks this up on its next minute loop.
+        cron = self.env.ref(
+            'rra_ebm_connector.ir_cron_ebm_sync_codes', raise_if_not_found=False
         )
+        if cron:
+            cron.sudo().write({'nextcall': fields.Datetime.now()})
+            # Also attempt soft trigger just in case
+            try:
+                cron.sudo()._trigger()
+            except Exception:
+                pass
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': 'Standard Codes Synced',
-                'message': msg,
-                'type': 'success',
+                'title': 'Sync Scheduled',
+                'message': 'Code sync queued. Refresh this page in a moment to see the result.',
+                'type': 'info',
                 'sticky': False,
             },
         }
+
+    def _cron_sync_codes(self):
+        """Executed by the cron job: sync RRA standard codes for all companies
+        that have ebm_codes_sync_state = 'syncing'.
+
+        Runs in the cron worker process — no HTTP request, no 30 s timeout.
+        """
+        companies = self.sudo().search([
+            ('ebm_codes_sync_state', '=', 'syncing'),
+            ('ebm_enabled', '=', True),
+            ('ebm_initialized', '=', True),
+        ])
+
+        for company in companies:
+            try:
+                # Use a long timeout — cron has no HTTP worker deadline.
+                # RRA's /itemClass endpoint can take >30s on a cold VSDC.
+                client = company._get_vsdc_client(timeout=300)
+
+                codes_result = client.get_codes(company.ebm_last_sync_dt)
+                cls_result = client.get_item_classes(company.ebm_last_sync_dt)
+
+                # Raise on any API-level error codes (001 means no new updates found)
+                for res, label in [(codes_result, 'Codes'), (cls_result, 'Item Classes')]:
+                    rc = str(res.get('resultCd', '000'))
+                    if rc not in ('000', '001'):
+                        msg = res.get('resultMsg') or f'Unknown EBM error {rc}'
+                        raise EBMAPIError(f'RRA Sync Error ({label}): {msg} (Code: {rc})')
+
+                # Upsert item class codes
+                item_cls_list = (cls_result.get('data') or {}).get('itemClsList', [])
+                new_count = 0
+                if item_cls_list:
+                    new_count = self.env['ebm.item.class'].sync_from_vsdc(item_cls_list)
+
+                now_dt = VSDCClient.now_dt()
+                total = self.env['ebm.item.class'].sudo().search_count([])
+                msg = (
+                    f'{new_count} new item class(es) added ({total} total).'
+                    if item_cls_list
+                    else 'No new item classes returned (list is current).'
+                )
+
+                company.sudo().write({
+                    'ebm_codes_sync_state': 'idle',
+                    'ebm_codes_sync_error': False,
+                    'ebm_last_sync_dt': now_dt,
+                })
+
+                if 'ebm.log' in self.env:
+                    self.env['ebm.log'].sudo().create_log(
+                        company=company,
+                        operation='codes_sync',
+                        status='success',
+                        message=f'Codes sync complete. {msg}',
+                    )
+
+                _logger.info(
+                    'EBM codes sync OK for company %s: %s', company.name, msg
+                )
+
+            except (EBMConnectionError, EBMAPIError) as e:
+                err_msg = str(e)
+                company.sudo().write({
+                    'ebm_codes_sync_state': 'error',
+                    'ebm_codes_sync_error': err_msg,
+                })
+                if 'ebm.log' in self.env:
+                    self.env['ebm.log'].sudo().create_log(
+                        company=company,
+                        operation='codes_sync',
+                        status='error',
+                        message=err_msg,
+                    )
+                _logger.error(
+                    'EBM codes sync FAILED for company %s: %s', company.name, e
+                )
+            except Exception as e:
+                err_msg = f'Unexpected error: {e}'
+                company.sudo().write({
+                    'ebm_codes_sync_state': 'error',
+                    'ebm_codes_sync_error': err_msg,
+                })
+                if 'ebm.log' in self.env:
+                    self.env['ebm.log'].sudo().create_log(
+                        company=company,
+                        operation='codes_sync',
+                        status='error',
+                        message=err_msg,
+                    )
+                _logger.exception(
+                    'Unexpected error during EBM codes sync for company %s', company.name
+                )

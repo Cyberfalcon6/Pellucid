@@ -81,6 +81,13 @@ class ProductTemplate(models.Model):
         string='Barcode (EBM)',
         help='Product barcode to report to EBM.',
     )
+    ebm_stock_master_sent = fields.Boolean(
+        string='EBM Stock Initialized',
+        default=False,
+        readonly=True,
+        copy=False,
+        help='Indicates if the initial absolute stock count has been pushed to RRA Stock Master.',
+    )
 
     # ─── Compute helpers ─────────────────────────────────────────────────────
 
@@ -108,22 +115,31 @@ class ProductTemplate(models.Model):
             raise UserError(f'Product "{self.name}" has no EBM Product Type set.')
 
         client = company._get_vsdc_client()
+        # itemCd cannot be empty in EBM 2.1; we must provide one.
+        # Fallback to Odoo Internal Reference (default_code) or a generated ID.
+        item_cd_val = self.ebm_item_cd or self.default_code or f"PRD{self.id}"
+
+        # RRA limits regrId and modrId to 20 characters
+        user_id_str = (self.env.user.login or 'system')[:20]
+        user_name_str = (self.env.user.name or 'System')[:20]
+
         item_data = {
-            'itemCd': self.ebm_item_cd or '',        # empty = new item
+            'itemCd': item_cd_val[:20],
             'itemClsCd': cls_code,
             'itemTyCd': self.ebm_item_ty_cd,
-            'itemNm': self.name,
+            'itemNm': self.name[:200] if self.name else '',
             'orgnNatCd': self.ebm_orign_nat_cd or 'RW',
             'pkgUnitCd': self.ebm_pkg_unit_cd or 'NT',
             'qtyUnitCd': self.ebm_qty_unit_cd or 'U',
             'taxTyCd': self.ebm_tax_ty_cd,
             'dftPrc': self.list_price,
             'bcd': self.ebm_bcd or self.barcode or '',
+            'isrcAplcbYn': 'N',  # Insurance Applicable Y/N is required
             'useYn': 'Y',
-            'regrNm': self.env.user.name,
-            'regrId': self.env.user.login,
-            'modrNm': self.env.user.name,
-            'modrId': self.env.user.login,
+            'regrNm': user_name_str,
+            'regrId': user_id_str,
+            'modrNm': user_name_str,
+            'modrId': user_id_str,
         }
         try:
             result = client.save_item(item_data)
@@ -150,3 +166,49 @@ class ProductTemplate(models.Model):
             response=str(result),
         )
         return result
+
+    # ─── Initialize Stock Master ──────────────────────────────────────────────
+
+    def action_push_initial_ebm_stock(self):
+        """
+        Pushes the current real-time stock quantity to the RRA Stock Master ledger.
+        This ignores pending adjustments and forces the absolute count.
+        """
+        company = self.env.company
+        if not company.ebm_initialized:
+            raise UserError('EBM is not initialized for this company. Go to Company settings first.')
+        
+        client = company._vsdc_client()
+        user_id_str = (self.env.user.login or 'system')[:20]
+        user_name_str = (self.env.user.name or 'System')[:20]
+        
+        for product in self:
+            if not product.ebm_item_cd:
+                raise UserError(f'Cannot push stock for "{product.name}": It lacks an EBM Item Code. Please register it first.')
+            
+            # Use total available quantity across all variants of this template
+            qty_on_hand = product.qty_available
+            
+            item_cd = str(product.ebm_item_cd)[:20]
+            try:
+                client.save_stock_master(
+                    item_cd=item_cd, 
+                    rsd_qty=qty_on_hand,
+                    user_id=user_id_str,
+                    user_name=user_name_str
+                )
+                product.write({'ebm_stock_master_sent': True})
+                self.env['ebm.log'].sudo().create_log(
+                    company=company,
+                    operation=f'stock_master_init:{product.name}',
+                    status='success',
+                    message=f'Pushed initial stock of {qty_on_hand} to RRA Stock Master.',
+                )
+            except Exception as e:
+                self.env['ebm.log'].sudo().create_log(
+                    company=company,
+                    operation=f'stock_master_init:{product.name}',
+                    status='error',
+                    message=str(e),
+                )
+                raise UserError(f'Failed to initialize EBM Stock Master for "{product.name}": {e}')

@@ -10,4 +10,21 @@
         <field name="active">True</field>
         <field name="priority">5</field>
     </record>
+
+    <!-- active=True is required for _trigger() to work in Odoo 19 — the cron
+         runner silently ignores ir.cron.trigger rows for inactive crons.
+         The daily interval is harmless: _cron_sync_codes() only processes
+         companies where ebm_codes_sync_state = 'syncing', so a scheduled
+         run with nothing pending is a cheap no-op. -->
+    <record id="ir_cron_ebm_sync_codes" model="ir.cron">
+        <field name="name">RRA EBM: Sync Standard Codes</field>
+        <field name="model_id" ref="model_res_company"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_sync_codes()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active">True</field>
+        <field name="priority">10</field>
+    </record>
 </odoo>
+

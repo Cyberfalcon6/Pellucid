@@ -22,6 +22,7 @@ class EbmLog(models.Model):
     move_id = fields.Many2one('account.move', string='Invoice / Bill')
     picking_id = fields.Many2one('stock.picking', string='Stock Picking')
     pos_order_id = fields.Many2one('pos.order', string='POS Order')
+    stock_move_id = fields.Many2one('stock.move', string='Stock Move (Adj)')
 
     # EBM receipt data (returned from VSDC on sales)
     ebm_rcpt_no = fields.Char(string='Receipt No.')
@@ -32,7 +33,7 @@ class EbmLog(models.Model):
     @api.model
     def create_log(self, company, operation, status, message='',
                    response='', move=None, picking=None, pos_order=None,
-                   rcpt_data=None):
+                   stock_move=None, rcpt_data=None):
         vals = {
             'company_id': company.id,
             'operation': operation,
@@ -46,6 +47,8 @@ class EbmLog(models.Model):
             vals['picking_id'] = picking.id
         if pos_order:
             vals['pos_order_id'] = pos_order.id
+        if stock_move:
+            vals['stock_move_id'] = stock_move.id
         if rcpt_data:
             vals.update({
                 'ebm_rcpt_no': rcpt_data.get('rcptNo'),

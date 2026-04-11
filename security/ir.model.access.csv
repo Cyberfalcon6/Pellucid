@@ -7,3 +7,5 @@ access_ebm_queue_user,EBM Queue User,model_ebm_queue,account.group_account_user,
 access_ebm_queue_manager,EBM Queue Manager,model_ebm_queue,account.group_account_manager,1,1,1,1
 access_ebm_item_class_user,EBM Item Class User,model_ebm_item_class,base.group_user,1,0,0,0
 access_ebm_item_class_manager,EBM Item Class Manager,model_ebm_item_class,account.group_account_manager,1,1,1,1
+access_ebm_purchase_inbox_user,EBM Purchase Inbox User,model_ebm_purchase_inbox,account.group_account_user,1,1,1,0
+access_ebm_purchase_inbox_manager,EBM Purchase Inbox Manager,model_ebm_purchase_inbox,account.group_account_manager,1,1,1,1

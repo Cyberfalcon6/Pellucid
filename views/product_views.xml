@@ -45,6 +45,8 @@
                     <group string="EBM Registration Status">
                         <field name="ebm_registered" readonly="1"/>
                         <field name="ebm_item_cd" readonly="1" invisible="not ebm_item_cd"/>
+                        <field name="ebm_stock_master_sent" readonly="1"/>
+                        <button name="action_push_initial_ebm_stock" string="Push Initial EBM Stock" type="object" class="btn-secondary" invisible="ebm_stock_master_sent == True or ebm_registered == False"/>
                     </group>
                 </page>
             </xpath>
@@ -60,6 +62,18 @@
                 <field name="ebm_registered" optional="show" string="EBM" widget="boolean_toggle"/>
                 <field name="ebm_tax_ty_cd" optional="hide" string="Tax Type"/>
             </xpath>
+        </field>
+    </record>
+
+    <record id="action_bulk_push_ebm_stock" model="ir.actions.server">
+        <field name="name">Push Initial EBM Stock</field>
+        <field name="model_id" ref="product.model_product_template"/>
+        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">
+for record in records.filtered(lambda r: r.ebm_registered and not r.ebm_stock_master_sent):
+    record.action_push_initial_ebm_stock()
         </field>
     </record>
 </odoo>

@@ -64,6 +64,11 @@ class EbmQueue(models.Model):
             WHERE picking_id IS NOT NULL AND status IN ('pending', 'processing');
         """)
         self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_stock_move
+            ON ebm_queue (stock_move_id, operation)
+            WHERE stock_move_id IS NOT NULL AND status IN ('pending', 'processing');
+        """)
+        self.env.cr.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_pos
             ON ebm_queue (pos_order_id, operation)
             WHERE pos_order_id IS NOT NULL AND status IN ('pending', 'processing');
@@ -90,6 +95,7 @@ class EbmQueue(models.Model):
     move_id    = fields.Many2one('account.move',  string='Invoice / Bill',   index=True, ondelete='set null')
     picking_id = fields.Many2one('stock.picking', string='Stock Picking',    index=True, ondelete='set null')
     pos_order_id = fields.Many2one('pos.order',   string='POS Order',        index=True, ondelete='set null')
+    stock_move_id = fields.Many2one('stock.move', string='Stock Move (Adj)', index=True, ondelete='set null')
 
     # ── Queue state ───────────────────────────────────────────────────────────
     status = fields.Selection(
@@ -125,7 +131,7 @@ class EbmQueue(models.Model):
 
     @api.model
     def enqueue(self, operation, ref, payload: dict,
-                move=None, picking=None, pos_order=None, company=None):
+                move=None, picking=None, pos_order=None, stock_move=None, company=None):
         """
         Add one item to the queue.  Safe to call from any worker – only
         writes a DB row, never talks to VSDC.
@@ -141,6 +147,7 @@ class EbmQueue(models.Model):
         if move:        vals['move_id']       = move.id
         if picking:     vals['picking_id']    = picking.id
         if pos_order:   vals['pos_order_id']  = pos_order.id
+        if stock_move:  vals['stock_move_id'] = stock_move.id
         record = self.sudo().create(vals)
         _logger.info('EBM queue: enqueued %s [%s] id=%s', operation, ref, record.id)
         return record
@@ -319,6 +326,7 @@ class EbmQueue(models.Model):
             move=self.move_id if self.move_id else None,
             picking=self.picking_id if self.picking_id else None,
             pos_order=self.pos_order_id if self.pos_order_id else None,
+            stock_move=self.stock_move_id if self.stock_move_id else None,
             rcpt_data=rcpt,
         )
 
@@ -335,10 +343,11 @@ class EbmQueue(models.Model):
                 company=self.company_id,
                 operation=self.operation,
                 status='error',
-                message=f'[Queue DEAD] {self.ref} – {error_msg}',
+                message=f'[Queue DEAD] {self.ref} - {error_msg}',
                 move=self.move_id if self.move_id else None,
                 picking=self.picking_id if self.picking_id else None,
                 pos_order=self.pos_order_id if self.pos_order_id else None,
+                stock_move=self.stock_move_id if self.stock_move_id else None, #
             )
         else:
             # Exponential back-off: 2, 4, 8, 16, 32 minutes
@@ -378,6 +387,11 @@ class EbmQueue(models.Model):
                 **vals,
                 'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
             })
+        elif self.stock_move_id:
+            self.stock_move_id.sudo().write({
+                'ebm_status': 'sent',
+                'ebm_sar_no': rcpt.get('sarNo', self.ref),
+            })
 
     def _write_status_to_source(self, status):
         if self.move_id:
@@ -386,6 +400,8 @@ class EbmQueue(models.Model):
             self.picking_id.sudo().write({'ebm_status': status})
         elif self.pos_order_id:
             self.pos_order_id.sudo().write({'ebm_status': status})
+        elif self.stock_move_id:
+            self.stock_move_id.sudo().write({'ebm_status': status})
 
     # ─────────────────────────────────────────────────────────────────────────
     # Dashboard data

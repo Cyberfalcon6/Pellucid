@@ -19,6 +19,7 @@
                 <field name="move_id" optional="show"/>
                 <field name="picking_id" optional="show"/>
                 <field name="pos_order_id" optional="show"/>
+                <field name="stock_move_id" optional="show"/>
                 <field name="message"/>
             </list>
         </field>
@@ -44,6 +45,7 @@
                             <field name="move_id" readonly="1"/>
                             <field name="picking_id" readonly="1"/>
                             <field name="pos_order_id" readonly="1"/>
+                            <field name="stock_move_id" readonly="1"/>
                         </group>
                     </group>
                     <group string="EBM Receipt" invisible="not ebm_rcpt_no">

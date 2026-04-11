@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── List View ─────────────────────────────────────────────────────── -->
+
+    <record id="view_ebm_purchase_inbox_list" model="ir.ui.view">
+        <field name="name">ebm.purchase.inbox.list</field>
+        <field name="model">ebm.purchase.inbox</field>
+        <field name="arch" type="xml">
+            <list string="RRA Purchase Inbox"
+                  decoration-muted="status == 'ignored'"
+                  decoration-success="status == 'converted'"
+                  decoration-info="status == 'new'">
+
+                <header>
+                    <button name="action_fetch_from_rra" type="object"
+                            string="Fetch from RRA" class="btn-primary"
+                            icon="fa-cloud-download"
+                            help="Pull latest incoming purchases from the RRA server"/>
+                    <button name="action_mark_ignored" type="object"
+                            string="Mark as Ignored"
+                            invisible="not id"/>
+                </header>
+
+                <field name="pch_dt" string="Date"/>
+                <field name="rra_invc_no" string="RRA Inv. No."/>
+                <field name="spplr_tin" string="Supplier TIN"/>
+                <field name="spplr_nm" string="Supplier Name"/>
+                <field name="spplr_bhf_id" string="Branch"/>
+                <field name="tot_item_cnt" string="Items"/>
+                <field name="tot_taxbl_amt" string="Taxable" widget="monetary"
+                       options="{'currency_field': False}"/>
+                <field name="tot_tax_amt" string="Tax" widget="monetary"
+                       options="{'currency_field': False}"/>
+                <field name="tot_amt" string="Total" widget="monetary"
+                       options="{'currency_field': False}"/>
+                <field name="status" string="Status" widget="badge"
+                       decoration-success="status == 'converted'"
+                       decoration-warning="status == 'ignored'"
+                       decoration-info="status == 'new'"/>
+                <field name="move_id" string="Bill" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ── Form View ─────────────────────────────────────────────────────── -->
+
+    <record id="view_ebm_purchase_inbox_form" model="ir.ui.view">
+        <field name="name">ebm.purchase.inbox.form</field>
+        <field name="model">ebm.purchase.inbox</field>
+        <field name="arch" type="xml">
+            <form string="RRA Purchase Record" create="false">
+                <sheet>
+                    <group col="2">
+                        <group string="Supplier Information">
+                            <field name="spplr_nm" readonly="1"/>
+                            <field name="spplr_tin" readonly="1"/>
+                            <field name="spplr_bhf_id" readonly="1"/>
+                        </group>
+                        <group string="Transaction Details">
+                            <field name="rra_invc_no" readonly="1"/>
+                            <field name="pch_dt" readonly="1"/>
+                            <field name="cfm_dt" readonly="1"/>
+                            <field name="status" readonly="1" widget="badge"
+                                   decoration-success="status == 'converted'"
+                                   decoration-warning="status == 'ignored'"
+                                   decoration-info="status == 'new'"/>
+                            <field name="move_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Amounts">
+                        <group>
+                            <field name="tot_item_cnt" readonly="1"/>
+                            <field name="tot_taxbl_amt" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="tot_tax_amt" readonly="1"/>
+                            <field name="tot_amt" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Raw Item Data (from RRA)">
+                        <field name="item_list_json" readonly="1" widget="code"
+                               invisible="not item_list_json"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ── Window Action ─────────────────────────────────────────────────── -->
+
+    <record id="action_ebm_purchase_inbox" model="ir.actions.act_window">
+        <field name="name">Purchase Inbox</field>
+        <field name="res_model">ebm.purchase.inbox</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Your purchase inbox is empty.
+            </p>
+            <p>
+                Click <strong>Fetch from RRA</strong> to pull the latest purchases
+                directed to your company from the RRA server.
+            </p>
+        </field>
+    </record>
+
+</odoo>

@@ -9,25 +9,32 @@ _logger = logging.getLogger(__name__)
 
 # Mapping of internal key → RRA payment type code
 PAYMENT_METHODS = {
-    'cash': '01', 'bank': '02',
-    'credit_card': '03', 'mobile_money': '04', 'other': '05',
+    'cash': '01', 'credit': '02', 'cash_credit': '03',
+    'bank_check': '04', 'card': '05', 'mobile_money': '06', 'other': '07',
 }
 
-# Human-readable selection for the UI (Fix C-3)
+# Human-readable selection for the UI (Align with Spec v1.0.5)
 EBM_PAYMENT_SELECTION = [
-    ('cash', 'Cash'),
-    ('bank', 'Bank Transfer'),
-    ('credit_card', 'Credit Card'),
-    ('mobile_money', 'Mobile Money'),
-    ('other', 'Other'),
+    ('cash', '01 – CASH'),
+    ('credit', '02 – CREDIT'),
+    ('cash_credit', '03 – CASH/CREDIT'),
+    ('bank_check', '04 – BANK CHECK'),
+    ('card', '05 – DEBIT/CREDIT CARD'),
+    ('mobile_money', '06 – MOBILE MONEY'),
+    ('other', '07 – OTHER'),
 ]
 
 # RRA tax type → default rate mapping (used as fallback)
 EBM_TAX_RATES = {'A': 0, 'B': 18, 'C': 0, 'D': 0}
 
 REFUND_REASON_CODES = [
-    ('1', '1 – Wrong Sales'), ('2', '2 – Goods Returned'),
-    ('3', '3 – Order Cancellation'), ('4', '4 – Adjustment'),
+    ('01', '01 – Missing Quantity'), ('02', '02 – Missing Item'),
+    ('03', '03 – Damaged'), ('04', '04 – Wasted'),
+    ('05', '05 – Raw Material Shortage'), ('06', '06 – Refund'),
+    ('07', '07 – Wrong Customer TIN'), ('08', '08 – Wrong Customer name'),
+    ('09', '09 – Wrong Amount/price'), ('10', '10 – Wrong Quantity'),
+    ('11', '11 – Wrong Item(s)'), ('12', '12 – Wrong tax type'),
+    ('13', '13 – Other reason'),
 ]
 
 
@@ -41,6 +48,11 @@ class AccountMove(models.Model):
         ],
         string='EBM Status', default='pending', copy=False, tracking=True,
     )
+    ebm_last_error = fields.Text(
+        string='EBM Queue Error',
+        related='ebm_queue_id.last_error',
+        readonly=True,
+    )
     ebm_rcpt_no        = fields.Char(string='EBM Receipt No.',  readonly=True, copy=False)
     ebm_intrl_data     = fields.Char(string='EBM Internal Data',readonly=True, copy=False)
     ebm_rcpt_sign      = fields.Char(string='EBM Signature',    readonly=True, copy=False)
@@ -50,6 +62,7 @@ class AccountMove(models.Model):
         selection=EBM_PAYMENT_SELECTION, string='EBM Payment Method', default='cash',
     )
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
+    ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
 
     def action_post(self):
         res = super().action_post()
@@ -71,6 +84,11 @@ class AccountMove(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
         company = self.company_id
+
+        # Fix H-11: Generate unique numeric invoice number if not already set
+        if not self.ebm_invoice_no:
+            seq_code = 'ebm.invoice.no'
+            self.ebm_invoice_no = int(self.env['ir.sequence'].next_by_code(seq_code) or 0)
 
         # Validate that all products have EBM classification codes before queuing.
         # Empty itemClsCd causes the VSDC bridge to crash with a garbled response.
@@ -126,68 +144,95 @@ class AccountMove(models.Model):
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or 'B'
-            taxable_amt = line.price_subtotal
-            tax_amt = self._compute_line_tax_amt(line, taxable_amt)
-            tax_totals[tax_ty] += tax_amt
-            taxable_totals[tax_ty] += taxable_amt
+            # RRA Official Pattern: In Inclusive mode, Total = Taxable Base = Supply Amount
+            tot_r = round(line.price_total, 2)
+            qty = line.quantity or 1.0
+            tax_rate = sum(t.amount for t in line.tax_ids)
+            
+            if self.company_id.ebm_price_type == 'inclusive':
+                # Official RRA Inclusive logic
+                taxbl_r = tot_r
+                tax_r = round(tot_r * (tax_rate / (100.0 + tax_rate)), 2)
+                sply_r = tot_r
+                prc_r = round(tot_r / qty, 6)
+                dc_r = 0.0 # Handled by the fact that tot_r is already discounted
+            else:
+                # Official RRA Exclusive logic
+                taxbl_r = round(line.price_subtotal, 2)
+                tax_r = round(taxbl_r * (tax_rate / 100.0), 2)
+                sply_r = taxbl_r
+                prc_r = round(sply_r / qty, 6)
+                tot_r = round(taxbl_r + tax_r, 2)
+                dc_r = 0.0
 
-            # Fix H-5: Compute discount from the invoice line
-            gross_amt = line.price_unit * line.quantity
-            dc_amt = gross_amt - taxable_amt
-            dc_rt = line.discount if hasattr(line, 'discount') else 0
+            item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
 
             item_list.append({
                 'itemSeq': seq,
-                'itemCd': tmpl.ebm_item_cd or '',
+                'itemCd': item_cd_val[:20],
                 'itemClsCd': tmpl.ebm_item_cls_cd or '',
                 'itemNm': line.product_id.name,
-                # Fix H-11: Use ebm_bcd first, then product barcode
                 'bcd': tmpl.ebm_bcd or line.product_id.barcode or '',
                 'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT',
                 'pkg': 1,
                 'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
-                'qty': line.quantity, 'prc': line.price_unit,
-                'splyAmt': taxable_amt,
-                'dcRt': dc_rt,
-                'dcAmt': dc_amt,
-                'taxblAmt': taxable_amt, 'taxTyCd': tax_ty,
-                'taxAmt': tax_amt, 'totAmt': taxable_amt + tax_amt,
+                'qty': line.quantity, 
+                'prc': prc_r,
+                'splyAmt': sply_r,
+                'dcRt': line.discount if hasattr(line, 'discount') else 0,
+                'dcAmt': dc_r,
+                'taxblAmt': taxbl_r, 
+                'taxTyCd': tax_ty,
+                'taxAmt': tax_r, 
+                'totAmt': tot_r,
                 'itemExprDt': '',
             })
+            # Header totals must be sums of rounded item values
+            tax_totals[tax_ty] += tax_r
+            taxable_totals[tax_ty] += taxbl_r
 
         # Fix H-9: For refunds, use reversed_entry_id as orgInvcNo
-        org_invc_no = ''
+        org_invc_no = 0
         if is_refund and self.reversed_entry_id:
-            org_invc_no = self.reversed_entry_id.name or ''
-        elif self.ref:
-            org_invc_no = self.ref
+            org_invc_no = self.reversed_entry_id.id
+        elif self.ref and self.ref.isdigit():
+            org_invc_no = int(self.ref)
 
         # Fix H-6: Strip HTML from narration field
         remark = html2plaintext(self.narration or '') if self.narration else ''
 
+        # RRA Pattern: Header totAmt is the sum of item totAmts
+        h_tot_amt = sum(i['totAmt'] for i in item_list)
+        h_taxable = sum(i['taxblAmt'] for i in item_list)
+        h_tax = sum(i['taxAmt'] for i in item_list)
+
         payload = {
-            'invcNo': self.name,
+            'invcNo': self.ebm_invoice_no,
             'orgInvcNo': org_invc_no,
             'cfmDt': VSDCClient.now_dt(),
             'salesDt': VSDCClient.format_date(self.invoice_date or self.date),
-            'stockRlsDt': VSDCClient.format_date(self.invoice_date or self.date),
+            'stockRlsDt': VSDCClient.now_dt(),
+            'salesSttsCd': '02',
             'rcptTyCd': 'R' if is_refund else 'S',
             'salesTyCd': 'C' if is_refund else 'N',
             'pmtTyCd': PAYMENT_METHODS.get(self.ebm_payment_method or 'cash', '01'),
+            'prcOrdCd': (self.ref or (self.name or '').replace('/', '').replace('-', ''))[:6],
             'custTin': self.partner_id.vat or '',
             'custNm': self.partner_id.name or '',
-            'custBhfId': '00', 'prchrAcptcYn': 'N',
+            'custBhfId': '00', 'prchrAcptcYn': 'Y',
             'totItemCnt': len(item_list),
-            'taxblAmtA': taxable_totals['A'], 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': tax_totals['A'],
-            'taxblAmtB': taxable_totals['B'], 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': tax_totals['B'],
-            'taxblAmtC': taxable_totals['C'], 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': tax_totals['C'],
-            'taxblAmtD': taxable_totals['D'], 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': tax_totals['D'],
-            'totTaxblAmt': sum(taxable_totals.values()),
-            'totTaxAmt': sum(tax_totals.values()),
-            'totAmt': self.amount_total,
+            'taxblAmtA': round(taxable_totals['A'], 2), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': round(tax_totals['A'], 2),
+            'taxblAmtB': round(taxable_totals['B'], 2), 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': round(tax_totals['B'], 2),
+            'taxblAmtC': round(taxable_totals['C'], 2), 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': round(tax_totals['C'], 2),
+            'taxblAmtD': round(taxable_totals['D'], 2), 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': round(tax_totals['D'], 2),
+            'totTaxblAmt': round(h_taxable, 2),
+            'totTaxAmt': round(h_tax, 2),
+            'totAmt': round(h_tot_amt, 2),
             'remark': remark,
-            'regrId': self.env.user.login, 'regrNm': self.env.user.name,
-            'modrId': self.env.user.login, 'modrNm': self.env.user.name,
+            'regrId': (self.env.user.login or 'system')[:20], 
+            'regrNm': (self.env.user.name or 'System')[:20],
+            'modrId': (self.env.user.login or 'system')[:20], 
+            'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
         if is_refund and self.ebm_refund_reason:
@@ -198,41 +243,122 @@ class AccountMove(models.Model):
         self.ensure_one()
         if not self.company_id.ebm_initialized:
             raise UserError('EBM is not initialized.')
+
+        # ── Guardrail: validate supplier TIN before any API call ──────────────
+        vat = (self.partner_id.vat or '').strip()
+        if not vat or vat == '999999999':
+            raise UserError(
+                f"Cannot submit to RRA: Supplier '{self.partner_id.name}' does not have "
+                "a valid TIN. Please set the Tax ID on their contact record first."
+            )
+
+        # Ensure numeric invoice number is generated
+        if not self.ebm_invoice_no:
+            seq_code = 'ebm.invoice.no'
+            self.ebm_invoice_no = int(self.env['ir.sequence'].next_by_code(seq_code) or 0)
+
         item_list = []
+        tax_totals = 0.0
+        taxable_totals = 0.0
+        
+        # Header-level Tax Breakdown required for EBM 2.0 savePurchases
+        tax_breakdown = {
+            'A': {'taxbl': 0.0, 'tax': 0.0, 'rate': 0.0}, # Exempt
+            'B': {'taxbl': 0.0, 'tax': 0.0, 'rate': 18.0}, # 18% Standard
+            'C': {'taxbl': 0.0, 'tax': 0.0, 'rate': 0.0}, # 0%
+            'D': {'taxbl': 0.0, 'tax': 0.0, 'rate': 0.0}, # Non-Taxable
+        }
+
         for seq, line in enumerate(self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or 'B'
-            taxable_amt = line.price_subtotal
-            tax_amt = self._compute_line_tax_amt(line, taxable_amt)
+            
+            # Purchase Math Consistency
+            taxbl_r = round(line.price_subtotal, 2)
+            tot_r = round(line.price_total, 2)
+            tax_r = round(tot_r - taxbl_r, 2)
+
+            is_incl = any(tax.price_include for tax in line.tax_ids)
+            if self.company_id.ebm_price_type == 'inclusive':
+                scaled_prc = line.price_unit
+                if not is_incl:
+                    tax_rate = sum(t.amount for t in line.tax_ids)
+                    scaled_prc *= (1 + (tax_rate / 100.0))
+                sply_r = round(scaled_prc * line.quantity, 2)
+                prc_r = round(scaled_prc, 2)
+            else:
+                sply_r = round(line.price_unit * line.quantity, 2)
+                prc_r = round(line.price_unit, 2)
+
+            # Correct Discount Calculation: Must be positive absolute value
+            # Standard: splyAmt (Gross) - dcAmt (Discount) = taxblAmt (Subtotal)
+            dc_r = round(max(0, sply_r - taxbl_r), 2)
+            item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
+            
             item_list.append({
-                'itemSeq': seq, 'itemCd': tmpl.ebm_item_cd or '',
+                'itemSeq': seq, 
+                'itemCd': item_cd_val[:20],
                 'itemClsCd': tmpl.ebm_item_cls_cd or '',
                 'itemNm': line.product_id.name,
                 'bcd': tmpl.ebm_bcd or line.product_id.barcode or '',
                 'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
-                'qty': line.quantity, 'prc': line.price_unit, 'splyAmt': taxable_amt,
+                'qty': line.quantity, 
+                'prc': prc_r, 
+                'splyAmt': sply_r,
                 'dcRt': line.discount if hasattr(line, 'discount') else 0,
-                'dcAmt': (line.price_unit * line.quantity) - taxable_amt,
-                'taxblAmt': taxable_amt,
-                'taxTyCd': tax_ty, 'taxAmt': tax_amt, 'totAmt': taxable_amt + tax_amt,
+                'dcAmt': dc_r,
+                'taxblAmt': taxbl_r,
+                'taxTyCd': tax_ty, 
+                'taxAmt': tax_r, 
+                'totAmt': tot_r,
             })
+            taxable_totals += taxbl_r
+            tax_totals += tax_r
+
+            # Accumulate in breakdown
+            if tax_ty in tax_breakdown:
+                tax_breakdown[tax_ty]['taxbl'] += taxbl_r
+                tax_breakdown[tax_ty]['tax'] += tax_r
+                # Update rate if seen on line
+                real_rate = sum(t.amount for t in line.tax_ids)
+                if real_rate:
+                    tax_breakdown[tax_ty]['rate'] = real_rate
 
         remark = html2plaintext(self.narration or '') if self.narration else ''
 
         payload = {
-            'invcNo': self.name, 'orgInvcNo': self.ref or '',
-            'spplrTin': self.partner_id.vat or '', 'spplrNm': self.partner_id.name or '',
+            'invcNo': self.ebm_invoice_no, 
+            'orgInvcNo': int(self.ref) if self.ref and self.ref.isdigit() else 0,
+            'spplrTin': self.partner_id.vat or '999999999', 
+            'spplrNm': self.partner_id.name or '',
             'spplrBhfId': '00', 'regTyCd': 'M', 'pchsTyCd': 'N', 'rcptTyCd': 'P',
             'pmtTyCd': PAYMENT_METHODS.get(self.ebm_payment_method or 'cash', '01'),
+            'pchsSttsCd': '02', # Validated/Confirmed
             'cfmDt': VSDCClient.now_dt(),
             'pchsDt': VSDCClient.format_date(self.invoice_date or self.date),
             'totItemCnt': len(item_list),
-            'totTaxblAmt': self.amount_untaxed, 'totTaxAmt': self.amount_tax,
-            'totAmt': self.amount_total, 'remark': remark,
-            'regrId': self.env.user.login, 'regrNm': self.env.user.name,
-            'modrId': self.env.user.login, 'modrNm': self.env.user.name,
+            'taxblAmtA': round(tax_breakdown['A']['taxbl'], 2),
+            'taxblAmtB': round(tax_breakdown['B']['taxbl'], 2),
+            'taxblAmtC': round(tax_breakdown['C']['taxbl'], 2),
+            'taxblAmtD': round(tax_breakdown['D']['taxbl'], 2),
+            'taxRtA': round(tax_breakdown['A']['rate'], 2),
+            'taxRtB': round(tax_breakdown['B']['rate'], 2),
+            'taxRtC': round(tax_breakdown['C']['rate'], 2),
+            'taxRtD': round(tax_breakdown['D']['rate'], 2),
+            'taxAmtA': round(tax_breakdown['A']['tax'], 2),
+            'taxAmtB': round(tax_breakdown['B']['tax'], 2),
+            'taxAmtC': round(tax_breakdown['C']['tax'], 2),
+            'taxAmtD': round(tax_breakdown['D']['tax'], 2),
+            'totTaxblAmt': round(taxable_totals, 2), 
+            'totTaxAmt': round(tax_totals, 2),
+            'totAmt': round(taxable_totals + tax_totals, 2), 
+            'remark': remark,
+            'regrId': (self.env.user.login or 'system')[:20], 
+            'regrNm': (self.env.user.name or 'System')[:20],
+            'modrId': (self.env.user.login or 'system')[:20], 
+            'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
 
@@ -248,3 +374,14 @@ class AccountMove(models.Model):
             payload=payload, move=self, company=self.company_id,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+
+    def unlink(self):
+        """Block deletion of invoices already submitted to RRA."""
+        submitted = self.filtered(lambda m: m.ebm_status == 'sent')
+        if submitted:
+            names = ', '.join(submitted.mapped('name'))
+            raise UserError(
+                f"The following invoice(s) have been submitted to RRA and cannot be deleted: "
+                f"{names}.\n\nTo reverse a submitted invoice, issue a Credit Note (refund) instead."
+            )
+        return super().unlink()

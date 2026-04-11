@@ -29,11 +29,11 @@ VSDC_PATHS = {
     # 2. Code Data
     'codes':                    '/code/selectCodes',
     'item_cls':                 '/itemClass/selectItemsClass',
-    'tin_list':                 '/tins/selectTins',
+    'tin_list':                 '/customers/selectCustomer',
     'notices':                  '/notices/selectNotices',
     # 3. Branch Information
-    'branch_customers':         '/branches/saveBranchCustomers',
-    'branch_users':             '/branches/saveBranchUserAccounts',
+    'branch_customers':         '/branches/saveBrancheCustomers',
+    'branch_users':             '/branches/saveBrancheUsers',
     # 4. Item Information
     'save_item':                '/items/saveItems',
     'save_item_composition':    '/items/saveItemsComposition',
@@ -45,10 +45,11 @@ VSDC_PATHS = {
     'save_sale_transaction':    '/trnsSales/saveSales',
     # 7. Purchases
     'get_purchases':            '/trnsPurchase/selectTrnsPurchaseSales',
-    'confirm_purchase':         '/trnsPurchase/updateTrnsPurchase',
+    'confirm_purchase':         '/trnsPurchase/savePurchases',
     # 8. Stock
-    'save_stock_io':            '/stockMaster/saveStockItems',
+    'save_stock_io':            '/stock/saveStockItems',
     'save_stock_inventory':     '/stock/saveStockItems',
+    'save_stock_master':        '/stockMaster/saveStockMaster',
 }
 
 EBM_RESPONSE_CODES = {
@@ -94,6 +95,12 @@ class VSDCClient:
 
     def _post(self, path, payload):
         url = self._url(path)
+        
+        # Spec v1.0.5 limits these fields (max 20 for IDs, some bridges enforce 20 for all)
+        for key in ['regrId', 'modrId', 'regrNm', 'modrNm']:
+            if key in payload and payload[key]:
+                payload[key] = str(payload[key])[:20]
+
         _logger.info('EBM → POST %s | %s', url, json.dumps(payload))
         
         # Tomcat 9+ strictly enforces RFC 3986 and rejects underscores in the Host header.
@@ -286,6 +293,24 @@ class VSDCClient:
         payload = dict(self._base_payload())
         payload.update(stock_data)
         result = self._post(VSDC_PATHS['save_stock_io'], payload)
+        self._check_result(result)
+        return result
+
+    def save_stock_master(self, item_cd, rsd_qty, user_id, user_name):
+        """
+        POST /stockMaster/saveStockMaster
+        Push initial real-time stock levels to RRA.
+        """
+        payload = dict(self._base_payload())
+        payload.update({
+            'itemCd': item_cd,
+            'rsdQty': round(rsd_qty, 2),
+            'regrNm': str(user_name)[:20],
+            'regrId': str(user_id)[:20],
+            'modrNm': str(user_name)[:20],
+            'modrId': str(user_id)[:20],
+        })
+        result = self._post(VSDC_PATHS['save_stock_master'], payload)
         self._check_result(result)
         return result
 

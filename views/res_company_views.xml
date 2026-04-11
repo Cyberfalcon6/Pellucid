@@ -43,6 +43,7 @@
                             </div>  
                             <field name="ebm_enabled"/>
                             <field name="ebm_environment"/>
+                            <field name="ebm_price_type"/>
                             <field name="ebm_status" widget="badge"
                                    decoration-success="ebm_status == 'active'"
                                    decoration-warning="ebm_status == 'configured'"
@@ -58,11 +59,37 @@
                     <group string="Sync Info">
                         <field name="ebm_initialized" readonly="1"/>
                         <field name="ebm_last_sync_dt" readonly="1"/>
+                        <field name="ebm_codes_sync_state" widget="badge"
+                               decoration-success="ebm_codes_sync_state == 'idle'"
+                               decoration-warning="ebm_codes_sync_state == 'syncing'"
+                               decoration-danger="ebm_codes_sync_state == 'error'"/>
+                        <!-- Idle: normal sync button -->
                         <button name="action_sync_codes"
                                 type="object"
                                 string="Sync Standard Codes from RRA"
                                 class="btn-secondary"
-                                icon="fa-refresh"/>
+                                icon="fa-refresh"
+                                invisible="ebm_codes_sync_state != 'idle'"/>
+                        <!-- Syncing: spinner, still clickable (action guards double-trigger) -->
+                        <button name="action_sync_codes"
+                                type="object"
+                                string="Syncing&#8230;"
+                                class="btn-secondary"
+                                icon="fa-spinner"
+                                invisible="ebm_codes_sync_state != 'syncing'"/>
+                        <!-- Error: retry button -->
+                        <button name="action_sync_codes"
+                                type="object"
+                                string="Retry Sync"
+                                class="btn-warning"
+                                icon="fa-exclamation-triangle"
+                                invisible="ebm_codes_sync_state != 'error'"/>
+                        <field name="ebm_codes_sync_error"
+                               invisible="ebm_codes_sync_state != 'error'"
+                               readonly="1"
+                               widget="char"
+                               string="Failure Reason"
+                               class="text-danger"/>
                     </group>
                 </page>
             </xpath>

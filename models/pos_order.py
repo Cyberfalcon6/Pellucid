@@ -72,24 +72,46 @@ class PosOrder(models.Model):
         for seq, line in enumerate(self.lines, start=1):
             product = line.product_id.product_tmpl_id
             tax_ty = product.ebm_tax_ty_cd or 'B'
-            taxable_amt = line.price_subtotal
+            
+            # RRA Official Pattern: In Inclusive mode, Total = Taxable Base = Supply Amount
+            tot_r = round(line.price_subtotal_incl, 2)
+            qty = line.qty or 1.0
             tax_rt = self._get_pos_line_tax_rate(line, tax_ty)
-            tax_amt = taxable_amt * (tax_rt / 100.0)
-            tax_totals[tax_ty] += tax_amt
-            taxable_totals[tax_ty] += taxable_amt
+            
+            if self.company_id.ebm_price_type == 'inclusive':
+                # Official RRA Inclusive logic
+                taxbl_r = tot_r
+                tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
+                sply_r = tot_r
+                prc_r = round(tot_r / qty, 6)
+                dc_r = 0.0
+            else:
+                # Official RRA Exclusive logic
+                taxbl_r = round(line.price_subtotal, 2)
+                tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
+                sply_r = taxbl_r
+                prc_r = round(sply_r / qty, 6)
+                tot_r = round(taxbl_r + tax_r, 2)
+                dc_r = 0.0
+
             item_list.append({
-                'itemSeq': seq, 'itemCd': product.ebm_item_cd or '',
+                'itemSeq': seq,
+                'itemCd': product.ebm_item_cd or product.default_code or f"PRD{product.id}",
                 'itemClsCd': product.ebm_item_cls_cd or '',
                 'itemNm': line.product_id.name,
                 'bcd': product.ebm_bcd or line.product_id.barcode or '',
                 'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
-                'qty': line.qty, 'prc': line.price_unit, 'splyAmt': taxable_amt,
+                'qty': line.qty, 
+                'prc': prc_r, 
+                'splyAmt': sply_r,
                 'dcRt': line.discount or 0,
-                'dcAmt': (line.price_unit * line.qty) - taxable_amt,
-                'taxblAmt': taxable_amt, 'taxTyCd': tax_ty,
-                'taxAmt': tax_amt, 'totAmt': taxable_amt + tax_amt, 'itemExprDt': '',
+                'dcAmt': dc_r,
+                'taxblAmt': taxbl_r, 'taxTyCd': tax_ty,
+                'taxAmt': tax_r, 'totAmt': tot_r, 'itemExprDt': '',
             })
+            tax_totals[tax_ty] += tax_r
+            taxable_totals[tax_ty] += taxbl_r
 
         pmt_cd = '01'
         if self.payment_ids:
@@ -113,15 +135,18 @@ class PosOrder(models.Model):
             'custNm': (self.partner_id.name if self.partner_id else 'Walk-in') or 'Walk-in',
             'custBhfId': '00', 'prchrAcptcYn': 'N',
             'totItemCnt': len(item_list),
-            'taxblAmtA': taxable_totals['A'], 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': tax_totals['A'],
-            'taxblAmtB': taxable_totals['B'], 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': tax_totals['B'],
-            'taxblAmtC': taxable_totals['C'], 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': tax_totals['C'],
-            'taxblAmtD': taxable_totals['D'], 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': tax_totals['D'],
-            'totTaxblAmt': sum(taxable_totals.values()),
-            'totTaxAmt': sum(tax_totals.values()),
-            'totAmt': abs(self.amount_total), 'remark': '',
-            'regrId': self.env.user.login, 'regrNm': self.env.user.name,
-            'modrId': self.env.user.login, 'modrNm': self.env.user.name,
+            'taxblAmtA': round(taxable_totals['A'], 2), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': round(tax_totals['A'], 2),
+            'taxblAmtB': round(taxable_totals['B'], 2), 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': round(tax_totals['B'], 2),
+            'taxblAmtC': round(taxable_totals['C'], 2), 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': round(tax_totals['C'], 2),
+            'taxblAmtD': round(taxable_totals['D'], 2), 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': round(tax_totals['D'], 2),
+            'totTaxblAmt': round(sum(taxable_totals.values()), 2),
+            'totTaxAmt': round(sum(tax_totals.values()), 2),
+            'totAmt': round(sum(taxable_totals.values()) + sum(tax_totals.values()), 2), 
+            'remark': '',
+            'regrId': (self.env.user.login or 'system')[:20],
+            'regrNm': (self.env.user.name or 'System')[:20],
+            'modrId': (self.env.user.login or 'system')[:20],
+            'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
 

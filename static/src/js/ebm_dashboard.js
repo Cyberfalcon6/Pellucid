@@ -98,7 +98,14 @@ class EbmDashboard extends Component {
     openSentToday() {
         const start = new Date();
         start.setHours(0, 0, 0, 0);
-        this.openQueue([["status", "=", "sent"], ["write_date", ">=", start.toISOString()]]);
+        // Format as YYYY-MM-DD HH:MM:SS (UTC)
+        const dateStr = start.getUTCFullYear() + "-" + 
+                        String(start.getUTCMonth() + 1).padStart(2, '0') + "-" + 
+                        String(start.getUTCDate()).padStart(2, '0') + " " +
+                        String(start.getUTCHours()).padStart(2, '0') + ":" +
+                        String(start.getUTCMinutes()).padStart(2, '0') + ":" +
+                        String(start.getUTCSeconds()).padStart(2, '0');
+        this.openQueue([["status", "=", "sent"], ["write_date", ">=", dateStr]]);
     }
 
     fmtDate(dtStr) { return fmtDate(dtStr); }

@@ -33,6 +33,14 @@
         action="action_ebm_log"
         sequence="30"/>
 
+    <!-- ── Purchase Inbox ────────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_purchase_inbox"
+        name="Purchase Inbox"
+        parent="menu_rra_ebm_root"
+        action="action_ebm_purchase_inbox"
+        sequence="35"/>
+
     <!-- ── Products ──────────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_products"

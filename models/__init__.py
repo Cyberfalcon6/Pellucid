@@ -9,3 +9,5 @@ from . import account_move
 from . import product_template
 from . import stock_picking
 from . import pos_order
+from . import stock_move
+from . import ebm_purchase_inbox

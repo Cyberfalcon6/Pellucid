@@ -75,16 +75,40 @@ class StockPicking(models.Model):
                         tax_rt = tax.amount
                         break
             tax_amt = tot_cost * (tax_rt / 100.0)
+            
+            tot_base = tot_cost
+            gross_cost_ex = unit_cost * qty_done
+            
+            if self.company_id.ebm_price_type == 'inclusive':
+                # Math MUST balance: taxblAmt + taxAmt = totAmt
+                tot_r = round(tot_cost + tax_amt, 2)
+                tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
+                taxbl_r = round(tot_r - tax_r, 2)
+                sply_r = taxbl_r
+                prc_r = round(tot_r / qty_done, 6) if qty_done else 0.0
+            else:
+                taxbl_r = round(tot_cost, 2)
+                tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
+                tot_r = round(taxbl_r + tax_r, 2)
+                sply_r = taxbl_r
+                prc_r = round(tot_r / qty_done, 6) if qty_done else 0.0
+
             item_list.append({
-                'itemSeq': seq, 'itemCd': product.ebm_item_cd or '',
+                'itemSeq': seq,
+                'itemCd': product.ebm_item_cd or product.default_code or f"PRD{product.id}",
                 'itemClsCd': product.ebm_item_cls_cd or '',
                 'itemNm': move.product_id.name,
                 'bcd': product.ebm_bcd or move.product_id.barcode or '',
                 'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
-                'qty': qty_done, 'unitCostAmt': unit_cost,
-                'totCostAmt': tot_cost, 'taxblAmt': tot_cost,
-                'taxTyCd': tax_ty, 'taxAmt': tax_amt, 'totAmt': tot_cost + tax_amt,
+                'qty': qty_done, 
+                'prc': prc_r, 
+                'splyAmt': sply_r, 
+                'totDcAmt': 0.0, 
+                'taxblAmt': taxbl_r,
+                'taxTyCd': tax_ty, 
+                'taxAmt': tax_r, 
+                'totAmt': tot_r,
             })
 
         if not item_list:
@@ -93,17 +117,22 @@ class StockPicking(models.Model):
 
         tot_taxable = sum(i['taxblAmt'] for i in item_list)
         tot_tax = sum(i['taxAmt'] for i in item_list)
+        
         payload = {
-            'sarNo': self.name, 'orgSarNo': '', 'regTyCd': 'M',
+            'sarNo': self.id, 'orgSarNo': 0, 'regTyCd': 'M',
             'custTin': (self.partner_id.vat if self.partner_id else '') or '',
             'custNm': (self.partner_id.name if self.partner_id else '') or '',
             'custBhfId': '00', 'sarTyCd': sar_type,
             'ocrnDt': VSDCClient.format_date(self.date_done or self.scheduled_date),
-            'totItemCnt': len(item_list), 'totTaxblAmt': tot_taxable,
-            'totTaxAmt': tot_tax, 'totAmt': tot_taxable + tot_tax,
+            'totItemCnt': len(item_list), 
+            'totTaxblAmt': round(tot_taxable, 2),
+            'totTaxAmt': round(tot_tax, 2), 
+            'totAmt': round(sum(i['totAmt'] for i in item_list), 2),
             'remark': self.note or '',
-            'regrId': self.env.user.login, 'regrNm': self.env.user.name,
-            'modrId': self.env.user.login, 'modrNm': self.env.user.name,
+            'regrId': (self.env.user.login or 'system')[:20],
+            'regrNm': (self.env.user.name or 'System')[:20],
+            'modrId': (self.env.user.login or 'system')[:20],
+            'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
 
