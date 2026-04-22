@@ -77,18 +77,24 @@ class AccountMove(models.Model):
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
 
-    @api.depends('ebm_rcpt_sign', 'company_id.ebm_tin', 'company_id.ebm_branch_id')
+    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_vsdc_rcpt_date', 'ebm_rcpt_no', 'company_id.ebm_sdc_id')
     def _compute_ebm_qr(self):
-        base_url = "https://myrra.rra.gov.rw/common/link/ebm/receipt/indexEbmReceiptData?Data="
         for rec in self:
-            if not rec.ebm_rcpt_sign or not rec.company_id.ebm_tin:
+            if not rec.ebm_rcpt_sign:
                 rec.ebm_qr_url = ''
                 continue
-            tin = str(rec.company_id.ebm_tin).replace(' ', '').strip()
-            branch = str(rec.company_id.ebm_branch_id or '00').strip()
-            # Extract plain letters from signature by removing hyphens
-            sig = str(rec.ebm_rcpt_sign).replace('-', '').strip()
-            rec.ebm_qr_url = f"{base_url}{tin}{branch}{sig}"
+            date_str = rec.ebm_vsdc_rcpt_date or '00000000000000'
+            if len(date_str) >= 14:
+                ddmmyyyy = date_str[6:8] + date_str[4:6] + date_str[0:4]
+                hhmmss = date_str[8:14]
+            else:
+                ddmmyyyy = ''
+                hhmmss = ''
+            sdc_no = rec.company_id.ebm_sdc_id or ''
+            rcpt_no = rec.ebm_rcpt_no or ''
+            intrl = (rec.ebm_intrl_data or '').replace('-', '')
+            sig = (rec.ebm_rcpt_sign or '').replace('-', '')
+            rec.ebm_qr_url = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl}%23{sig}"
 
     def action_post(self):
         res = super().action_post()

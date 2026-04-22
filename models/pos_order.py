@@ -24,8 +24,43 @@ class PosOrder(models.Model):
     ebm_intrl_data     = fields.Char(string='EBM Internal Data', readonly=True, copy=False)
     ebm_rcpt_sign      = fields.Char(string='EBM Signature',     readonly=True, copy=False)
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date', readonly=True, copy=False)
+    ebm_sdc_id         = fields.Char(string='EBM SDC ID',        readonly=True, copy=False)
+    ebm_mrc_no         = fields.Char(string='EBM MRC No.',       readonly=True, copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False)
+    ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
+
+    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_vsdc_rcpt_date', 'ebm_rcpt_no')
+    def _compute_ebm_qr(self):
+        for rec in self:
+            if not rec.ebm_rcpt_sign:
+                rec.ebm_qr_url = ''
+                continue
+            date_str = rec.ebm_vsdc_rcpt_date or '00000000000000'
+            if len(date_str) >= 14:
+                ddmmyyyy = date_str[6:8] + date_str[4:6] + date_str[0:4]
+                hhmmss = date_str[8:14]
+            else:
+                ddmmyyyy = ''
+                hhmmss = ''
+            sdc_no = rec.ebm_sdc_id or rec.company_id.ebm_sdc_id or ''
+            rcpt_no = rec.ebm_rcpt_no or ''
+            intrl = (rec.ebm_intrl_data or '').replace('-', '')
+            sig = (rec.ebm_rcpt_sign or '').replace('-', '')
+            rec.ebm_qr_url = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl}%23{sig}"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        orders = super().create(vals_list)
+        for order in orders:
+            if order.state in ('paid', 'done', 'invoiced'):
+                company = order.company_id
+                if company.ebm_enabled and company.ebm_initialized:
+                    try:
+                        order._enqueue_pos_to_ebm()
+                    except Exception as e:
+                        _logger.warning('EBM POS enqueue failed for %s: %s', order.name, e)
+        return orders
 
     def write(self, vals):
         """
@@ -191,7 +226,92 @@ class PosOrder(models.Model):
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
 
+    @api.model
+    def process_ebm_sync(self, order_id):
+        """
+        Called asynchronously by the POS JS immediately after the order is saved,
+        without blocking the POS transaction.
+
+        Runs in its own DB transaction (separate RPC call), so holding the DB
+        cursor while waiting for the VSDC HTTP response does NOT affect any
+        POS order creation locks.
+
+        Uses SELECT FOR UPDATE SKIP LOCKED so it silently no-ops if the cron
+        already picked up the queue item — no deadlock risk.
+        """
+        order = self.sudo().browse(order_id)
+
+        # Already processed — return data straight away
+        if order.ebm_status == 'sent':
+            return self._get_ebm_receipt_data(order)
+
+        queue_item = self.env['ebm.queue'].sudo().search([
+            ('pos_order_id', '=', order.id),
+            ('status', 'in', ['pending', 'retry']),
+        ], limit=1, order='create_date desc')
+
+        if not queue_item:
+            return self._get_ebm_receipt_data(order)
+
+        # Row-level lock: SKIP LOCKED means we back off gracefully if the cron
+        # already holds the row, rather than blocking or throwing an error.
+        self.env.cr.execute(
+            'SELECT id FROM ebm_queue WHERE id = %s FOR UPDATE SKIP LOCKED',
+            [queue_item.id],
+        )
+        if not self.env.cr.fetchone():
+            # Cron has the lock — it will handle this item; just return current state
+            return self._get_ebm_receipt_data(order)
+
+        try:
+            queue_item.write({'status': 'processing'})
+            queue_item._dispatch_item()
+        except Exception as e:
+            _logger.warning(
+                'EBM immediate sync failed for order %s (cron will retry): %s',
+                order.name, e,
+            )
+
+        # Refresh the order to pick up any fields written by _dispatch_item
+        order.invalidate_recordset()
+        return self._get_ebm_receipt_data(order)
+
+    def _get_ebm_receipt_data(self, order):
+        """Return the EBM receipt fields for a single POS order as a dict."""
+        
+        # Calculate QR string
+        date_str = order.ebm_vsdc_rcpt_date or '00000000000000'
+        if len(date_str) >= 14:
+            ddmmyyyy = date_str[6:8] + date_str[4:6] + date_str[0:4]
+            hhmmss = date_str[8:14]
+        else:
+            ddmmyyyy = ''
+            hhmmss = ''
+        sdc_no = order.ebm_sdc_id or order.company_id.ebm_sdc_id or ''
+        rcpt_no = order.ebm_rcpt_no or ''
+        intrl_raw = (order.ebm_intrl_data or '').replace('-', '')
+        sig_raw = (order.ebm_rcpt_sign or '').replace('-', '')
+        qr_content = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl_raw}%23{sig_raw}" if sig_raw else ''
+
+        def _dash(s):
+            if not s: return ''
+            s = str(s).replace('-', '')
+            return '-'.join(s[i:i+4] for i in range(0, len(s), 4))
+
+        return {
+            'ebm_status':          order.ebm_status,
+            'ebm_rcpt_no':         order.ebm_rcpt_no or '',
+            'ebm_intrl_data':      _dash(order.ebm_intrl_data) or '',
+            'ebm_rcpt_sign':       _dash(order.ebm_rcpt_sign) or '',
+            'ebm_vsdc_rcpt_date':  order.ebm_vsdc_rcpt_date or '',
+            'ebm_sdc_id':          order.ebm_sdc_id or order.company_id.ebm_sdc_id or '',
+            'ebm_mrc_no':          order.ebm_mrc_no or order.company_id.ebm_mrc_no or '',
+            'ebm_qr_url':          qr_content,
+        }
+
+
 class PosSession(models.Model):
+
     _inherit = 'pos.session'
 
     @api.model
@@ -205,6 +325,7 @@ class PosSession(models.Model):
         elif model == 'pos.order':
             fields.extend([
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
-                'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date'
+                'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date',
+                'ebm_sdc_id', 'ebm_mrc_no', 'ebm_qr_url',
             ])
         return fields

@@ -120,11 +120,13 @@
                             </t>
                         </div>
                         <div style="margin-bottom: 10px;">
+                            <t t-set="sig" t-value="(doc.ebm_rcpt_sign or '').replace('-', '')"/>
+                            <t t-set="intrl" t-value="(doc.ebm_intrl_data or '').replace('-', '')"/>
                             <div>Date: <t t-esc="formatted_date"/> Time: <t t-esc="formatted_time"/></div>
                             <div>SDC ID: <t t-esc="doc.company_id.ebm_sdc_id"/></div>
                             <div>RECEIPT NUMBER : <t t-esc="doc.ebm_rcpt_no"/></div>
-                            <div style="word-wrap: break-word;">Internal Data : <t t-esc="doc.ebm_intrl_data"/></div>
-                            <div style="word-wrap: break-word;">Receipt Signature : <t t-esc="doc.ebm_rcpt_sign"/></div>
+                            <div style="word-wrap: break-word;">Internal Data : <t t-esc="'-'.join(intrl[i:i+4] for i in range(0, len(intrl), 4))"/></div>
+                            <div style="word-wrap: break-word;">Receipt Signature : <t t-esc="'-'.join(sig[i:i+4] for i in range(0, len(sig), 4))"/></div>
                         </div>
 
                         <div style="border-top: 1px dashed black; margin-bottom: 5px;"></div>
@@ -159,11 +161,12 @@
                             <t t-set="total_a" t-value="sum(l.price_subtotal for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd == 'A')"/>
                             <t t-set="total_b" t-value="sum(l.price_total for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
                             <t t-set="tax_b" t-value="sum((l.price_total - l.price_subtotal) for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
-                            <tr><td style="text-align: left;">Total Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(doc.amount_total)"/></td></tr>
-                            <tr><td style="text-align: left;">Total A-EX Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(total_a)"/></td></tr>
-                            <tr><td style="text-align: left;">Total B-18% Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(total_b)"/></td></tr>
-                            <tr><td style="text-align: left;">Total Tax B Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(tax_b)"/></td></tr>
-                            <tr style="border-top: 1px solid black;"><td style="text-align: left; font-weight: bold;">Total Tax Rwf</td><td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.2f}'.format(doc.amount_tax)"/></td></tr>
+                            <tr><td style="text-align: left;">TOTAL</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(doc.amount_total)"/></td></tr>
+                            <tr><td style="text-align: left;">TOTAL A-EX</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(total_a)"/></td></tr>
+                            <tr><td style="text-align: left;">TOTAL B-18.00%</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(total_b)"/></td></tr>
+                            <tr><td style="text-align: left;">TOTAL TAX B</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(tax_b)"/></td></tr>
+                            <tr style="border-top: 1px solid black;"><td style="text-align: left; font-weight: bold;">TOTAL TAX</td><td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.2f}'.format(doc.amount_tax)"/></td></tr>
+                            <tr><td style="text-align: left;">ITEMS NUMBER</td><td style="text-align: right;"><t t-esc="len(doc.invoice_line_ids.filtered(lambda l: l.display_type == 'product'))"/></td></tr>
                         </table>
 
                         <!-- Unofficial receipt warning -->
@@ -235,12 +238,14 @@
                             <t t-if="doc.partner_id.vat"><div>TIN:<t t-esc="doc.partner_id.vat"/></div></t>
                             <t t-else=""><div>Tel:<t t-esc="doc.partner_id.phone or doc.partner_id.mobile or 'N/A'"/></div></t>
                         </div>
+                        <t t-set="sig" t-value="(doc.ebm_rcpt_sign or '').replace('-', '')"/>
+                        <t t-set="intrl" t-value="(doc.ebm_intrl_data or '').replace('-', '')"/>
                         <div style="margin-bottom: 5px; line-height: 1.1;">
                             <div>Dt:<t t-esc="formatted_date"/> Tm:<t t-esc="formatted_time"/></div>
                             <div>SDC ID:<t t-esc="doc.company_id.ebm_sdc_id"/></div>
                             <div>RCPT#:<t t-esc="doc.ebm_rcpt_no"/></div>
-                            <div style="word-wrap: break-word;">Intl:<t t-esc="doc.ebm_intrl_data"/></div>
-                            <div style="word-wrap: break-word;">Sign:<t t-esc="doc.ebm_rcpt_sign"/></div>
+                            <div style="word-wrap: break-word;">Intl:<t t-esc="'-'.join(intrl[i:i+4] for i in range(0, len(intrl), 4))"/></div>
+                            <div style="word-wrap: break-word;">Sign:<t t-esc="'-'.join(sig[i:i+4] for i in range(0, len(sig), 4))"/></div>
                         </div>
 
                         <div style="border-top: 1px dashed black; margin-bottom: 3px;"></div>
@@ -275,12 +280,13 @@
                             <t t-set="total_a" t-value="sum(l.price_subtotal for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd == 'A')"/>
                             <t t-set="total_b" t-value="sum(l.price_total for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
                             <t t-set="tax_b" t-value="sum((l.price_total - l.price_subtotal) for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
-                            <tr><td style="text-align: left;">Total Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(doc.amount_total)"/></td></tr>
-                            <tr t-if="total_a&gt;0"><td style="text-align: left;">A-EX Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(total_a)"/></td></tr>
+                            <tr><td style="text-align: left;">TOTAL</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(doc.amount_total)"/></td></tr>
+                            <tr t-if="total_a&gt;0"><td style="text-align: left;">TOTAL A-EX</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(total_a)"/></td></tr>
                             <!-- B is always printed (spec: tax rate B > 0 must always appear) -->
-                            <tr><td style="text-align: left;">B-18% Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(total_b)"/></td></tr>
-                            <tr><td style="text-align: left;">Tax B Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(tax_b)"/></td></tr>
-                            <tr style="border-top: 1px solid black;"><td style="text-align: left; font-weight: bold;">Tax Rwf</td><td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.0f}'.format(doc.amount_tax)"/></td></tr>
+                            <tr><td style="text-align: left;">TOTAL B-18.00%</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(total_b)"/></td></tr>
+                            <tr><td style="text-align: left;">TOTAL TAX B</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(tax_b)"/></td></tr>
+                            <tr style="border-top: 1px solid black;"><td style="text-align: left; font-weight: bold;">TOTAL TAX</td><td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.0f}'.format(doc.amount_tax)"/></td></tr>
+                            <tr><td style="text-align: left;">ITEMS NUMBER</td><td style="text-align: right;"><t t-esc="len(doc.invoice_line_ids.filtered(lambda l: l.display_type == 'product'))"/></td></tr>
                         </table>
 
                         <!-- Unofficial receipt warning -->
@@ -441,8 +447,12 @@
                                 <div>Date : <t t-esc="formatted_date"/>  Time : <t t-esc="formatted_time"/></div>
                                 <div>SDC ID : <t t-esc="o.company_id.ebm_sdc_id"/></div>
                                 <div>RECEIPT NUMBER : <t t-esc="o.ebm_rcpt_no"/></div>
+                                <t t-set="sig" t-value="(o.ebm_rcpt_sign or '').replace('-', '')"/>
+                                <t t-set="intrl" t-value="(o.ebm_intrl_data or '').replace('-', '')"/>
                                 <div>Internal Data :</div>
-                                <div style="word-wrap: break-word; max-width: 260px; margin-bottom: 6px;"><t t-esc="o.ebm_intrl_data"/></div>
+                                <div style="word-wrap: break-word; max-width: 260px; margin-bottom: 6px;"><t t-esc="'-'.join(intrl[i:i+4] for i in range(0, len(intrl), 4))"/></div>
+                                <div>Receipt Signature :</div>
+                                <div style="word-wrap: break-word; max-width: 260px; margin-bottom: 6px;"><t t-esc="'-'.join(sig[i:i+4] for i in range(0, len(sig), 4))"/></div>
                                 <!-- CIS sub-section + QR code side by side -->
                                 <table style="border: none; width: 100%;">
                                     <tr>
@@ -463,11 +473,12 @@
                             <!-- Totals -->
                             <td style="width: 48%; vertical-align: top;">
                                 <table style="width: 100%; border-collapse: collapse;">
-                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(o.amount_total)"/></td></tr>
-                                    <tr><td style="border: 1px solid black; padding: 8px;">Total A-EX Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_a)"/></td></tr>
-                                    <tr><td style="border: 1px solid black; padding: 8px;">Total B-18% Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_b)"/></td></tr>
-                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Tax B Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(tax_b)"/></td></tr>
-                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Tax Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(o.amount_tax)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">TOTAL</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(o.amount_total)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">TOTAL A-EX</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_a)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">TOTAL B-18.00%</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_b)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">TOTAL TAX B</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(tax_b)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">TOTAL TAX</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(o.amount_tax)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">ITEMS NUMBER</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="len(product_lines)"/></td></tr>
                                 </table>
                             </td>
                         </tr>

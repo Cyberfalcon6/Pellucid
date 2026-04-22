@@ -402,7 +402,19 @@ class EbmQueue(models.Model):
             self.pos_order_id.sudo().write({
                 **vals,
                 'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
+                'ebm_sdc_id':         rcpt.get('sdcId', ''),
+                'ebm_mrc_no':         rcpt.get('mrcNo', ''),
             })
+            # Also persist sdcId/mrcNo to the company so future POS sessions load them
+            if rcpt.get('sdcId') or rcpt.get('mrcNo'):
+                co = self.pos_order_id.company_id.sudo()
+                update = {}
+                if rcpt.get('sdcId') and not co.ebm_sdc_id:
+                    update['ebm_sdc_id'] = rcpt['sdcId']
+                if rcpt.get('mrcNo') and not co.ebm_mrc_no:
+                    update['ebm_mrc_no'] = rcpt['mrcNo']
+                if update:
+                    co.write(update)
         elif self.stock_move_id:
             self.stock_move_id.sudo().write({
                 'ebm_status': 'sent',
