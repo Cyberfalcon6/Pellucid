@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 {
-    'name': 'RRA EBM',
+    'name': 'Pellucid EBM Connector',
     'version': '3.0.0',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
@@ -14,10 +14,13 @@
         'data/ebm_sequence.xml',
         'views/res_config_settings_views.xml',
         'views/res_company_views.xml',
+        'views/report_ebm_receipt.xml',
         'views/account_move_views.xml',
         'views/product_views.xml',
         'views/res_partner_views.xml',
         'views/stock_picking_views.xml',
+        'views/stock_scrap_views.xml',
+        'views/report_ebm_journal.xml',
         'views/ebm_log_views.xml',
         'views/ebm_queue_views.xml',
         'views/ebm_item_class_views.xml',
@@ -25,9 +28,13 @@
         'views/ebm_purchase_inbox_views.xml',
         'views/ebm_import_inbox_views.xml',
         'views/ebm_code_views.xml',
-        'views/ebm_menu_views.xml',
         'wizard/ebm_init_wizard_views.xml',
         'wizard/ebm_sync_codes_wizard_views.xml',
+        'views/ebm_daily_report_views.xml',
+        'views/report_ebm_daily.xml',
+        'wizard/ebm_plu_report_wizard_views.xml',
+        'views/report_ebm_plu.xml',
+        'views/ebm_menu_views.xml',
     ],
     'assets': {
         'web.assets_backend': [
@@ -35,7 +42,7 @@
             'rra_ebm_connector/static/src/js/ebm_dashboard.js',
             'rra_ebm_connector/static/src/xml/ebm_dashboard.xml',
         ],
-        'point_of_sale.assets': [
+        'point_of_sale._assets_pos': [
             'rra_ebm_connector/static/src/js/pos_ebm.js',
             'rra_ebm_connector/static/src/xml/pos_receipt.xml',
         ],

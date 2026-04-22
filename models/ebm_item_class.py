@@ -8,13 +8,16 @@ RRA to classify every product sold through a fiscal device.
 
 Structure
 ---------
-Codes are 8-digit strings organised in a 4-level tree:
+Codes are organised in a hierarchical HS-style tree with up to 5 levels:
   Level 1 (2 digits) : Major category  e.g. "22" = Beverages
   Level 2 (4 digits) : Minor category  e.g. "2204" = Wine of fresh grapes
   Level 3 (6 digits) : Sub-category    e.g. "220421" = In containers ≤ 2L
-  Level 4 (8 digits) : Leaf (selectable on products)
+  Level 4 (8 digits) : Generic leaf    e.g. "20220300" = Wine
+  Level 5 (10 digits): Specific leaf   e.g. "2022030100" = Red Wine
 
-Only leaf-level codes (level 4) should normally be set on products.
+Selectability is determined by the VSDC's `useYn` flag, NOT by level alone.
+Both level-4 and level-5 codes can be selectable (is_leaf=True) depending on
+the category. The RRA server typically requires the most specific applicable code.
 """
 
 import logging
@@ -33,7 +36,7 @@ class EbmItemClass(models.Model):
         string='Class Code',
         required=True,
         index=True,
-        help='8-digit RRA item classification code (e.g. 22042100).',
+        help='RRA item classification code (8 or 10 digits, e.g. 22042100 or 5059690800).',
     )
     name = fields.Char(
         string='Description',
@@ -43,12 +46,12 @@ class EbmItemClass(models.Model):
     level = fields.Integer(
         string='Hierarchy Level',
         default=4,
-        help='1=Major, 2=Minor, 3=Sub, 4=Leaf (selectable on products).',
+        help='Hierarchy level from VSDC (1-5). Selectability is driven by is_leaf, not level alone.',
     )
     is_leaf = fields.Boolean(
         string='Selectable on Products',
         default=True,
-        help='Only leaf codes (level 4) should be set directly on products.',
+        help='True when the VSDC marks this code as useYn=Y. Both level-4 and level-5 codes can be selectable.',
     )
     display_name = fields.Char(
         string='Display Name',
@@ -85,7 +88,10 @@ class EbmItemClass(models.Model):
             code = (item.get('itemClsCd') or '').strip()
             name = (item.get('itemClsNm') or item.get('itemClsEngNm') or '').strip()
             level = int(item.get('itemClsLvl') or 4)
-            is_leaf = item.get('useYn', 'Y') == 'Y' and level == 4
+            # is_leaf = True whenever VSDC marks useYn='Y'.
+            # The tree has up to 5 levels; both 8-digit (level 4) and 10-digit
+            # (level 5) codes can be selectable — do NOT gate on level==4.
+            is_leaf = item.get('useYn', 'Y') == 'Y'
 
             if not code or not name:
                 continue

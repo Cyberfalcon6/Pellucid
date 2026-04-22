@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Report Action -->
+    <record id="action_report_ebm_plu" model="ir.actions.report">
+        <field name="name">EBM PLU Report</field>
+        <field name="model">ebm.plu.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_plu_template</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_plu_template</field>
+        <field name="print_report_name">'PLU_REPORT_%s' % (object.date_from.strftime('%Y%m%d'))</field>
+        <field name="binding_model_id" ref="model_ebm_plu_report_wizard"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="base.paperformat_euro"/>
+    </record>
+
+    <!-- QWeb Template (A4 typical for PLU) -->
+    <template id="report_ebm_plu_template">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.external_layout">
+                    <div class="page" style="color: #000; font-family: sans-serif;">
+                        
+                        <div class="text-center mb-4">
+                            <h2>PLU REPORT</h2>
+                            <p class="text-muted">(VSDC Compliance - Article 21)</p>
+                        </div>
+                        
+                        <div class="row mb-5">
+                            <div class="col-6">
+                                <strong>Company:</strong> <t t-esc="doc.company_id.name"/><br/>
+                                <strong>TIN:</strong> <t t-esc="doc.company_id.vat"/><br/>
+                            </div>
+                            <div class="col-6 text-end">
+                                <strong>From:</strong> <t t-esc="date_from"/><br/>
+                                <strong>To:</strong> <t t-esc="date_to"/><br/>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3">
+                            <div class="col-12">
+                                <strong>MRC:</strong> <t t-esc="doc.company_id.ebm_mrc_no"/><br/>
+                                <strong>CIS Version:</strong> <t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/>
+                            </div>
+                        </div>
+
+                        <t t-if="plu_list">
+                            <table class="table table-sm table-bordered mt-4">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Item Code</th>
+                                        <th>Item Name</th>
+                                        <th class="text-center">Tax</th>
+                                        <th class="text-end">Unit Price</th>
+                                        <th class="text-end">Qty Sold</th>
+                                        <th class="text-end">Total Amount</th>
+                                        <th class="text-end">Stock Remain</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-set="total_qty" t-value="0"/>
+                                    <t t-set="total_amt" t-value="0"/>
+                                    
+                                    <t t-foreach="plu_list" t-as="plu">
+                                        <t t-set="total_qty" t-value="total_qty + plu['qty_sold']"/>
+                                        <t t-set="total_amt" t-value="total_amt + plu['tot_amount']"/>
+                                        <tr>
+                                            <td style="font-family: monospace; font-size: 11px;"><t t-esc="plu['itemCd']"/></td>
+                                            <td><t t-esc="plu['itemNm']"/></td>
+                                            <td class="text-center"><t t-esc="plu['taxTyCd']"/></td>
+                                            <td class="text-end"><t t-esc="'{0:,.2f}'.format(plu['unit_price'])"/></td>
+                                            <td class="text-end"><t t-esc="'{0:,.2f}'.format(plu['qty_sold'])"/></td>
+                                            <td class="text-end"><t t-esc="'{0:,.2f}'.format(plu['tot_amount'])"/></td>
+                                            <td class="text-end"><t t-esc="'{0:,.2f}'.format(plu['stock_qty'])"/></td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                                <tfoot>
+                                    <tr class="table-light font-weight-bold">
+                                        <td colspan="4" class="text-end"><strong>TOTALS</strong></td>
+                                        <td class="text-end"><strong><t t-esc="'{0:,.2f}'.format(total_qty)"/></strong></td>
+                                        <td class="text-end"><strong><t t-esc="'{0:,.2f}'.format(total_amt)"/></strong></td>
+                                        <td></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </t>
+                        <t t-else="">
+                            <div class="alert alert-info text-center mt-5">
+                                No sales data found for this period.
+                            </div>
+                        </t>
+                        
+                        <div class="text-center mt-5 pt-3" style="border-top: 1px solid #dee2e6;">
+                            <p class="text-muted small">
+                                Report generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/>
+                            </p>
+                        </div>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Report Action -->
+    <record id="action_report_ebm_ej" model="ir.actions.report">
+        <field name="name">Electronic Journal (EJ)</field>
+        <field name="model">ebm.log</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_ej_template</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_ej_template</field>
+        <field name="print_report_name">'EJ_%s' % (object.ebm_rcpt_no or 'Draft')</field>
+        <field name="binding_model_id" ref="model_ebm_log"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <!-- QWeb Template -->
+    <template id="report_ebm_ej_template">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.basic_layout">
+                    <!-- Parse JSON payload safely via Python method (QWeb has no json module) -->
+                    <t t-set="payload" t-value="doc.get_payload_data()"/>
+                    <t t-set="items" t-value="payload.get('itemList', [])"/>
+                    <t t-set="r_type" t-value="doc.receipt_type or (str(payload.get('salesTyCd', '')) + str(payload.get('rcptTyCd', ''))) or 'N/A'"/>
+                    
+                    <div class="page" style="font-family: monospace; font-size: 11px; margin: 0 auto; width: 100%; color: #000;">
+                        <!-- EBM Logo + Watermark -->
+                        <div style="text-align: center; margin-bottom: 20px;">
+                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 60px; margin-bottom: 15px;"/>
+                            <h3 style="font-weight: bold; margin: 0;">ELECTRONIC JOURNAL</h3>
+                            <div style="font-size: 14px;">(VSDC Audit Copy)</div>
+                        </div>
+
+                        <!-- Header Info -->
+                        <table style="width: 100%; border: 1px solid black; margin-bottom: 20px;">
+                            <tr>
+                                <td style="width: 50%; padding: 10px; border-right: 1px solid black; vertical-align: top;">
+                                    <strong>COMPANY:</strong><br/>
+                                    <t t-esc="doc.company_id.name"/><br/>
+                                    TIN: <t t-esc="doc.company_id.vat"/><br/>
+                                    Branch: <t t-esc="doc.company_id.ebm_branch_id or '00'"/><br/>
+                                </td>
+                                <td style="width: 50%; padding: 10px; vertical-align: top;">
+                                    <strong>TRANSACTION:</strong><br/>
+                                    Receipt No: <t t-esc="doc.ebm_rcpt_no"/><br/>
+                                    Type: <t t-esc="r_type"/><br/>
+                                    Operation: <t t-esc="doc.operation"/><br/>
+                                    VSDC Date: <t t-esc="doc.ebm_vsdc_rcpt_pbct_date"/>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <!-- Receipt Body / Items -->
+                        <t t-if="items">
+                            <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+                                <thead>
+                                    <tr style="border-bottom: 2px solid black;">
+                                        <th style="text-align: left; padding: 5px;">Item Code / Name</th>
+                                        <th style="text-align: right; padding: 5px;">Qty</th>
+                                        <th style="text-align: right; padding: 5px;">Unit Prc</th>
+                                        <th style="text-align: center; padding: 5px;">Tax</th>
+                                        <th style="text-align: right; padding: 5px;">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="items" t-as="line">
+                                        <tr style="border-bottom: 1px dashed #ccc;">
+                                            <td style="padding: 5px;">
+                                                <div style="font-size: 9px; color: #555;"><t t-esc="line.get('itemCd', '')"/></div>
+                                                <div><t t-esc="line.get('itemNm', '')"/></div>
+                                            </td>
+                                            <td style="text-align: right; padding: 5px;"><t t-esc="'{0:,.2f}'.format(line.get('qty', 0))"/></td>
+                                            <td style="text-align: right; padding: 5px;"><t t-esc="'{0:,.2f}'.format(line.get('prc', 0))"/></td>
+                                            <td style="text-align: center; padding: 5px;">(<t t-esc="line.get('taxTyCd', 'B')"/>)</td>
+                                            <td style="text-align: right; padding: 5px;"><t t-esc="'{0:,.2f}'.format(line.get('totAmt', 0))"/></td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </t>
+                        <t t-else="">
+                            <div style="text-align: center; margin: 20px; font-style: italic;">
+                                No item data available in log payload.
+                            </div>
+                        </t>
+
+                        <!-- Totals Footer -->
+                        <div style="width: 50%; float: right; border: 1px solid black; padding: 10px; margin-bottom: 20px;">
+                            <table style="width: 100%;">
+                                <tr>
+                                    <td><strong>Total (Taxable):</strong></td>
+                                    <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('totTaxblAmt', 0))"/></td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Total Tax:</strong></td>
+                                    <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('totTaxAmt', 0))"/></td>
+                                </tr>
+                                <tr style="border-top: 1px solid black;">
+                                    <td><strong>Gross Total:</strong></td>
+                                    <td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.2f}'.format(payload.get('totAmt', 0))"/></td>
+                                </tr>
+                            </table>
+                        </div>
+                        <div style="clear: both;"></div>
+
+                        <!-- Tax Breakdown -->
+                        <div style="width: 45%; float: left; border: 1px solid #ddd; padding: 10px;">
+                            <strong>Tax Summary:</strong>
+                            <table style="width: 100%; font-size: 10px; margin-top: 5px;">
+                                <tr t-if="payload.get('taxblAmtA', 0) > 0">
+                                    <td>A-EX:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtA', 0))"/></td>
+                                </tr>
+                                <tr>
+                                    <td>B-18%:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtB', 0))"/></td>
+                                </tr>
+                                <tr>
+                                    <td>Tax B:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxAmtB', 0))"/></td>
+                                </tr>
+                                <tr t-if="payload.get('taxblAmtC', 0) > 0">
+                                    <td>C-0%:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtC', 0))"/></td>
+                                </tr>
+                                <tr t-if="payload.get('taxblAmtD', 0) > 0">
+                                    <td>D-0%:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtD', 0))"/></td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <!-- Security Data -->
+                        <div style="width: 50%; float: right; padding-top: 10px;">
+                            <strong>SDC Information</strong><br/>
+                            <div style="font-size: 10px; word-wrap: break-word; font-family: monospace;">
+                                <div>Intl Data: <t t-esc="doc.ebm_intrl_data"/></div>
+                                <div>Signature: <t t-esc="doc.ebm_rcpt_sign"/></div>
+                                <div>MRC: <t t-esc="doc.company_id.ebm_mrc_no"/></div>
+                            </div>
+                        </div>
+                        <div style="clear: both;"></div>
+
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

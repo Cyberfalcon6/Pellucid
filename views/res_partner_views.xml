@@ -5,6 +5,7 @@
         <field name="model">res.partner</field>
         <field name="inherit_id" ref="base.view_partner_form"/>
         <field name="arch" type="xml">
+            <!-- TIN validation button stays near the vat field -->
             <xpath expr="//field[@name='vat']" position="after">
                 <button name="action_validate_tin_ebm"
                         type="object"
@@ -16,6 +17,38 @@
                        decoration-success="ebm_tin_valid == 'valid'"
                        decoration-danger="ebm_tin_valid == 'invalid'"
                        decoration-muted="ebm_tin_valid == 'not_checked'"/>
+            </xpath>
+
+            <!-- EBM Tab injected into the existing notebook -->
+            <xpath expr="//notebook" position="inside">
+                <page string="EBM Information" name="ebm_info" groups="account.group_account_user">
+                    <group string="Tax Configuration">
+                        <group>
+                            <field name="ebm_tax_ty_cd" widget="radio"/>
+                            <field name="ebm_tax_exempt"/>
+                            <field name="ebm_exemption_reason"
+                                   invisible="not ebm_tax_exempt"
+                                   required="ebm_tax_exempt"/>
+                        </group>
+                        <group>
+                            <field name="ebm_tin_valid" widget="badge"
+                                   decoration-success="ebm_tin_valid == 'valid'"
+                                   decoration-danger="ebm_tin_valid == 'invalid'"
+                                   decoration-muted="ebm_tin_valid == 'not_checked'"
+                                   string="TIN Verification Status"/>
+                        </group>
+                    </group>
+                    <group string="Notes">
+                        <div class="text-muted" style="padding: 8px;">
+                            <ul style="margin: 0; padding-left: 18px;">
+                                <li><strong>A – Tax Exempt:</strong> No VAT charged (e.g. exports, diplomatic).</li>
+                                <li><strong>B – 18% VAT:</strong> Standard rated supply (default).</li>
+                                <li><strong>C – Zero Rated:</strong> 0% VAT applies (special categories).</li>
+                                <li><strong>D – Special Exempt:</strong> Exempt with specific legislation basis.</li>
+                            </ul>
+                        </div>
+                    </group>
+                </page>
             </xpath>
         </field>
     </record>

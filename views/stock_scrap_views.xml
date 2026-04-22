@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="stock_scrap_form_view_ebm" model="ir.ui.view">
+        <field name="name">stock.scrap.form.ebm</field>
+        <field name="model">stock.scrap</field>
+        <field name="inherit_id" ref="stock.stock_scrap_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_send_scrap_to_ebm"
+                        string="Report to EBM"
+                        type="object"
+                        class="oe_highlight"
+                        invisible="state != 'done' or ebm_status in ('sent', 'queued', 'not_required')"/>
+            </xpath>
+            <xpath expr="//field[@name='origin']" position="after">
+                <field name="ebm_status" widget="badge"
+                       decoration-success="ebm_status == 'sent'"
+                       decoration-warning="ebm_status == 'queued'"
+                       decoration-danger="ebm_status == 'error'"
+                       decoration-info="ebm_status == 'pending'"
+                       invisible="state != 'done'"/>
+                <field name="ebm_queue_id" invisible="not ebm_queue_id"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Display EBM status in the list view as well -->
+    <record id="stock_scrap_tree_view_ebm" model="ir.ui.view">
+        <field name="name">stock.scrap.tree.ebm</field>
+        <field name="model">stock.scrap</field>
+        <field name="inherit_id" ref="stock.stock_scrap_tree_view"/>
+        <field name="arch" type="xml">
+            <field name="state" position="after">
+                <field name="ebm_status" widget="badge"
+                       decoration-success="ebm_status == 'sent'"
+                       decoration-warning="ebm_status == 'queued'"
+                       decoration-danger="ebm_status == 'error'"
+                       decoration-info="ebm_status == 'pending'"
+                       optional="show"/>
+            </field>
+        </field>
+    </record>
+</odoo>

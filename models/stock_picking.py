@@ -32,7 +32,7 @@ class StockPicking(models.Model):
         res = super().button_validate(**kwargs)
         for picking in self:
             company = picking.company_id
-            if company.ebm_enabled and company.ebm_initialized:
+            if company.ebm_enabled and company.ebm_initialized and company.ebm_auto_submit_stock:
                 try:
                     picking._enqueue_stock_to_ebm()
                 except Exception as e:

@@ -10,5 +10,15 @@
             <field name="number_increment">1</field>
             <field name="company_id" eval="False"/>
         </record>
+
+        <record id="seq_ebm_item_code" model="ir.sequence">
+            <field name="name">EBM Item Code Sequence</field>
+            <field name="code">ebm.item.code</field>
+            <field name="prefix"></field>
+            <field name="padding">7</field>
+            <field name="number_next">1</field>
+            <field name="number_increment">1</field>
+            <field name="company_id" eval="False"/>
+        </record>
     </data>
 </odoo>

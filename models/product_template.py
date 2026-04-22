@@ -21,7 +21,6 @@ PRODUCT_TYPE_CODES = [
     ('3', '3 - Service'),
 ]
 
-
 class ProductTemplate(models.Model):
     _inherit = 'product.template'
 
@@ -42,7 +41,7 @@ class ProductTemplate(models.Model):
     )
     ebm_item_ty_id = fields.Many2one(
         'ebm.code', string='EBM Product Type',
-        domain="[('code_class','=','24')]",
+        domain=[('code_class', '=', '24')],
     )
     ebm_item_ty_cd = fields.Char(
         string='EBM Product Type Code',
@@ -51,7 +50,7 @@ class ProductTemplate(models.Model):
     )
     ebm_tax_ty_id = fields.Many2one(
         'ebm.code', string='EBM Tax Type',
-        domain="[('code_class','=','04')]",
+        domain=[('code_class', '=', '04')],
         help='A=Exempt, B=Standard 18%, C=Zero, D=Non-Taxable',
     )
     ebm_tax_ty_cd = fields.Char(
@@ -61,7 +60,7 @@ class ProductTemplate(models.Model):
     )
     ebm_pkg_unit_id = fields.Many2one(
         'ebm.code', string='EBM Package Unit',
-        domain="[('code_class','=','11')]",
+        domain=[('code_class', '=', '17')],
         help='e.g. BX (box), PK (pack), NT (unit).',
     )
     ebm_pkg_unit_cd = fields.Char(
@@ -71,7 +70,7 @@ class ProductTemplate(models.Model):
     )
     ebm_qty_unit_id = fields.Many2one(
         'ebm.code', string='EBM Quantity Unit',
-        domain="[('code_class','=','10')]",
+        domain=[('code_class', '=', '10')],
         help='e.g. U (unit), KG (kilogram), L (litre).',
     )
     ebm_qty_unit_cd = fields.Char(
@@ -141,8 +140,32 @@ class ProductTemplate(models.Model):
         company = self.env.company
         if not company.ebm_initialized:
             raise UserError('EBM is not initialized for this company. Go to Company settings first.')
+        already_count = 0
+        success_count = 0
+
         for product in self:
-            product._register_single_item(company)
+            res = product._register_single_item(company)
+            if res and res.get('already_registered'):
+                already_count += 1
+            else:
+                success_count += 1
+
+        msg = []
+        if success_count:
+            msg.append(f"Successfully registered {success_count} item(s) to RRA.")
+        if already_count:
+            msg.append(f"{already_count} item(s) were already registered in RRA.")
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'EBM Registration',
+                'message': '\n'.join(msg),
+                'type': 'success' if success_count else 'info',
+                'sticky': False,
+            }
+        }
 
     def _register_single_item(self, company):
         """Send this product to EBM /items/saveItems."""
@@ -153,15 +176,80 @@ class ProductTemplate(models.Model):
         if not self.ebm_item_ty_cd:
             raise UserError(f'Product "{self.name}" has no EBM Product Type set.')
 
+        # ── Pre-flight: Detect generic parent codes rejected by RRA ──────────
+        # RRA's server returns HTTP 500 (→ error 896) when a level-4 (8-digit)
+        # class code is submitted but more specific level-5 (10-digit) children
+        # exist. Catch this early and guide the user to the correct sub-code.
+        if self.ebm_item_cls_id and self.ebm_item_cls_id.level == 4:
+            child_codes = self.env['ebm.item.class'].search([
+                ('code', 'like', cls_code + '%'),
+                ('level', '=', 5),
+                ('is_leaf', '=', True),
+            ], limit=10)
+            if child_codes:
+                child_list = '\n'.join(
+                    f'  \u2022 [{c.code}] {c.name}' for c in child_codes
+                )
+                raise UserError(
+                    f'Product "{self.name}": The selected EBM Item Class '
+                    f'[{cls_code}] "{self.ebm_item_cls_id.name}" is a generic '
+                    f'parent category that RRA rejects with error 896.\n\n'
+                    f'Please select one of these more specific sub-codes from '
+                    f'the EBM tab:\n{child_list}'
+                )
+
         client = company._get_vsdc_client()
-        # itemCd cannot be empty in EBM 2.1; we must provide one.
-        # Fallback to Odoo Internal Reference (default_code) or a generated ID.
-        item_cd_val = self.ebm_item_cd or self.default_code or f"PRD{self.id}"
+        
+        # itemCd construction: Origin + Type + Pkg + Qty + Sequence
+        # Example: RW2NTBA0000012
+        if not self.ebm_item_cd:
+            # 1. Ensure all components are present (strip whitespace to avoid bad concatenation)
+            pkg_cd = (self.ebm_pkg_unit_cd or '').strip()
+            qty_cd = (self.ebm_qty_unit_cd or '').strip()
+            type_cd = (self.ebm_item_ty_cd or '').strip()
+            origin = (self.ebm_orign_nat_cd or 'RW').strip()
+
+            if not type_cd:
+                raise UserError(f'Product "{self.name}" has no EBM Product Type set.')
+            if not pkg_cd:
+                raise UserError(f'Product "{self.name}" has no EBM Package Unit set.')
+            if not qty_cd:
+                raise UserError(f'Product "{self.name}" has no EBM Quantity Unit set.')
+
+            # 2. Fetch sequential number (7 digits, zero-padded)
+            # Raise immediately if the sequence is missing — do NOT fall back to '0000000'
+            # because that would give every product the same itemCd and cause a duplicate
+            # collision at RRA (error 896 / 006).
+            seq = self.env['ir.sequence'].next_by_code('ebm.item.code')
+            if not seq:
+                raise UserError(
+                    'The EBM Item Code sequence (ebm.item.code) is not found in this database. '
+                    'Please upgrade the rra_ebm_connector module or create the sequence manually '
+                    'under Settings → Sequences.'
+                )
+
+            # 3. Concatenate (max 20 chars)
+            constructed_cd = f"{origin}{type_cd}{pkg_cd}{qty_cd}{seq}"
+            item_cd_val = constructed_cd[:20]
+
+            # 4. Guard against local duplicates before hitting the API
+            existing = self.env['product.template'].search([
+                ('ebm_item_cd', '=', item_cd_val),
+                ('id', '!=', self.id),
+            ], limit=1)
+            if existing:
+                raise UserError(
+                    f'Generated EBM Item Code "{item_cd_val}" is already assigned to '
+                    f'"{existing.name}". This should not happen normally — please contact support.'
+                )
+        else:
+            item_cd_val = self.ebm_item_cd
 
         # RRA limits regrId and modrId to 20 characters
         user_id_str = (self.env.user.login or 'system')[:20]
         user_name_str = (self.env.user.name or 'System')[:20]
 
+        bcd_val = (self.ebm_bcd or self.barcode or '').strip()[:20]
         item_data = {
             'itemCd': item_cd_val[:20],
             'itemClsCd': cls_code,
@@ -171,28 +259,43 @@ class ProductTemplate(models.Model):
             'pkgUnitCd': self.ebm_pkg_unit_cd or 'NT',
             'qtyUnitCd': self.ebm_qty_unit_cd or 'U',
             'taxTyCd': self.ebm_tax_ty_cd or 'B',
-            'dftPrc': self.list_price,
-            'bcd': self.ebm_bcd or self.barcode or '',
-            'isrcAplcbYn': 'N',  # Insurance Applicable Y/N is required
+            'dftPrc': round(self.list_price or 0.0, 2),
+            'isrcAplcbYn': 'N',  # Insurance Applicable Y/N
             'useYn': 'Y',
             'regrNm': user_name_str,
             'regrId': user_id_str,
             'modrNm': user_name_str,
             'modrId': user_id_str,
         }
+        # Only include optional fields when they have a real value.
+        # Sending bcd='' or addInfo='' can cause some VSDC bridge versions to crash (error 896).
+        if bcd_val:
+            item_data['bcd'] = bcd_val
         try:
+            _logger.info(f"Sending item to EBM: {item_data}")
             result = client.save_item(item_data)
-        except (EBMConnectionError, EBMAPIError) as e:
-            self.env['ebm.log'].sudo().create_log(
-                company=company,
-                operation=f'item_register:{self.name}',
-                status='error',
-                message=str(e),
-            )
-            raise UserError(f'EBM item registration failed for "{self.name}": {e}')
 
-        # Persist returned item code
-        returned_code = (result.get('data') or {}).get('itemCd') or self.ebm_item_cd
+        except (EBMConnectionError, EBMAPIError) as e:
+            err_str = str(e)
+            if '[006]' in err_str or '[902]' in err_str:
+                _logger.info(f"Item '{self.name}' already registered in RRA (006/902). Interpreting as success.")
+                result = {'data': None, 'already_registered': True}
+            else:
+                msg = f"EBM Error: {e}"
+                self.env['ebm.log'].sudo().create_log(
+                    company=company,
+                    operation=f'item_register:{self.name}',
+                    status='error',
+                    message=msg,
+                    response=f"Payload sent: {item_data}"
+                )
+                raise UserError(f'EBM item registration failed for "{self.name}": {e}')
+
+        # Persist the item code.
+        # NOTE: The RRA saveItems API always returns "data": null on success —
+        # it never echoes back itemCd. We must use item_cd_val (the code we
+        # constructed and sent) as the authoritative value.
+        returned_code = (result.get('data') or {}).get('itemCd') or item_cd_val
         self.write({
             'ebm_item_cd': returned_code,
             'ebm_registered': True,
@@ -205,6 +308,151 @@ class ProductTemplate(models.Model):
             response=str(result),
         )
         return result
+
+    # ─── Sync Registration Status from RRA ───────────────────────────────────
+
+    def action_sync_ebm_registration_status(self):
+        """Per-product button: check RRA to see if this product is registered.
+
+        Calls GET /items/selectItems and reconciles the response against this
+        product (and any other unregistered products in the same company).
+        Returns a user-facing notification.
+        """
+        company = self.env.company
+        if not company.ebm_initialized:
+            raise UserError('EBM is not initialized for this company.')
+
+        synced, already = self._do_sync_ebm_registration(company)
+
+        msg = f'{synced} product(s) marked as registered.'
+        if already:
+            msg += f' ({already} were already up to date.)'
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'EBM Registration Sync',
+                'message': msg,
+                'type': 'success' if synced else 'info',
+                'sticky': False,
+            },
+        }
+
+    @api.model
+    def action_bulk_sync_ebm_registration_status(self):
+        """Server action / menu entry: sync ALL products for the current company."""
+        company = self.env.company
+        if not company.ebm_initialized:
+            raise UserError('EBM is not initialized for this company.')
+
+        all_products = self.search([])
+        synced, already = all_products._do_sync_ebm_registration(company)
+
+        msg = f'{synced} product(s) marked as registered.'
+        if already:
+            msg += f' ({already} were already up to date.)'
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'EBM Registration Sync',
+                'message': msg,
+                'type': 'success' if synced else 'info',
+                'sticky': False,
+            },
+        }
+
+    def _do_sync_ebm_registration(self, company):
+        """Fetch all items from RRA and reconcile against local products.
+
+        Matches by itemCd first (most reliable).  For products that have no
+        local itemCd yet, falls back to matching itemClsCd + normalised itemNm.
+
+        Returns (synced_count, already_count).
+        """
+        try:
+            client = company._get_vsdc_client(timeout=60)
+            result = client.get_items()
+        except Exception as e:
+            raise UserError(f'Could not fetch items from RRA: {e}')
+
+        rc = str(result.get('resultCd', ''))
+        if rc == '001':
+            # No items registered yet at RRA
+            return 0, 0
+        if rc != '000':
+            raise UserError(
+                f'RRA returned error [{rc}]: {result.get("resultMsg", "Unknown")}'
+            )
+
+        rra_items = (result.get('data') or {}).get('itemList') or []
+        if not rra_items:
+            return 0, 0
+
+        # Build lookup maps from the RRA response
+        # Primary key: itemCd (unique, authoritative)
+        rra_by_cd = {
+            item['itemCd']: item
+            for item in rra_items
+            if item.get('itemCd')
+        }
+
+        synced = 0
+        already = 0
+
+        for product in self:
+            rra_item = None
+
+            # 1. Match by itemCd if we already have one stored locally
+            if product.ebm_item_cd and product.ebm_item_cd in rra_by_cd:
+                rra_item = rra_by_cd[product.ebm_item_cd]
+
+            # 2. Fallback: search by itemCd across ALL rra items
+            #    (handles case where code was assigned but never saved locally)
+            if not rra_item:
+                local_cd = product.ebm_item_cd or ''
+                if local_cd:
+                    rra_item = rra_by_cd.get(local_cd)
+
+            # 3. Last resort: match by classification code + name
+            if not rra_item and product.ebm_item_cls_id:
+                cls_cd = product.ebm_item_cls_id.code or ''
+                prod_name = (product.name or '').strip().lower()
+                for item in rra_items:
+                    if (
+                        item.get('itemClsCd') == cls_cd
+                        and (item.get('itemNm') or '').strip().lower() == prod_name
+                    ):
+                        rra_item = item
+                        break
+
+            if not rra_item:
+                continue  # Not found at RRA — skip this product
+
+            new_cd = rra_item.get('itemCd') or product.ebm_item_cd
+
+            if product.ebm_registered and product.ebm_item_cd == new_cd:
+                already += 1
+                continue
+
+            product.write({
+                'ebm_item_cd': new_cd,
+                'ebm_registered': True,
+            })
+            self.env['ebm.log'].sudo().create_log(
+                company=company,
+                operation=f'item_sync:{product.name}',
+                status='success',
+                message=(
+                    f'Registration status synced from RRA. '
+                    f'Item Code: {new_cd}'
+                ),
+            )
+            synced += 1
+
+        return synced, already
 
     # ─── Initialize Stock Master ──────────────────────────────────────────────
 
@@ -308,3 +556,18 @@ class ProductTemplate(models.Model):
             )
         except Exception as e:
             raise UserError(f"Composition sync failed: {e}")
+
+class ProductProduct(models.Model):
+    _inherit = 'product.product'
+
+    def action_register_ebm_item(self):
+        return self.product_tmpl_id.action_register_ebm_item()
+
+    def action_push_initial_ebm_stock(self):
+        return self.product_tmpl_id.action_push_initial_ebm_stock()
+
+    def action_sync_composition_to_ebm(self):
+        return self.product_tmpl_id.action_sync_composition_to_ebm()
+
+    def action_sync_ebm_registration_status(self):
+        return self.product_tmpl_id.action_sync_ebm_registration_status()

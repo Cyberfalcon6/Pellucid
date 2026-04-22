@@ -12,6 +12,7 @@ EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
 class PosOrder(models.Model):
     _inherit = 'pos.order'
 
+
     ebm_status = fields.Selection(
         selection=[
             ('not_required', 'Not Required'), ('pending', 'Pending'),
@@ -161,3 +162,17 @@ class PosOrder(models.Model):
             payload=payload, pos_order=self, company=self.company_id,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+
+class PosSession(models.Model):
+    _inherit = 'pos.session'
+
+    def _load_pos_data_fields(self, model, *args, **kwargs):
+        fields = super()._load_pos_data_fields(model, *args, **kwargs)
+        if model == 'res.company':
+            fields.extend(['ebm_tin', 'ebm_branch_id'])
+        elif model == 'pos.order':
+            fields.extend([
+                'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
+                'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date'
+            ])
+        return fields

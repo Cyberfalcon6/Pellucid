@@ -162,3 +162,71 @@ class EbmPurchaseInbox(models.Model):
     def action_mark_ignored(self):
         """Mark selected records as ignored (no bill will be created)."""
         self.filtered(lambda r: r.status == 'new').write({'status': 'ignored'})
+
+    def action_convert_to_bill(self):
+        """
+        Create a Draft Vendor Bill from this RRA purchase record.
+        Attempts to match the supplier TIN to an existing Odoo partner.
+        """
+        self.ensure_one()
+        if self.move_id:
+            raise UserError("A vendor bill already exists for this record.")
+            
+        # 1. Match Partner
+        partner = self.env['res.partner'].search([
+            ('vat', '=', self.spplr_tin),
+            ('parent_id', '=', False)
+        ], limit=1).exists() or self.env['res.partner'].search([
+            ('vat', '=', self.spplr_tin)
+        ], limit=1)
+        
+        if not partner:
+            # Create a placeholder partner if not found? 
+            # Better to ask user to create/link first, but for now we fallback to name match or create.
+            partner = self.env['res.partner'].create({
+                'name': self.spplr_nm,
+                'vat': self.spplr_tin,
+                'is_company': True,
+            })
+
+        # 2. Parse Items
+        items = json.loads(self.item_list_json or '[]')
+        invoice_lines = []
+        
+        for item in items:
+            product = self.env['product.product'].search([
+                ('ebm_item_cd', '=', item.get('itemCd'))
+            ], limit=1)
+            
+            # Note: tax mapping depends on taxTyCd (A, B, C, D)
+            # For simplicity, we use a generic logic; a full implementation might need a mapping table.
+            invoice_lines.append((0, 0, {
+                'name': item.get('itemNm'),
+                'product_id': product.id if product else False,
+                'quantity': item.get('qty', 1.0),
+                'price_unit': item.get('prc', 0.0),
+                # link to ebm fields if needed
+            }))
+
+        # 3. Create Move
+        move = self.env['account.move'].create({
+            'move_type': 'in_invoice',
+            'partner_id': partner.id,
+            'invoice_date': self.pch_dt,
+            'ref': self.rra_invc_no,
+            'invoice_line_ids': invoice_lines,
+            'ebm_status': 'sent', # It's already sent on the RRA side
+            'ebm_invoice_no': self.rra_invc_no,
+        })
+        
+        self.write({
+            'move_id': move.id,
+            'status': 'converted'
+        })
+        
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'res_id': move.id,
+            'view_mode': 'form',
+        }

@@ -5,7 +5,7 @@
 
     <menuitem
         id="menu_rra_ebm_root"
-        name="RRA EBM"
+        name="Pellucid EBM"
         web_icon="rra_ebm_connector,static/description/icon.png"
         sequence="75"/>
 
@@ -61,6 +61,34 @@
         parent="menu_rra_ebm_products"
         action="action_ebm_product_list"
         sequence="10"/>
+
+    <!-- ── EBM Reports ──────────────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_reports"
+        name="Reports"
+        parent="menu_rra_ebm_root"
+        sequence="50"/>
+
+    <menuitem
+        id="menu_rra_ebm_x_report"
+        name="Generate X Report"
+        parent="menu_rra_ebm_reports"
+        action="action_ebm_x_report"
+        sequence="10"/>
+
+    <menuitem
+        id="menu_rra_ebm_z_report"
+        name="Generate Z Report"
+        parent="menu_rra_ebm_reports"
+        action="action_ebm_z_report"
+        sequence="20"/>
+
+    <menuitem
+        id="menu_rra_ebm_plu_report"
+        name="Generate PLU Report"
+        parent="menu_rra_ebm_reports"
+        action="action_ebm_plu_report"
+        sequence="30"/>
 
     <!-- ── Configuration ─────────────────────────────────────────────────── -->
     <menuitem

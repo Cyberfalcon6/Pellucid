@@ -43,7 +43,7 @@
         <field name="name">ebm.item.class.search</field>
         <field name="model">ebm.item.class</field>
         <field name="arch" type="xml">
-            <search string="Search Item Classes">
+            <search>
                 <field name="code" string="Code"/>
                 <field name="name" string="Description"/>
                 <filter name="leaf_only" string="Selectable (Level 4)" domain="[('is_leaf','=',True)]"/>

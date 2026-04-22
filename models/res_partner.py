@@ -20,6 +20,28 @@ class ResPartner(models.Model):
         default='not_checked',
         readonly=True,
     )
+    ebm_tax_ty_cd = fields.Selection(
+        selection=[
+            ('A', 'A - Tax Exempt'),
+            ('B', 'B - 18% VAT (Standard)'),
+            ('C', 'C - Zero Rated'),
+            ('D', 'D - Special Exempt'),
+        ],
+        string='EBM Default Tax Type',
+        default='B',
+        help='Default EBM tax type applied when invoicing this customer. '
+             'Used to pre-populate invoice lines.',
+    )
+    ebm_tax_exempt = fields.Boolean(
+        string='Tax Exempt Customer',
+        default=False,
+        help='If enabled, this customer is treated as tax-exempt (Type A) '
+             'by default on EBM submissions.',
+    )
+    ebm_exemption_reason = fields.Char(
+        string='Exemption Reason',
+        help='Reason for tax exemption (e.g. diplomatic, government, NGO).',
+    )
 
     def action_validate_tin_ebm(self):
         """Validate partner TIN against RRA TIN list."""

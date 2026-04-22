@@ -15,26 +15,26 @@ PAYMENT_METHODS = {
 
 # Human-readable selection for the UI (Align with Spec v1.0.5)
 EBM_PAYMENT_SELECTION = [
-    ('cash', '01 – CASH'),
-    ('credit', '02 – CREDIT'),
-    ('cash_credit', '03 – CASH/CREDIT'),
-    ('bank_check', '04 – BANK CHECK'),
-    ('card', '05 – DEBIT/CREDIT CARD'),
-    ('mobile_money', '06 – MOBILE MONEY'),
-    ('other', '07 – OTHER'),
+    ('cash', '01 - CASH'),
+    ('credit', '02 - CREDIT'),
+    ('cash_credit', '03 - CASH/CREDIT'),
+    ('bank_check', '04 - BANK CHECK'),
+    ('card', '05 - DEBIT/CREDIT CARD'),
+    ('mobile_money', '06 - MOBILE MONEY'),
+    ('other', '07 - OTHER'),
 ]
 
 # RRA tax type → default rate mapping (used as fallback)
 EBM_TAX_RATES = {'A': 0, 'B': 18, 'C': 0, 'D': 0}
 
 REFUND_REASON_CODES = [
-    ('01', '01 – Missing Quantity'), ('02', '02 – Missing Item'),
-    ('03', '03 – Damaged'), ('04', '04 – Wasted'),
-    ('05', '05 – Raw Material Shortage'), ('06', '06 – Refund'),
-    ('07', '07 – Wrong Customer TIN'), ('08', '08 – Wrong Customer name'),
-    ('09', '09 – Wrong Amount/price'), ('10', '10 – Wrong Quantity'),
-    ('11', '11 – Wrong Item(s)'), ('12', '12 – Wrong tax type'),
-    ('13', '13 – Other reason'),
+    ('01', '01 - Missing Quantity'), ('02', '02 - Missing Item'),
+    ('03', '03 - Damaged'), ('04', '04 - Wasted'),
+    ('05', '05 - Raw Material Shortage'), ('06', '06 - Refund'),
+    ('07', '07 - Wrong Customer TIN'), ('08', '08 - Wrong Customer name'),
+    ('09', '09 - Wrong Amount/price'), ('10', '10 - Wrong Quantity'),
+    ('11', '11 - Wrong Item(s)'), ('12', '12 - Wrong tax type'),
+    ('13', '13 - Other reason'),
 ]
 
 
@@ -75,18 +75,36 @@ class AccountMove(models.Model):
     ], default='N', string='EBM Invoice Type', copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
+    ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
+
+    @api.depends('ebm_rcpt_sign', 'company_id.ebm_tin', 'company_id.ebm_branch_id')
+    def _compute_ebm_qr(self):
+        base_url = "https://myrra.rra.gov.rw/common/link/ebm/receipt/indexEbmReceiptData?Data="
+        for rec in self:
+            if not rec.ebm_rcpt_sign or not rec.company_id.ebm_tin:
+                rec.ebm_qr_url = ''
+                continue
+            tin = str(rec.company_id.ebm_tin).replace(' ', '').strip()
+            branch = str(rec.company_id.ebm_branch_id or '00').strip()
+            # Extract plain letters from signature by removing hyphens
+            sig = str(rec.ebm_rcpt_sign).replace('-', '').strip()
+            rec.ebm_qr_url = f"{base_url}{tin}{branch}{sig}"
 
     def action_post(self):
         res = super().action_post()
         for move in self:
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized:
-                if move.move_type in ('out_invoice', 'out_refund'):
+                if move.move_type in ('out_invoice', 'out_refund') and company.ebm_auto_submit_sales:
                     move._enqueue_to_ebm()
+                elif move.move_type in ('in_invoice', 'in_refund') and company.ebm_auto_submit_purchases:
+                    move.action_confirm_ebm_purchase()
         return res
 
     def action_send_to_ebm(self):
         for move in self:
+            if move.ebm_status == 'sent':
+                raise UserError('This document has already been securely signed by the VSDC and cannot be re-sent.')
             if not move.company_id.ebm_initialized:
                 raise UserError('EBM is not initialized for this company.')
             move._enqueue_to_ebm(force=True)
@@ -201,7 +219,7 @@ class AccountMove(models.Model):
                 'itemCd': item_cd_val[:20],
                 'itemClsCd': tmpl.ebm_item_cls_cd or '',
                 'itemNm': line.product_id.name,
-                'bcd': tmpl.ebm_bcd or line.product_id.barcode or '',
+                'bcd': (tmpl.ebm_bcd or line.product_id.barcode or '')[:20],
                 'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT',
                 'pkg': 1,
                 'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
@@ -236,10 +254,12 @@ class AccountMove(models.Model):
         h_tax = sum(i['taxAmt'] for i in item_list)
 
         # Transaction type logic
+        # Valid rcptTyCd values: 'S' (Sale), 'R' (Refund), 'P' (Proforma).
+        # 'T' is NOT a valid rcptTyCd — training mode only affects salesTyCd.
         sales_ty = 'N'
         rcpt_ty = 'S'
         status_cd = '02'
-        
+
         if is_refund:
             sales_ty = 'C'
             rcpt_ty = 'R'
@@ -250,7 +270,7 @@ class AccountMove(models.Model):
             status_cd = '01'
         elif self.company_id.ebm_training_mode:
             sales_ty = 'T'
-            rcpt_ty = 'T'
+            rcpt_ty = 'S'  # rcptTyCd must stay 'S'; only salesTyCd carries 'T'
             status_cd = '02'
         else:
             sales_ty = self.ebm_sales_ty_cd or 'N'
@@ -258,7 +278,7 @@ class AccountMove(models.Model):
                 rcpt_ty = 'P'
                 status_cd = '01'
             elif sales_ty == 'T':
-                rcpt_ty = 'T'
+                rcpt_ty = 'S'  # rcptTyCd stays 'S' even when salesTyCd = 'T'
 
         # Payment method logic
         pmt_ty = self.ebm_payment_method or '01'
@@ -301,12 +321,26 @@ class AccountMove(models.Model):
         if not self.company_id.ebm_initialized:
             raise UserError('EBM is not initialized.')
 
-        # ── Guardrail: validate supplier TIN before any API call ──────────────
+        # ── Guardrail: validate supplier TIN ─────────────────────────────────
         vat = (self.partner_id.vat or '').strip()
-        if not vat or vat == '999999999':
+        if not vat or len(vat) != 9 or not vat.isdigit():
             raise UserError(
-                f"Cannot submit to RRA: Supplier '{self.partner_id.name}' does not have "
-                "a valid TIN. Please set the Tax ID on their contact record first."
+                f"Supplier '{self.partner_id.name}' does not have a valid Rwandan TIN. "
+                "Registration on EBM requires a 9-digit numeric Tax ID (e.g. 123456789). "
+                f"Current value: '{vat or 'None'}'"
+            )
+
+        # ── Guardrail: validate all products have item classification ────────
+        missing_cls = []
+        for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
+            if not line.product_id.product_tmpl_id.ebm_item_cls_id:
+                missing_cls.append(line.product_id.name)
+        
+        if missing_cls:
+            raise UserError(
+                "The following products are missing their EBM Item Class Code. "
+                "Please configure them on the product record before confirming the purchase:\n\n"
+                + "\n".join(f"  • {name}" for name in missing_cls)
             )
 
         # Ensure numeric invoice number is generated
@@ -358,7 +392,7 @@ class AccountMove(models.Model):
                 'itemCd': item_cd_val[:20],
                 'itemClsCd': tmpl.ebm_item_cls_cd or '',
                 'itemNm': line.product_id.name,
-                'bcd': tmpl.ebm_bcd or line.product_id.barcode or '',
+                'bcd': (tmpl.ebm_bcd or line.product_id.barcode or '')[:20],
                 'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
                 'qty': line.quantity, 

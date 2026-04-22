@@ -97,9 +97,14 @@ class VSDCClient:
         url = self._url(path)
         
         # Spec v1.0.5 limits these fields (max 20 for IDs, some bridges enforce 20 for all)
-        for key in ['regrId', 'modrId', 'regrNm', 'modrNm']:
+        # We also enforce limits on item names and barcodes here as a safety layer.
+        trunc_map = {
+            'regrId': 20, 'modrId': 20, 'regrNm': 20, 'modrNm': 20,
+            'itemCd': 20, 'bcd': 20, 'itemNm': 200
+        }
+        for key, length in trunc_map.items():
             if key in payload and payload[key]:
-                payload[key] = str(payload[key])[:20]
+                payload[key] = str(payload[key])[:length]
 
         _logger.info('EBM → POST %s | %s', url, json.dumps(payload))
         
@@ -127,9 +132,18 @@ class VSDCClient:
                 f"VSDC request timed out after {self.timeout}s."
             ) from e
         except requests.exceptions.HTTPError as e:
-            raise EBMAPIError(f"VSDC HTTP error: {e}") from e
+            # Capture the raw bridge response body for diagnostics.
+            # On a 500, the bridge often includes a Java stack trace or a
+            # meaningful JSON error — display up to 500 chars to aid debugging.
+            raw_body = ''
+            try:
+                raw_body = e.response.text[:500] if e.response is not None else ''
+            except Exception:
+                pass
+            detail = f' | Bridge response: {raw_body}' if raw_body else ''
+            raise EBMAPIError(f'VSDC HTTP error: {e}{detail}') from e
         except Exception as e:
-            raise EBMAPIError(f"Unexpected VSDC error: {e}") from e
+            raise EBMAPIError(f'Unexpected VSDC error: {e}') from e
 
     def _get(self, path, payload):
         """VSDC GET calls also use POST with a JSON body per spec."""
@@ -316,8 +330,41 @@ class VSDCClient:
 
     # ─── 3. Branch Information ───────────────────────────────────────────────
 
+    def save_branch_user(self, user_data: dict):
+        """POST /branches/saveBrancheUsers — one user per call (flat payload).
+
+        Expected top-level keys:
+          userId, userNm, adrs, telNo, useYn
+        The client automatically prepends tin + bhfId.
+        """
+        payload = dict(self._base_payload())
+        payload.update(user_data)
+        result = self._post(VSDC_PATHS['branch_users'], payload)
+        self._check_result(result)
+        return result
+
+    def save_branch_customer(self, customer_data: dict):
+        """POST /branches/saveBrancheCustomers — one customer per call (flat payload).
+
+        The VSDC bridge mirrors the /items/saveItems pattern: it expects every
+        field (custNo, custNm, custTin, useYn, regrId, regrNm, modrId, modrNm …)
+        at the TOP LEVEL of the JSON body.  Wrapping in a 'custList' array
+        causes the bridge to silently read all fields as null → EBM error 910.
+
+        Expected top-level keys:
+          custNo, custNm, custTin, adrs, telNo, useYn,
+          regrId, regrNm, modrId, modrNm
+        """
+        payload = dict(self._base_payload())
+        payload.update(customer_data)
+        result = self._post(VSDC_PATHS['branch_customers'], payload)
+        self._check_result(result)
+        return result
+
+    # --- Deprecated list-based aliases (do not use for new code) -------------
+
     def save_branch_users(self, users_data: dict):
-        """POST /branches/saveBrancheUsers"""
+        """Deprecated: pass the whole userList dict — prefer save_branch_user."""
         payload = dict(self._base_payload())
         payload.update(users_data)
         result = self._post(VSDC_PATHS['branch_users'], payload)
@@ -325,7 +372,7 @@ class VSDCClient:
         return result
 
     def save_branch_customers(self, customers_data: dict):
-        """POST /branches/saveBrancheCustomers"""
+        """Deprecated: pass the whole custList dict — prefer save_branch_customer."""
         payload = dict(self._base_payload())
         payload.update(customers_data)
         result = self._post(VSDC_PATHS['branch_customers'], payload)

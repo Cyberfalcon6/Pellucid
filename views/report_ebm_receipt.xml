@@ -1,0 +1,486 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- 80mm Receipt Paperformat -->
+    <record id="paperformat_ebm_80mm" model="report.paperformat">
+        <field name="name">80mm EBM Receipt</field>
+        <field name="default" eval="False"/>
+        <field name="format">custom</field>
+        <field name="page_height">297</field>
+        <field name="page_width">80</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">5</field>
+        <field name="margin_bottom">5</field>
+        <field name="margin_left">3</field>
+        <field name="margin_right">3</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
+    <!-- 58mm Receipt Paperformat -->
+    <record id="paperformat_ebm_58mm" model="report.paperformat">
+        <field name="name">58mm EBM Receipt</field>
+        <field name="default" eval="False"/>
+        <field name="format">custom</field>
+        <field name="page_height">297</field>
+        <field name="page_width">58</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">5</field>
+        <field name="margin_bottom">5</field>
+        <field name="margin_left">2</field>
+        <field name="margin_right">2</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
+    <!-- 80mm EBM Receipt Report Action -->
+    <record id="action_report_ebm_receipt" model="ir.actions.report">
+        <field name="name">Print EBM Receipt (80mm)</field>
+        <field name="model">account.move</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_receipt</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_receipt</field>
+        <field name="print_report_name">(object._get_report_base_filename() + '_EBM_80mm')</field>
+        <field name="binding_model_id" ref="account.model_account_move"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="paperformat_ebm_80mm"/>
+    </record>
+
+    <!-- 58mm EBM Receipt Report Action -->
+    <record id="action_report_ebm_receipt_58mm" model="ir.actions.report">
+        <field name="name">Print EBM Receipt (58mm)</field>
+        <field name="model">account.move</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_receipt_58mm</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_receipt_58mm</field>
+        <field name="print_report_name">(object._get_report_base_filename() + '_EBM_58mm')</field>
+        <field name="binding_model_id" ref="account.model_account_move"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="paperformat_ebm_58mm"/>
+    </record>
+
+    <!-- RRA A4 Invoice Report Action (new standalone) -->
+    <record id="action_report_ebm_rra_invoice" model="ir.actions.report">
+        <field name="name">Print RRA EBM Invoice (A4)</field>
+        <field name="model">account.move</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_rra_invoice</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_rra_invoice</field>
+        <field name="print_report_name">(object._get_report_base_filename() + '_RRA')</field>
+        <field name="binding_model_id" ref="account.model_account_move"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <!-- ================================================================
+         80mm THERMAL RECEIPT TEMPLATE
+         ================================================================ -->
+    <template id="report_ebm_receipt">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.partner_id.lang">
+                    <div class="page" style="font-family: monospace; font-size: 12px; margin: 0 auto; width: 100%; color: #000;">
+
+                        <!-- Header / Company Info (company logo + branding) -->
+                        <div style="text-align: center; margin-bottom: 10px;">
+                            <img t-if="doc.company_id.logo" t-att-src="image_data_uri(doc.company_id.logo)" style="max-height: 50px; max-width: 100%; margin-bottom: 5px;"/>
+                            <div style="font-weight: bold; font-size: 15px;"><t t-esc="doc.company_id.name"/></div>
+                            <div>TIN: <t t-esc="doc.company_id.vat"/></div>
+                            <div><t t-esc="doc.company_id.street"/>, <t t-esc="doc.company_id.city"/></div>
+                            <div t-if="doc.company_id.phone">Tel: <t t-esc="doc.company_id.phone"/></div>
+                        </div>
+
+                        <!-- Receipt Type Banner -->
+                        <div style="text-align: center; font-weight: bold; margin-bottom: 5px; border-top: 1px dashed black; border-bottom: 1px dashed black; padding: 2px 0;">
+                            <t t-if="doc.ebm_sales_ty_cd == 'P'">PROFORMA</t>
+                            <t t-elif="doc.ebm_sales_ty_cd == 'T'">TRAINING MODE</t>
+                            <t t-elif="doc.ebm_sales_ty_cd == 'C'">COPY</t>
+                            <t t-elif="doc.move_type in ('out_refund', 'in_refund')">REFUND</t>
+                            <t t-else="">NORMAL RECEIPT</t>
+                        </div>
+
+                        <!-- Refund reference block -->
+                        <div t-if="doc.move_type in ('out_refund', 'in_refund') and doc.ebm_sales_ty_cd == 'C'" style="text-align: center; font-weight: bold; margin-bottom: 5px; border-bottom: 1px dashed black; padding: 2px 0;">
+                            <div>REF. NORMAL RECEIPT#: <t t-esc="doc.ref"/></div>
+                            <div>REFUND IS APPROVED ONLY FOR ORIGINAL SALES RECEIPT</div>
+                        </div>
+
+                        <!-- VSDC Info -->
+                        <t t-set="formatted_date" t-value="doc.invoice_date and doc.invoice_date.strftime('%d-%m-%Y') or ''"/>
+                        <t t-set="formatted_time" t-value="doc.ebm_vsdc_rcpt_date and (doc.ebm_vsdc_rcpt_date[8:10] + ':' + doc.ebm_vsdc_rcpt_date[10:12] + ':' + doc.ebm_vsdc_rcpt_date[12:14]) or '00:00:00'"/>
+                        <!-- Customer info block: TIN or Mobile (GP-2) -->
+                        <div style="margin-bottom: 5px;">
+                            <div>Customer: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
+                            <t t-if="doc.partner_id.vat">
+                                <div>TIN: <t t-esc="doc.partner_id.vat"/></div>
+                            </t>
+                            <t t-else="">
+                                <div>Tel: <t t-esc="doc.partner_id.phone or doc.partner_id.mobile or 'N/A'"/></div>
+                            </t>
+                        </div>
+                        <div style="margin-bottom: 10px;">
+                            <div>Date: <t t-esc="formatted_date"/> Time: <t t-esc="formatted_time"/></div>
+                            <div>SDC ID: <t t-esc="doc.company_id.ebm_sdc_id"/></div>
+                            <div>RECEIPT NUMBER : <t t-esc="doc.ebm_rcpt_no"/></div>
+                            <div style="word-wrap: break-word;">Internal Data : <t t-esc="doc.ebm_intrl_data"/></div>
+                            <div style="word-wrap: break-word;">Receipt Signature : <t t-esc="doc.ebm_rcpt_sign"/></div>
+                        </div>
+
+                        <div style="border-top: 1px dashed black; margin-bottom: 5px;"></div>
+
+                        <!-- Line Items -->
+                        <table style="width: 100%; margin-bottom: 10px;">
+                            <thead>
+                                <tr style="border-bottom: 1px dashed black;">
+                                    <th style="text-align: left;">Item</th>
+                                    <th style="text-align: right;">Qty</th>
+                                    <th style="text-align: right;">Price</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="doc.invoice_line_ids.filtered(lambda l: l.display_type == 'product')" t-as="line">
+                                    <tr>
+                                        <td style="text-align: left;">
+                                            <t t-esc="line.product_id.name"/>
+                                            (<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'"/>)
+                                        </td>
+                                        <td style="text-align: right;"><t t-esc="line.quantity"/></td>
+                                        <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(line.price_total)"/></td>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
+
+                        <div style="border-top: 1px dashed black; margin-bottom: 5px;"></div>
+
+                        <!-- Totals -->
+                        <table style="width: 100%; margin-bottom: 10px;">
+                            <t t-set="total_a" t-value="sum(l.price_subtotal for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd == 'A')"/>
+                            <t t-set="total_b" t-value="sum(l.price_total for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
+                            <t t-set="tax_b" t-value="sum((l.price_total - l.price_subtotal) for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
+                            <tr><td style="text-align: left;">Total Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(doc.amount_total)"/></td></tr>
+                            <tr><td style="text-align: left;">Total A-EX Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(total_a)"/></td></tr>
+                            <tr><td style="text-align: left;">Total B-18% Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(total_b)"/></td></tr>
+                            <tr><td style="text-align: left;">Total Tax B Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(tax_b)"/></td></tr>
+                            <tr style="border-top: 1px solid black;"><td style="text-align: left; font-weight: bold;">Total Tax Rwf</td><td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.2f}'.format(doc.amount_tax)"/></td></tr>
+                        </table>
+
+                        <!-- Unofficial receipt warning -->
+                        <div t-if="doc.ebm_sales_ty_cd != 'N'" style="text-align: center; font-weight: bold; font-size: 13px; margin: 8px 0;">
+                            THIS IS NOT AN OFFICIAL RECEIPT
+                        </div>
+
+                        <!-- CIS Footer (GP-1: version number) -->
+                        <div style="border-top: 1px dashed black; padding-top: 5px; margin-bottom: 10px;">
+                            <div>RECEIPT NUMBER : <t t-esc="doc.ebm_invoice_no"/></div>
+                            <div>Date: <t t-esc="formatted_date"/> Time: <t t-esc="formatted_time"/></div>
+                            <div>MRC: <t t-esc="doc.company_id.ebm_mrc_no"/></div>
+                            <div>CIS Version: <t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/></div>
+                        </div>
+
+                        <!-- QR Code -->
+                        <div style="text-align: center; margin-top: 10px;" t-if="doc.ebm_qr_url">
+                            <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=%s&amp;width=180&amp;height=180' % doc.ebm_qr_url" style="width: 180px; height: 180px;"/>
+                        </div>
+
+                        <!-- RRA logo at foot -->
+                        <div style="text-align: center; margin-top: 10px;">
+                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 35px;"/>
+                            <div style="font-size: 10px; color: #555; margin-top: 3px;">Powered by RRA EBM v2.1</div>
+                        </div>
+
+                    </div>
+                </div>
+            </t>
+        </t>
+    </template>
+
+    <!-- ================================================================
+         58mm THERMAL RECEIPT TEMPLATE
+         ================================================================ -->
+    <template id="report_ebm_receipt_58mm">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.partner_id.lang">
+                    <div class="page" style="font-family: monospace; font-size: 9px; margin: 0 auto; width: 100%; color: #000;">
+
+                        <!-- Header / Company Info — GP-3: 3rd line (address) added -->
+                        <div style="text-align: center; margin-bottom: 5px;">
+                            <img t-if="doc.company_id.logo" t-att-src="image_data_uri(doc.company_id.logo)" style="max-height: 35px; max-width: 100%; margin-bottom: 3px;"/>
+                            <div style="font-weight: bold; font-size: 11px;"><t t-esc="doc.company_id.name"/></div>
+                            <div>TIN: <t t-esc="doc.company_id.vat"/></div>
+                            <div><t t-esc="doc.company_id.city or doc.company_id.street or ''"/></div>
+                        </div>
+
+                        <!-- Receipt Type Banner -->
+                        <div style="text-align: center; font-weight: bold; margin-bottom: 3px; border-top: 1px dashed black; border-bottom: 1px dashed black; padding: 2px 0;">
+                            <t t-if="doc.ebm_sales_ty_cd == 'P'">PROFORMA</t>
+                            <t t-elif="doc.ebm_sales_ty_cd == 'T'">TRAINING MODE</t>
+                            <t t-elif="doc.ebm_sales_ty_cd == 'C'">COPY</t>
+                            <t t-elif="doc.move_type in ('out_refund', 'in_refund')">REFUND</t>
+                            <t t-else="">NORMAL RECEIPT</t>
+                        </div>
+
+                        <!-- Refund reference block -->
+                        <div t-if="doc.move_type in ('out_refund', 'in_refund') and doc.ebm_sales_ty_cd == 'C'" style="text-align: center; font-weight: bold; margin-bottom: 3px; border-bottom: 1px dashed black; padding: 2px 0;">
+                            <div>REF. NORMAL RECEIPT#: <t t-esc="doc.ref"/></div>
+                        </div>
+
+                        <!-- VSDC Info + Customer block (GP-2) -->
+                        <t t-set="formatted_date" t-value="doc.invoice_date and doc.invoice_date.strftime('%d-%m-%Y') or ''"/>
+                        <t t-set="formatted_time" t-value="doc.ebm_vsdc_rcpt_date and (doc.ebm_vsdc_rcpt_date[8:10] + ':' + doc.ebm_vsdc_rcpt_date[10:12] + ':' + doc.ebm_vsdc_rcpt_date[12:14]) or '00:00:00'"/>
+                        <div style="margin-bottom: 4px; line-height: 1.1;">
+                            <div>Cust:<t t-esc="doc.partner_id.name or 'Walk-in'"/></div>
+                            <t t-if="doc.partner_id.vat"><div>TIN:<t t-esc="doc.partner_id.vat"/></div></t>
+                            <t t-else=""><div>Tel:<t t-esc="doc.partner_id.phone or doc.partner_id.mobile or 'N/A'"/></div></t>
+                        </div>
+                        <div style="margin-bottom: 5px; line-height: 1.1;">
+                            <div>Dt:<t t-esc="formatted_date"/> Tm:<t t-esc="formatted_time"/></div>
+                            <div>SDC ID:<t t-esc="doc.company_id.ebm_sdc_id"/></div>
+                            <div>RCPT#:<t t-esc="doc.ebm_rcpt_no"/></div>
+                            <div style="word-wrap: break-word;">Intl:<t t-esc="doc.ebm_intrl_data"/></div>
+                            <div style="word-wrap: break-word;">Sign:<t t-esc="doc.ebm_rcpt_sign"/></div>
+                        </div>
+
+                        <div style="border-top: 1px dashed black; margin-bottom: 3px;"></div>
+
+                        <!-- Line Items -->
+                        <table style="width: 100%; margin-bottom: 5px; line-height: 1.1;">
+                            <thead>
+                                <tr style="border-bottom: 1px dashed black;">
+                                    <th style="text-align: left; width: 50%;">Item</th>
+                                    <th style="text-align: right; width: 15%;">Qty</th>
+                                    <th style="text-align: right; width: 35%;">Price</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="doc.invoice_line_ids.filtered(lambda l: l.display_type == 'product')" t-as="line">
+                                    <tr>
+                                        <td style="text-align: left; overflow-wrap: break-word;">
+                                            <t t-esc="line.product_id.name[:12]"/>
+                                            (<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'"/>)
+                                        </td>
+                                        <td style="text-align: right;"><t t-esc="line.quantity"/></td>
+                                        <td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(line.price_total)"/></td>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
+
+                        <div style="border-top: 1px dashed black; margin-bottom: 3px;"></div>
+
+                        <!-- Totals — GP-4: Tax B row always shown per spec §18.1.11 -->
+                        <table style="width: 100%; margin-bottom: 5px; line-height: 1.1;">
+                            <t t-set="total_a" t-value="sum(l.price_subtotal for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd == 'A')"/>
+                            <t t-set="total_b" t-value="sum(l.price_total for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
+                            <t t-set="tax_b" t-value="sum((l.price_total - l.price_subtotal) for l in doc.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
+                            <tr><td style="text-align: left;">Total Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(doc.amount_total)"/></td></tr>
+                            <tr t-if="total_a&gt;0"><td style="text-align: left;">A-EX Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(total_a)"/></td></tr>
+                            <!-- B is always printed (spec: tax rate B > 0 must always appear) -->
+                            <tr><td style="text-align: left;">B-18% Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(total_b)"/></td></tr>
+                            <tr><td style="text-align: left;">Tax B Rwf</td><td style="text-align: right;"><t t-esc="'{0:,.0f}'.format(tax_b)"/></td></tr>
+                            <tr style="border-top: 1px solid black;"><td style="text-align: left; font-weight: bold;">Tax Rwf</td><td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.0f}'.format(doc.amount_tax)"/></td></tr>
+                        </table>
+
+                        <!-- Unofficial receipt warning -->
+                        <div t-if="doc.ebm_sales_ty_cd != 'N'" style="text-align: center; font-weight: bold; font-size: 10px; margin: 5px 0;">
+                            UNOFFICIAL RECEIPT
+                        </div>
+
+                        <!-- CIS Footer (GP-1: version number) -->
+                        <div style="border-top: 1px dashed black; padding-top: 3px; margin-bottom: 5px; line-height: 1.1;">
+                            <div>INV#:<t t-esc="doc.ebm_invoice_no"/></div>
+                            <div>MRC:<t t-esc="doc.company_id.ebm_mrc_no"/></div>
+                            <div>Ver:<t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/></div>
+                        </div>
+
+                        <!-- QR Code -->
+                        <div style="text-align: center; margin-top: 5px;" t-if="doc.ebm_qr_url">
+                            <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=%s&amp;width=120&amp;height=120' % doc.ebm_qr_url" style="width: 120px; height: 120px;"/>
+                        </div>
+
+                        <!-- RRA logo at foot -->
+                        <div style="text-align: center; margin-top: 5px;">
+                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 25px;"/>
+                            <div style="font-size: 8px; color: #555; margin-top: 2px;">RRA EBM v2.1</div>
+                        </div>
+
+                    </div>
+                </div>
+            </t>
+        </t>
+    </template>
+
+
+    <!-- ================================================================
+         STANDALONE RRA A4 INVOICE
+         ================================================================ -->
+    <template id="report_ebm_rra_invoice">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-set="formatted_date" t-value="o.invoice_date and o.invoice_date.strftime('%d-%m-%Y') or ''"/>
+                <t t-set="formatted_time" t-value="o.ebm_vsdc_rcpt_date and (o.ebm_vsdc_rcpt_date[8:10] + ':' + o.ebm_vsdc_rcpt_date[10:12] + ':' + o.ebm_vsdc_rcpt_date[12:14]) or '00:00:00'"/>
+                <t t-set="total_a" t-value="sum(l.price_subtotal for l in o.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd == 'A')"/>
+                <t t-set="total_b" t-value="sum(l.price_total for l in o.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
+                <t t-set="tax_b" t-value="sum((l.price_total - l.price_subtotal) for l in o.invoice_line_ids if l.product_id.product_tmpl_id.ebm_tax_ty_cd in ('B', False))"/>
+                <t t-set="product_lines" t-value="o.invoice_line_ids.filtered(lambda l: l.display_type == 'product')"/>
+
+                <div class="article" style="font-family: Arial, sans-serif; font-size: 11px; margin: 15px; color: #000;">
+
+                    <!-- ===== HEADER ===== -->
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+                        <tr>
+                            <!-- RRA Logo -->
+                            <td style="width: 75px; vertical-align: top;">
+                                <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 65px;"/>
+                            </td>
+                            <!-- Company Details -->
+                            <td style="vertical-align: top; padding-left: 10px;">
+                                <div style="font-weight: bold; font-size: 13px;"><t t-esc="o.company_id.name"/></div>
+                                <div><t t-esc="o.company_id.street"/> <t t-esc="o.company_id.city"/></div>
+                                <div>TEL : <t t-esc="o.company_id.phone"/></div>
+                                <div>EMAIL: <t t-esc="o.company_id.email"/></div>
+                                <div>TIN: <t t-esc="o.company_id.vat"/></div>
+                                <div>CIS Ver: <t t-esc="o.company_id.ebm_cis_version or '3.0.0'"/> | CASHIER: <t t-esc="o.invoice_user_id.name"/></div>
+                            </td>
+                            <!-- Rwanda Certification Stamp -->
+                            <td style="width: 100px; vertical-align: top; text-align: right;">
+                                <div style="display: inline-block; width: 85px; height: 85px; border-radius: 50%; border: 3px double #003399; text-align: center; line-height: 1.2; padding-top: 16px; color: #003399; font-weight: bold; font-size: 11px; box-sizing: border-box;">
+                                    <div>RWANDA</div>
+                                    <div style="font-size: 22px; line-height: 1;">&#10003;</div>
+                                    <div>RWANDA</div>
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <!-- ===== INVOICE TO + INVOICE NO ===== -->
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
+                        <tr>
+                            <td style="width: 48%; border: 1px solid black; padding: 8px; vertical-align: top;">
+                                <div style="font-weight: bold; margin-bottom: 4px;">INVOICE TO</div>
+                                <div>Name : <t t-esc="o.partner_id.name"/></div>
+                                <!-- GP-2: TIN or Mobile fallback -->
+                                <t t-if="o.partner_id.vat">
+                                    <div>TIN : <t t-esc="o.partner_id.vat"/></div>
+                                </t>
+                                <t t-else="">
+                                    <div>Tel : <t t-esc="o.partner_id.phone or o.partner_id.mobile or 'N/A'"/></div>
+                                </t>
+                            </td>
+                            <td style="width: 4%;"></td>
+                            <td style="width: 48%; vertical-align: top;">
+                                <div style="font-size: 15px; font-weight: bold; border: 1px solid black; padding: 8px; margin-bottom: 6px;">
+                                    INVOICE NO : <t t-esc="o.ebm_rcpt_no or o.name"/>
+                                </div>
+                                <div style="border: 1px solid black; padding: 8px;">
+                                    Date : <t t-esc="formatted_date"/>
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <!-- ===== ITEMS TABLE ===== -->
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
+                        <thead>
+                            <tr>
+                                <th style="border: 1px solid black; padding: 6px; text-align: left; background: #f5f5f5;">Item Code</th>
+                                <th style="border: 1px solid black; padding: 6px; text-align: left; background: #f5f5f5;">Item Description</th>
+                                <th style="border: 1px solid black; padding: 6px; text-align: center; background: #f5f5f5;">Qty</th>
+                                <th style="border: 1px solid black; padding: 6px; text-align: center; background: #f5f5f5;">Tax</th>
+                                <th style="border: 1px solid black; padding: 6px; text-align: right; background: #f5f5f5;">Unit Price</th>
+                                <th style="border: 1px solid black; padding: 6px; text-align: right; background: #f5f5f5;">Total Price</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="product_lines" t-as="line">
+                                <tr>
+                                    <td style="border: 1px solid black; padding: 6px; vertical-align: top;">
+                                        <t t-esc="line.product_id.product_tmpl_id.ebm_item_cd or line.product_id.default_code or ''"/>
+                                    </td>
+                                    <td style="border: 1px solid black; padding: 6px; vertical-align: top;">
+                                        <t t-esc="line.product_id.name"/>
+                                    </td>
+                                    <td style="border: 1px solid black; padding: 6px; text-align: center; vertical-align: top;">
+                                        <t t-esc="int(line.quantity) if line.quantity == int(line.quantity) else line.quantity"/>
+                                    </td>
+                                    <td style="border: 1px solid black; padding: 6px; text-align: center; vertical-align: top;">
+                                        <t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'"/>
+                                    </td>
+                                    <td style="border: 1px solid black; padding: 6px; text-align: right; vertical-align: top;">
+                                        <t t-esc="'{:,.0f}'.format(line.price_unit)"/>
+                                    </td>
+                                    <td style="border: 1px solid black; padding: 6px; text-align: right; vertical-align: top;">
+                                        <t t-esc="'{:,.0f}'.format(line.price_total)"/>
+                                    </td>
+                                </tr>
+                            </t>
+                            <!-- Pad with empty rows so the table has visual depth like the reference -->
+                            <t t-set="pad_count" t-value="max(0, 8 - len(product_lines))"/>
+                            <t t-foreach="range(pad_count)" t-as="i">
+                                <tr>
+                                    <td style="border: 1px solid black; padding: 6px; height: 22px;"></td>
+                                    <td style="border: 1px solid black; padding: 6px;"></td>
+                                    <td style="border: 1px solid black; padding: 6px;"></td>
+                                    <td style="border: 1px solid black; padding: 6px;"></td>
+                                    <td style="border: 1px solid black; padding: 6px;"></td>
+                                    <td style="border: 1px solid black; padding: 6px;"></td>
+                                </tr>
+                            </t>
+                        </tbody>
+                    </table>
+
+                    <!-- ===== FOOTER: SDC INFO (left) + TOTALS (right) ===== -->
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tr>
+                            <!-- SDC Information -->
+                            <td style="width: 52%; vertical-align: top; font-family: monospace; font-size: 11px; padding-right: 15px;">
+                                <div style="font-weight: bold;">SDC INFORMATION</div>
+                                <div style="border-top: 1px dashed black; margin: 4px 0; width: 220px;"></div>
+                                <div>Date : <t t-esc="formatted_date"/>  Time : <t t-esc="formatted_time"/></div>
+                                <div>SDC ID : <t t-esc="o.company_id.ebm_sdc_id"/></div>
+                                <div>RECEIPT NUMBER : <t t-esc="o.ebm_rcpt_no"/></div>
+                                <div>Internal Data :</div>
+                                <div style="word-wrap: break-word; max-width: 260px; margin-bottom: 6px;"><t t-esc="o.ebm_intrl_data"/></div>
+                                <!-- CIS sub-section + QR code side by side -->
+                                <table style="border: none; width: 100%;">
+                                    <tr>
+                                        <td style="vertical-align: top; padding-right: 10px;">
+                                            <div>RECEIPT NUMBER : <t t-esc="o.ebm_invoice_no"/></div>
+                                            <div>Date : <t t-esc="formatted_date"/>  Time : <t t-esc="formatted_time"/></div>
+                                            <div>MRC : <t t-esc="o.company_id.ebm_mrc_no"/></div>
+                                            <!-- GP-1: CIS version on A4 -->
+                                            <div>CIS Version: <t t-esc="o.company_id.ebm_cis_version or '3.0.0'"/></div>
+                                        </td>
+                                        <td style="vertical-align: top; text-align: center;" t-if="o.ebm_qr_url">
+                                            <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=%s&amp;width=100&amp;height=100' % o.ebm_qr_url" style="width: 100px; height: 100px;"/>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+
+                            <!-- Totals -->
+                            <td style="width: 48%; vertical-align: top;">
+                                <table style="width: 100%; border-collapse: collapse;">
+                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(o.amount_total)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">Total A-EX Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_a)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">Total B-18% Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_b)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Tax B Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(tax_b)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Tax Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(o.amount_tax)"/></td></tr>
+                                </table>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <!-- Unofficial receipt warning for non-normal types -->
+                    <div t-if="o.ebm_sales_ty_cd != 'N'" style="text-align: center; font-weight: bold; font-size: 15px; margin-top: 15px; border: 2px solid black; padding: 8px;">
+                        THIS IS NOT AN OFFICIAL RECEIPT
+                    </div>
+
+                </div>
+            </t>
+        </t>
+    </template>
+
+</odoo>

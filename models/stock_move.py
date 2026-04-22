@@ -19,7 +19,6 @@ class StockMove(models.Model):
         string='EBM Status',
         default='not_required',
         copy=False,
-        tracking=True,
     )
     ebm_sar_no = fields.Char(string='EBM SAR No.', readonly=True, copy=False)
 

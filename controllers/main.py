@@ -15,7 +15,7 @@ def _check_ebm_manager():
 
 class EbmController(http.Controller):
 
-    @http.route('/rra_ebm/status', type='json', auth='user', methods=['POST'])
+    @http.route('/rra_ebm/status', type='jsonrpc', auth='user', methods=['POST'])
     def ebm_status(self):
         company = request.env.company
         return {
@@ -26,7 +26,7 @@ class EbmController(http.Controller):
             'environment':     company.ebm_environment,
         }
 
-    @http.route('/rra_ebm/dashboard_stats', type='json', auth='user', methods=['POST'])
+    @http.route('/rra_ebm/dashboard_stats', type='jsonrpc', auth='user', methods=['POST'])
     def dashboard_stats(self):
         # Fix H-2: Require at least account user group
         if not request.env.user.has_group('account.group_account_user'):
@@ -105,7 +105,7 @@ class EbmController(http.Controller):
             'initialized':  request.env.company.ebm_initialized,
         }
 
-    @http.route('/rra_ebm/retry_dead', type='json', auth='user', methods=['POST'])
+    @http.route('/rra_ebm/retry_dead', type='jsonrpc', auth='user', methods=['POST'])
     def retry_dead(self, queue_ids=None):
         # Fix H-2: Only managers can retry
         err = _check_ebm_manager()
@@ -118,7 +118,7 @@ class EbmController(http.Controller):
         items.action_retry_now()
         return {'retried': len(items)}
 
-    @http.route('/rra_ebm/resend_invoice', type='json', auth='user', methods=['POST'])
+    @http.route('/rra_ebm/resend_invoice', type='jsonrpc', auth='user', methods=['POST'])
     def resend_invoice(self, move_id):
         # Fix H-2: Only managers can resend
         err = _check_ebm_manager()

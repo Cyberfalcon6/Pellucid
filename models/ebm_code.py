@@ -11,15 +11,11 @@ class EbmCode(models.Model):
     _rec_name = 'display_name'
 
     code_class = fields.Char(
-        string='Code Class',
-        required=True,
-        index=True,
+        string='Code Class', required=True, index=True,
         help='Class of the code (cdCls), e.g., 07 for Payment Method, 10 for Qty Unit.',
     )
     code = fields.Char(
-        string='Code',
-        required=True,
-        index=True,
+        string='Code', required=True, index=True,
         help='The actual RRA code (cd), e.g., 01, KG, BX.',
     )
     name = fields.Char(
@@ -45,7 +41,8 @@ class EbmCode(models.Model):
     @api.depends('code_class', 'code', 'name')
     def _compute_display_name(self):
         for rec in self:
-            rec.display_name = f'[{rec.code}] {rec.name}' if rec.code and rec.name else rec.code or ''
+            cls = f"({rec.code_class}) " if rec.code_class else ""
+            rec.display_name = f'{cls}[{rec.code}] {rec.name}' if rec.code and rec.name else rec.code or ''
 
     @api.model
     def sync_from_vsdc(self, code_class, cls_list):

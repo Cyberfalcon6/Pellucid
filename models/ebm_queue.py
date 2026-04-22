@@ -308,15 +308,28 @@ class EbmQueue(models.Model):
     def _mark_sent(self, result):
         """Write success + receipt data back to queue row and source document."""
         rcpt = result.get('data') or result
+        payload = json.loads(self.payload_json or '{}')
+        
+        # Construct exact A/B RT format required by RRA
+        rcpt_no = rcpt.get('rcptNo', '')
+        tot_rcpt_no = rcpt.get('totRcptNo', '')
+        sales_ty = payload.get('salesTyCd', '')
+        rcpt_ty = payload.get('rcptTyCd', '')
+        
+        if self.operation in ('sale_invoice', 'refund', 'proforma', 'pos_sale') and rcpt_no and tot_rcpt_no:
+            final_rcpt_no = f"{rcpt_no}/{tot_rcpt_no} {sales_ty}{rcpt_ty}"
+        else:
+            final_rcpt_no = str(rcpt.get('sarNo', rcpt_no))
+
         self.write({
             'status':              'sent',
             'last_error':          False,
-            'ebm_rcpt_no':         rcpt.get('rcptNo', ''),
+            'ebm_rcpt_no':         final_rcpt_no,
             'ebm_intrl_data':      rcpt.get('intrlData', ''),
             'ebm_rcpt_sign':       rcpt.get('rcptSign', ''),
             'ebm_vsdc_rcpt_date':  rcpt.get('vsdcRcptPbctDate', ''),
         })
-        self._write_back_to_source(rcpt)
+        self._write_back_to_source(rcpt, final_rcpt_no)
         # Fix M-9: Pass recordsets directly (empty recordsets are valid for create_log)
         self.env['ebm.log'].sudo().create_log(
             company=self.company_id,
@@ -329,6 +342,8 @@ class EbmQueue(models.Model):
             pos_order=self.pos_order_id if self.pos_order_id else None,
             stock_move=self.stock_move_id if self.stock_move_id else None,
             rcpt_data=rcpt,
+            payload_json=self.payload_json,
+            receipt_type=f"{sales_ty}{rcpt_ty}" if sales_ty and rcpt_ty else None,
         )
 
     def _mark_failed(self, error_msg):
@@ -365,11 +380,11 @@ class EbmQueue(models.Model):
                 self.id, self.ref, new_count, MAX_RETRIES, backoff_minutes, error_msg
             )
 
-    def _write_back_to_source(self, rcpt):
+    def _write_back_to_source(self, rcpt, final_rcpt_no=None):
         """Push EBM receipt data back to the originating Odoo document."""
         vals = {
             'ebm_status':        'sent',
-            'ebm_rcpt_no':       rcpt.get('rcptNo', ''),
+            'ebm_rcpt_no':       final_rcpt_no or rcpt.get('rcptNo', ''),
             'ebm_intrl_data':    rcpt.get('intrlData', ''),
             'ebm_rcpt_sign':     rcpt.get('rcptSign', ''),
         }

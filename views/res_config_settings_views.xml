@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="base.res_config_settings_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//form" position="inside">
-                <app data-string="RRA EBM" string="RRA EBM" name="rra_ebm_connector" id="rra_ebm_connector">
+                <app data-string="Pellucid EBM" string="Pellucid EBM" name="rra_ebm_connector" id="rra_ebm_connector">
                     <block title="EBM Integration" name="ebm_settings">
                         <setting id="ebm_enabled_setting"
                                  string="Enable RRA EBM"
@@ -19,6 +19,19 @@
                             <field name="ebm_environment"/>
                         </setting>
                     </block>
+                    <div invisible="not ebm_enabled">
+                    <block title="Automation Settings" name="ebm_automation">
+                        <setting string="Auto-Submit Sales" help="Automatically submit Invoices to RRA EBM on confirm.">
+                            <field name="ebm_auto_submit_sales"/>
+                        </setting>
+                        <setting string="Auto-Submit Purchases" help="Automatically submit Vendor Bills to RRA EBM on confirm.">
+                            <field name="ebm_auto_submit_purchases"/>
+                        </setting>
+                        <setting string="Auto-Submit Stock" help="Automatically submit Stock Movements to RRA EBM on validation.">
+                            <field name="ebm_auto_submit_stock"/>
+                        </setting>
+                    </block>
+                    </div>
                     <div invisible="not ebm_enabled">
                     <block title="VSDC Connection" name="vsdc_settings"
                            >

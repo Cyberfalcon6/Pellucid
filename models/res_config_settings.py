@@ -10,6 +10,9 @@ class ResConfigSettings(models.TransientModel):
         readonly=False,
         string='Enable EBM Integration',
     )
+    ebm_auto_submit_sales = fields.Boolean(related='company_id.ebm_auto_submit_sales', readonly=False)
+    ebm_auto_submit_purchases = fields.Boolean(related='company_id.ebm_auto_submit_purchases', readonly=False)
+    ebm_auto_submit_stock = fields.Boolean(related='company_id.ebm_auto_submit_stock', readonly=False)
     ebm_tin = fields.Char(
         related='company_id.ebm_tin',
         readonly=False,

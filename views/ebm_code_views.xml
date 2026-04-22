@@ -18,13 +18,13 @@
         <field name="name">ebm.code.search</field>
         <field name="model">ebm.code</field>
         <field name="arch" type="xml">
-            <search string="Search codes">
+            <search>
                 <field name="name" filter_domain="['|', ('name', 'ilike', self), ('code', 'ilike', self)]"/>
                 <field name="code_class"/>
                 <filter string="Payment Methods (07)" name="payment" domain="[('code_class', '=', '07')]"/>
                 <filter string="Quantity Units (10)" name="qty" domain="[('code_class', '=', '10')]"/>
                 <filter string="Package Units (11)" name="pkg" domain="[('code_class', '=', '11')]"/>
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Code Class" name="group_by_class" context="{'group_by': 'code_class'}"/>
                 </group>
             </search>

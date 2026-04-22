@@ -17,6 +17,21 @@ class ResCompany(models.Model):
         default=False,
         help='Enable RRA EBM 2.1 integration for this company.',
     )
+    ebm_auto_submit_sales = fields.Boolean(
+        string='Auto-Submit Sales',
+        default=True,
+        help='Automatically submit Customer Invoices to RRA EBM when confirmed.',
+    )
+    ebm_auto_submit_purchases = fields.Boolean(
+        string='Auto-Submit Purchases',
+        default=True,
+        help='Automatically submit Vendor Bills to RRA EBM when confirmed.',
+    )
+    ebm_auto_submit_stock = fields.Boolean(
+        string='Auto-Submit Stock Moves',
+        default=True,
+        help='Automatically submit Inventory Transfers/Deliveries to RRA EBM when validated.',
+    )
     ebm_tin = fields.Char(
         string='TIN',
         help='Taxpayer Identification Number registered with RRA.',
@@ -86,6 +101,18 @@ class ResCompany(models.Model):
         help='If enabled, all new sales will be submitted with status Training (salesTyCd: T).',
     )
     ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
+    ebm_cis_version = fields.Char(
+        string='CIS Software Version',
+        default='3.0.0',
+        readonly=True,
+        help='Software version identifier printed on every receipt (Art. 7.7 of CIS spec).',
+    )
+    ebm_opening_deposit = fields.Float(
+        string='Opening Cash Deposit (RWF)',
+        default=0.0,
+        help='Daily opening cash balance required on X/Z reports (§18.1.12 / §19.1.12). '
+             'For POS users this is drawn from the POS session; for non-POS this is set manually.',
+    )
 
     # ─── Computed display ────────────────────────────────────────────────────
 
@@ -128,45 +155,74 @@ class ResCompany(models.Model):
     # ─── Branch Sync Actions ─────────────────────────────────────────────────
 
     def action_sync_branch_users(self):
-        """Sync Odoo users with EBM access to RRA Branch Users directory."""
+        """Sync Odoo users with EBM access to RRA Branch Users directory.
+
+        The VSDC /branches/saveBrancheUsers endpoint (like all Branch endpoints)
+        accepts one record per POST call with fields at the top level — NOT a
+        list wrapper.  We iterate and call once per user.
+        """
         self.ensure_one()
         client = self._get_vsdc_client()
         
-        # Find users with accounting access in this company
+        # Find internal users of this company.
+        # NOTE: 'groups_id' is NOT a valid searchable domain field in Odoo 17+;
+        #       we filter on 'share' (portal/public = True) at SQL level and then
+        #       apply a Python-level has_group check to restrict to accounting users.
         users = self.env['res.users'].search([
             ('company_ids', 'in', self.id),
-            ('groups_id', 'in', self.env.ref('account.group_account_user').id)
-        ])
+            ('share', '=', False),  # internal users only
+        ]).filtered(lambda u: u.has_group('account.group_account_user'))
         
-        user_list = []
+        if not users:
+            raise UserError("No users found to sync.")
+
+        synced = 0
+        errors = []
+        
+        user_id = (self.env.user.login or 'system')[:20]
+        user_nm = (self.env.user.name or 'System')[:20]
+        
         for u in users:
-            user_list.append({
+            user_payload = {
                 'userId': (u.login or '')[:20],
                 'userNm': (u.name or '')[:20],
                 'adrs': (u.partner_id.contact_address or '')[:100],
                 'telNo': (u.partner_id.phone or '')[:20],
                 'useYn': 'Y',
-            })
-            
-        if not user_list:
-            raise UserError("No users found to sync.")
-
-        try:
-            client.save_branch_users({'userList': user_list})
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': 'EBM Branch Sync',
-                    'message': f'Successfully synced {len(user_list)} user(s) to RRA.',
-                    'type': 'success',
-                }
+                'regrId': user_id,
+                'regrNm': user_nm,
+                'modrId': user_id,
+                'modrNm': user_nm,
             }
-        except Exception as e:
-            raise UserError(f"Branch User sync failed: {e}")
+            try:
+                client.save_branch_user(user_payload)
+                synced += 1
+            except Exception as e:
+                errors.append(f"{u.name}: {e}")
+
+        if errors:
+            raise UserError(
+                f"Branch User sync: {synced} succeeded, {len(errors)} failed.\n"
+                + "\n".join(errors)
+            )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'EBM Branch Sync',
+                'message': f'Successfully synced {synced} user(s) to RRA.',
+                'type': 'success',
+            }
+        }
 
     def action_sync_branch_customers(self):
-        """Sync Odoo companies/customers to RRA Branch Customers directory."""
+        """Sync Odoo companies/customers to RRA Branch Customers directory.
+
+        The VSDC /branches/saveBrancheCustomers endpoint expects one customer
+        per POST call with all fields at the top level of the JSON body (same
+        pattern as /items/saveItems).  Wrapping in a 'custList' array causes
+        the bridge to read every field as null (EBM error 910).
+        """
         self.ensure_one()
         client = self._get_vsdc_client()
         
@@ -174,35 +230,62 @@ class ResCompany(models.Model):
         partners = self.env['res.partner'].search([
             ('vat', '!=', False),
             ('is_company', '=', True)
-        ], limit=100) # Spec may have limits on payload size
+        ], limit=100)  # Avoid oversized single request
         
-        cust_list = []
+        if not partners:
+            raise UserError("No customers with TIN found to sync.")
+
+        user_id = (self.env.user.login or 'system')[:20]
+        user_nm = (self.env.user.name or 'System')[:20]
+        
+        synced = 0
+        errors = []
         for p in partners:
-            cust_list.append({
-                'custNo': str(p.id),
+            raw_tin = (p.vat or '').strip()
+            
+            # VSDC only accepts valid 9-digit numeric Rwandan TINs.
+            # Skip synchronization for customers with foreign or malformed TINs
+            # because the bridge requires custTin and will reject them.
+            if len(raw_tin) != 9 or not raw_tin.isdigit():
+                errors.append(f"{p.name} (TIN {raw_tin}): Skipped - TIN must be exactly 9 numeric digits.")
+                continue
+
+            # custNo: VSDC requires exactly 9 characters.  Zero-pad the
+            # partner ID and truncate to 9 digits (safe up to id = 999999999).
+            cust_no = str(p.id).zfill(9)[:9]
+
+            cust_payload = {
+                'custNo': cust_no,
                 'custNm': (p.name or '')[:100],
-                'custTin': (p.vat or '')[:20],
+                'custTin': raw_tin,
                 'adrs': (p.contact_address or '')[:100],
                 'telNo': (p.phone or '')[:20],
                 'useYn': 'Y',
-            })
-
-        if not cust_list:
-            raise UserError("No customers with TIN found to sync.")
-
-        try:
-            client.save_branch_customers({'custList': cust_list})
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': 'EBM Branch Sync',
-                    'message': f'Successfully synced {len(cust_list)} customer(s) to RRA.',
-                    'type': 'success',
-                }
+                'regrId': user_id,
+                'regrNm': user_nm,
+                'modrId': user_id,
+                'modrNm': user_nm,
             }
-        except Exception as e:
-            raise UserError(f"Branch Customer sync failed: {e}")
+            try:
+                client.save_branch_customer(cust_payload)
+                synced += 1
+            except Exception as e:
+                errors.append(f"{p.name} (TIN {p.vat}): {e}")
+
+        if errors:
+            raise UserError(
+                f"Branch Customer sync: {synced} succeeded, {len(errors)} failed.\n"
+                + "\n".join(errors)
+            )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'EBM Branch Sync',
+                'message': f'Successfully synced {synced} customer(s) to RRA.',
+                'type': 'success',
+            }
+        }
 
     # ─── Initialization ──────────────────────────────────────────────────────
 
@@ -301,6 +384,41 @@ class ResCompany(models.Model):
             raise UserError(f"Could not connect to VSDC Bridge: {str(e)}")
 
 
+    # ─── EBM Invoice Counter Reset ───────────────────────────────────────────
+
+    def action_reset_ebm_counter(self):
+        """Reset the EBM invoice sequence to 1.
+
+        Used before a certification audit to ensure numbering starts from 1
+        as required by §7.3 of the CIS spec.  Existing historical records are
+        NOT affected — only future invoice numbers will start from 1.
+        """
+        self.ensure_one()
+        seq = self.env['ir.sequence'].sudo().search(
+            [('code', '=', 'ebm.invoice.no')], limit=1
+        )
+        if not seq:
+            raise UserError(
+                'EBM Invoice Sequence (ebm.invoice.no) not found. '
+                'Please reinstall the module or create the sequence manually.'
+            )
+        seq.sudo().write({'number_next_actual': 1})
+        self.env['ebm.log'].sudo().create_log(
+            company=self,
+            operation='counter_reset',
+            status='success',
+            message='EBM invoice counter reset to 1 for certification.',
+        )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'Counter Reset',
+                'message': 'EBM invoice counter reset to 1. The next receipt will be numbered 1.',
+                'type': 'warning',
+                'sticky': True,
+            },
+        }
 
     # ─── Sync standard codes (async via cron) ─────────────────────────────────
 
@@ -373,7 +491,7 @@ class ResCompany(models.Model):
                 all_codes_list = (codes_result.get('data') or {}).get('clsList', [])
                 total_new_codes = 0
                 for cls_group in all_codes_list:
-                    cls_cd = cls_group.get('cdCls')
+                    cls_cd = (cls_group.get('cdCls') or '').strip()
                     dtl_list = cls_group.get('dtlList', [])
                     if cls_cd and dtl_list:
                         total_new_codes += self.env['ebm.code'].sync_from_vsdc(cls_cd, dtl_list)

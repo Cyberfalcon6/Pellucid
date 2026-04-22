@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json as _json
 from odoo import api, fields, models
 
 
@@ -29,11 +30,48 @@ class EbmLog(models.Model):
     ebm_intrl_data = fields.Char(string='Internal Data')
     ebm_rcpt_sign = fields.Char(string='Receipt Signature')
     ebm_vsdc_rcpt_pbct_date = fields.Char(string='VSDC Receipt Date')
+    
+    # Electronic Journal (EJ) data
+    payload_json = fields.Text(string='Payload JSON', help='The raw sale payload used to generate the EJ.')
+    receipt_type = fields.Char(string='Receipt Type', help='E.g. NS, NR, CS, CR, TS, TR, PS')
+
+    def get_payload_data(self):
+        """Return the parsed payload dict for use in QWeb EJ templates.
+        If the log record itself doesn't have the payload (e.g. older logs),
+        tries to recover it from the related ebm.queue.
+        """
+        self.ensure_one()
+        payload = {}
+        target_json = self.payload_json
+
+        # Fallback to recovery from queue if current log is missing payload
+        if not target_json:
+            domain = []
+            if self.move_id:
+                domain = [('move_id', '=', self.move_id.id)]
+            elif self.pos_order_id:
+                domain = [('pos_order_id', '=', self.pos_order_id.id)]
+            elif self.picking_id:
+                domain = [('picking_id', '=', self.picking_id.id)]
+            elif self.stock_move_id:
+                domain = [('stock_move_id', '=', self.stock_move_id.id)]
+
+            if domain:
+                # Find the 'sent' queue item for this source doc
+                queue = self.env['ebm.queue'].sudo().search(domain + [('status', '=', 'sent')], limit=1)
+                if queue and queue.payload_json:
+                    target_json = queue.payload_json
+
+        try:
+            payload = _json.loads(target_json or '{}')
+        except Exception:
+            payload = {}
+        return payload
 
     @api.model
     def create_log(self, company, operation, status, message='',
                    response='', move=None, picking=None, pos_order=None,
-                   stock_move=None, rcpt_data=None):
+                   stock_move=None, rcpt_data=None, payload_json=None, receipt_type=None):
         vals = {
             'company_id': company.id,
             'operation': operation,
@@ -56,4 +94,8 @@ class EbmLog(models.Model):
                 'ebm_rcpt_sign': rcpt_data.get('rcptSign'),
                 'ebm_vsdc_rcpt_pbct_date': rcpt_data.get('vsdcRcptPbctDate'),
             })
+        if payload_json:
+            vals['payload_json'] = payload_json
+        if receipt_type:
+            vals['receipt_type'] = receipt_type
         return self.create(vals)

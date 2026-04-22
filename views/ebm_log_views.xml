@@ -30,6 +30,11 @@
         <field name="model">ebm.log</field>
         <field name="arch" type="xml">
             <form string="EBM Log Entry">
+                <header>
+                    <button name="%(action_report_ebm_ej)d" type="action" 
+                            string="Print Electronic Journal" class="oe_highlight" 
+                            invisible="not ebm_rcpt_no"/>
+                </header>
                 <sheet>
                     <group>
                         <group string="Transaction">

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Report Action -->
+    <record id="action_report_ebm_daily" model="ir.actions.report">
+        <field name="name">EBM Daily Report</field>
+        <field name="model">ebm.daily.report</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_daily_template</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_daily_template</field>
+        <field name="print_report_name">'%s_REPORT_%s' % (object.report_type, object.date_from.strftime('%Y%m%d'))</field>
+        <field name="binding_model_id" ref="model_ebm_daily_report"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="rra_ebm_connector.paperformat_ebm_80mm"/>
+    </record>
+
+    <!-- QWeb Template (80mm) -->
+    <template id="report_ebm_daily_template">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.basic_layout">
+                    <div class="page" style="font-family: monospace; font-size: 11px; margin: 0 auto; width: 100%; color: #000;">
+                        <!-- Report header -->
+                        <div style="text-align: center; margin-bottom: 10px;">
+                            <div style="font-weight: bold; font-size: 14px;"><t t-esc="doc.company_id.name"/></div>
+                            <div>TIN: <t t-esc="doc.company_id.vat"/></div>
+                        </div>
+
+                        <!-- Date range and print time -->
+                        <t t-set="print_dt" t-value="context_timestamp(datetime.datetime.now())"/>
+                        <t t-set="from_dt" t-value="context_timestamp(doc.date_from)"/>
+                        <t t-set="to_dt" t-value="context_timestamp(doc.date_to)"/>
+                        <div style="margin-bottom: 15px; border-bottom: 1px dashed black; padding-bottom: 5px;">
+                            <div>Printed: <t t-esc="print_dt.strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                            <div>Period From: <t t-esc="from_dt.strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                            <div>Period To: &amp;nbsp;&amp;nbsp;<t t-esc="to_dt.strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                        </div>
+
+                        <!-- Type indicator -->
+                        <div style="text-align: center; font-weight: bold; font-size: 16px; margin-bottom: 10px;">
+                            <t t-esc="doc.report_type"/> DAILY REPORT
+                        </div>
+
+                        <div style="margin-bottom: 10px;">
+                            <div>CIS VER: <t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/></div>
+                            <div>MRC: <t t-esc="doc.company_id.ebm_mrc_no"/></div>
+                        </div>
+
+                        <!-- Aggregate Data (As per Spec) -->
+                        <div style="margin-bottom: 10px; border-top: 1px dashed black; padding-top: 5px;">
+                            
+                            <!-- Sales (NS) -->
+                            <div style="margin-bottom:5px;">
+                                <strong>SALES (NS)</strong>
+                                <table style="width: 100%;">
+                                    <tr><td>Count</td><td style="text-align:right;"><t t-esc="doc.ns_count"/></td></tr>
+                                    <tr><td>Amount (Gross)</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.ns_amount)"/></td></tr>
+                                </table>
+                            </div>
+
+                            <!-- Refunds (NR) -->
+                            <div style="margin-bottom:5px;">
+                                <strong>REFUNDS (NR)</strong>
+                                <table style="width: 100%;">
+                                    <tr><td>Count</td><td style="text-align:right;"><t t-esc="doc.nr_count"/></td></tr>
+                                    <tr><td>Amount (Gross)</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.nr_amount)"/></td></tr>
+                                </table>
+                            </div>
+
+                            <!-- Net amount per tax (taxable bases) NS-NR -->
+                            <div style="margin-bottom:5px;">
+                                <strong>TAXABLE AMOUNTS (NS-NR)</strong>
+                                <table style="width: 100%;">
+                                    <tr t-if="doc.taxbl_a > 0"><td>A-EX (0%)</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.taxbl_a)"/></td></tr>
+                                    <tr><td>B-18%</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.taxbl_b)"/></td></tr>
+                                    <tr t-if="doc.taxbl_c > 0"><td>C-0%</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.taxbl_c)"/></td></tr>
+                                    <tr t-if="doc.taxbl_d > 0"><td>D-0%</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.taxbl_d)"/></td></tr>
+                                </table>
+                            </div>
+
+                            <!-- Tax Amounts -->
+                            <div style="margin-bottom:5px;">
+                                <strong>TAX AMOUNTS (NS-NR)</strong>
+                                <table style="width: 100%;">
+                                    <tr><td>TAX B (18%)</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.tax_b)"/></td></tr>
+                                </table>
+                            </div>
+
+                            <!-- Payment Breakdown -->
+                            <div style="margin-bottom:5px;">
+                                <strong>PAYMENT MODES (NS-NR)</strong>
+                                <table style="width: 100%;">
+                                    <tr><td>CASH</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.pmt_cash)"/></td></tr>
+                                    <tr><td>CARD</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.pmt_card)"/></td></tr>
+                                    <tr><td>MOBILE</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.pmt_mobile)"/></td></tr>
+                                    <tr><td>BANK</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.pmt_bank)"/></td></tr>
+                                </table>
+                            </div>
+
+                            <!-- Other Specs Metrics -->
+                            <div style="border-top: 1px dashed black; padding-top: 5px; margin-bottom:5px;">
+                                <table style="width: 100%;">
+                                    <tr><td>OPENING DEPOSIT</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.opening_deposit)"/></td></tr>
+                                    <tr><td>ITEMS SOLD</td><td style="text-align:right;"><t t-esc="doc.items_sold"/></td></tr>
+                                    <tr><td>DISCOUNTS</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.total_discount)"/></td></tr>
+                                </table>
+                            </div>
+                            
+                            <!-- Other Receipt Types -->
+                            <div style="border-top: 1px dashed black; padding-top: 5px; margin-bottom:5px;">
+                                <strong>OTHER RECEIPTS</strong>
+                                <table style="width: 100%;">
+                                    <!-- CS/CR is copy receipt, hard to track perfectly, we fallback to 0 as they aren't explicit API calls -->
+                                    <tr><td>COPY (CS/CR) COUNT</td><td style="text-align:right;"><t t-esc="doc.cs_cr_count"/></td></tr>
+                                    <tr><td>TRAINING (TS/TR) COUNT</td><td style="text-align:right;"><t t-esc="doc.ts_tr_count"/></td></tr>
+                                    <tr><td>TRAINING AMOUNT</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.ts_tr_amount)"/></td></tr>
+                                    <tr><td>PROFORMA (PS) COUNT</td><td style="text-align:right;"><t t-esc="doc.ps_count"/></td></tr>
+                                    <tr><td>PROFORMA AMOUNT</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.ps_amount)"/></td></tr>
+                                    <tr><td>INCOMPLETE SALES</td><td style="text-align:right;"><t t-esc="doc.incomplete_sales"/></td></tr>
+                                </table>
+                            </div>
+
+                        </div>
+                        
+                        <!-- RRA Footer -->
+                        <div style="text-align: center; margin-top: 20px;">
+                            <div>-- END OF REPORT --</div>
+                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 25px; margin-top: 10px;"/>
+                        </div>
+
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>
