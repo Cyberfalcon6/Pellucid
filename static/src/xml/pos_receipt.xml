@@ -28,7 +28,7 @@
                     font-family: 'Courier New', Courier, monospace;
                     font-size: 11px;
                     color: black;
-                    order: 5;
+                    order: -1;
                 }
                 .ebm-totals { order: 10; }
                 .ebm-footer { order: 30; }
@@ -56,21 +56,40 @@
                     START OF LEGAL RECEIPT
                 </div>
                 <div class="ebm-text-center ebm-bold"><t t-esc="order.company.name"/></div>
-                <div class="ebm-text-center">PoBox: <t t-esc="order.company.zip or ''"/></div>
-                <div class="ebm-text-center">Tin: <t t-esc="order.company.ebm_tin or order.company.vat or ''"/></div>
-                <div class="ebm-text-center">Phone: <t t-esc="order.company.phone or ''"/></div>
-                <div class="ebm-text-center">Email: <t t-esc="order.company.email or ''"/></div>
-                <div class="ebm-text-center">Address: <t t-esc="order.company.street or ''"/><t t-if="order.company.city">, <t t-esc="order.company.city"/></t></div>
+                <t t-if="order.company.zip">
+                    <div class="ebm-text-left">PoBox: <t t-esc="order.company.zip"/></div>
+                </t>
+                <t t-if="order.company.ebm_tin || order.company.vat">
+                    <div class="ebm-text-left">Tin: <t t-esc="order.company.ebm_tin || order.company.vat"/></div>
+                </t>
+                <t t-if="order.company.phone">
+                    <div class="ebm-text-left">Phone: <t t-esc="order.company.phone"/></div>
+                </t>
+                <t t-if="order.company.email">
+                    <div class="ebm-text-left">Email: <t t-esc="order.company.email"/></div>
+                </t>
+                <t t-if="order.company.street">
+                    <div class="ebm-text-left">Address: <t t-esc="order.company.street"/><t t-if="order.company.city">, <t t-esc="order.company.city"/></t></div>
+                </t>
                 
                 <div class="ebm-dashed"/>
                 
-                <div class="ebm-text-center ebm-bold">Business</div>
-                <div class="ebm-text-center">Tin: <t t-esc="order.partner and (order.partner.vat or '') or ''"/></div>
-                <div class="ebm-text-center">Phone: <t t-esc="order.partner and (order.partner.phone or '') or ''"/></div>
-                <div class="ebm-text-center">address: <t t-esc="order.partner and (order.partner.street or '') or ''"/></div>
-                <div class="ebm-text-center">email: <t t-esc="order.partner and (order.partner.email or '') or ''"/></div>
-                
-                <div class="ebm-dashed"/>
+                <t t-if="order.partner">
+                    <div class="ebm-text-center ebm-bold">Business</div>
+                    <t t-if="order.partner.vat">
+                        <div class="ebm-text-left">Tin: <t t-esc="order.partner.vat"/></div>
+                    </t>
+                    <t t-if="order.partner.phone">
+                        <div class="ebm-text-left">Phone: <t t-esc="order.partner.phone"/></div>
+                    </t>
+                    <t t-if="order.partner.street">
+                        <div class="ebm-text-left">Address: <t t-esc="order.partner.street"/></div>
+                    </t>
+                    <t t-if="order.partner.email">
+                        <div class="ebm-text-left">Email: <t t-esc="order.partner.email"/></div>
+                    </t>
+                    <div class="ebm-dashed"/>
+                </t>
             </div>
         </xpath>
 
@@ -112,17 +131,21 @@
                 <div class="ebm-dashed"/>
                 
                 <div class="ebm-text-center ebm-bold">SDC Information</div>
-                <div class="d-flex justify-content-between">
-                    <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[0] : ''"/></span>
-                    <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[1] : ''"/></span>
-                </div>
-                <div class="d-flex justify-content-between">
-                    <span>SDC ID:</span>
-                    <span><t t-esc="order.company.ebm_sdc_id or ''"/></span>
-                </div>
+                <t t-if="order.ebm_vsdc_rcpt_date">
+                    <div class="d-flex justify-content-between">
+                        <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date.split(' ')[0]"/></span>
+                        <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date.split(' ')[1]"/></span>
+                    </div>
+                </t>
+                <t t-if="order.company.ebm_sdc_id">
+                    <div class="d-flex justify-content-between">
+                        <span>SDC ID:</span>
+                        <span><t t-esc="order.company.ebm_sdc_id"/></span>
+                    </div>
+                </t>
                 <div class="d-flex justify-content-between">
                     <span>RECEIPT NUMBER:</span>
-                    <span class="ebm-bold"><t t-esc="order.ebm_rcpt_no or order.name"/></span>
+                    <span class="ebm-bold"><t t-esc="order.ebm_rcpt_no || order.name"/></span>
                 </div>
                 
                 <div class="ebm-dashed"/>
@@ -143,16 +166,20 @@
                 
                 <div class="d-flex justify-content-between">
                     <span>RECEIPT NUMBER</span>
-                    <span><t t-esc="order.ebm_invoice_no or order.ebm_rcpt_no or order.name.split(' ')[1] or order.name"/></span>
+                    <span><t t-esc="order.ebm_invoice_no || order.ebm_rcpt_no || order.name.split(' ')[1] || order.name"/></span>
                 </div>
-                <div class="d-flex justify-content-between">
-                    <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[0] : ''"/></span>
-                    <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[1] : ''"/></span>
-                </div>
-                <div class="d-flex justify-content-between">
-                    <span>MRC</span>
-                    <span><t t-esc="order.company.ebm_mrc_no or ''"/></span>
-                </div>
+                <t t-if="order.ebm_vsdc_rcpt_date">
+                    <div class="d-flex justify-content-between">
+                        <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date.split(' ')[0]"/></span>
+                        <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date.split(' ')[1]"/></span>
+                    </div>
+                </t>
+                <t t-if="order.company.ebm_mrc_no">
+                    <div class="d-flex justify-content-between">
+                        <span>MRC</span>
+                        <span><t t-esc="order.company.ebm_mrc_no"/></span>
+                    </div>
+                </t>
                 
                 <div class="ebm-dashed"/>
                 
