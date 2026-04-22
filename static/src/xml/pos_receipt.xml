@@ -59,8 +59,8 @@
                 <t t-if="order.company.zip">
                     <div class="ebm-text-left">PoBox: <t t-esc="order.company.zip"/></div>
                 </t>
-                <t t-if="order.company.ebm_tin || order.company.vat">
-                    <div class="ebm-text-left">Tin: <t t-esc="order.company.ebm_tin || order.company.vat"/></div>
+                <t t-if="order.company.ebm_tin or order.company.vat">
+                    <div class="ebm-text-left">Tin: <t t-esc="order.company.ebm_tin or order.company.vat"/></div>
                 </t>
                 <t t-if="order.company.phone">
                     <div class="ebm-text-left">Phone: <t t-esc="order.company.phone"/></div>
@@ -145,7 +145,7 @@
                 </t>
                 <div class="d-flex justify-content-between">
                     <span>RECEIPT NUMBER:</span>
-                    <span class="ebm-bold"><t t-esc="order.ebm_rcpt_no || order.name"/></span>
+                    <span class="ebm-bold"><t t-esc="order.ebm_rcpt_no or order.name"/></span>
                 </div>
                 
                 <div class="ebm-dashed"/>
@@ -166,7 +166,7 @@
                 
                 <div class="d-flex justify-content-between">
                     <span>RECEIPT NUMBER</span>
-                    <span><t t-esc="order.ebm_invoice_no || order.ebm_rcpt_no || order.name.split(' ')[1] || order.name"/></span>
+                    <span><t t-esc="order.ebm_invoice_no or order.ebm_rcpt_no or order.name.split(' ')[1] or order.name"/></span>
                 </div>
                 <t t-if="order.ebm_vsdc_rcpt_date">
                     <div class="d-flex justify-content-between">
