@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.0.0',
+    'version': '3.0.1',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'author': 'iConsult Ltd',
@@ -51,4 +51,5 @@
     'license': 'LGPL-3',
     'installable': True,
     'auto_install': False,
+    'post_init_hook': 'post_migrate',
 }

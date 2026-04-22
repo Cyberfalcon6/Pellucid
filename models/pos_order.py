@@ -25,6 +25,7 @@ class PosOrder(models.Model):
     ebm_rcpt_sign      = fields.Char(string='EBM Signature',     readonly=True, copy=False)
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date', readonly=True, copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
+    ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False)
 
     def write(self, vals):
         """
@@ -32,7 +33,7 @@ class PosOrder(models.Model):
         watch for the state transitioning to 'done' (or 'invoiced') via write().
         """
         res = super().write(vals)
-        if vals.get('state') in ('done', 'invoiced'):
+        if vals.get('state') in ('paid', 'done', 'invoiced'):
             for order in self:
                 company = order.company_id
                 if company.ebm_enabled and company.ebm_initialized:
@@ -65,6 +66,20 @@ class PosOrder(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
+        # Validate that all products have EBM classification codes before queuing.
+        missing_cls = []
+        for line in self.lines:
+            product = line.product_id.product_tmpl_id
+            if not product.ebm_item_cls_cd:
+                missing_cls.append(product.name)
+        
+        if missing_cls:
+            raise UserError(
+                'The following products in this order are missing their EBM Item Class Code. '
+                'Please set it on the product record before submitting to EBM:\n\n'
+                + '\n'.join(f'  • {name}' for name in missing_cls)
+            )
+
         is_refund = self.amount_total < 0
         item_list = []
         tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
@@ -80,7 +95,7 @@ class PosOrder(models.Model):
             tax_rt = self._get_pos_line_tax_rate(line, tax_ty)
             
             if self.company_id.ebm_price_type == 'inclusive':
-                # Official RRA Inclusive logic
+                # Official RRA Inclusive logic (Matches working Invoice logic)
                 taxbl_r = tot_r
                 tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
                 sply_r = tot_r
@@ -97,10 +112,10 @@ class PosOrder(models.Model):
 
             item_list.append({
                 'itemSeq': seq,
-                'itemCd': product.ebm_item_cd or product.default_code or f"PRD{product.id}",
+                'itemCd': (product.ebm_item_cd or product.default_code or f"PRD{product.id}")[:20],
                 'itemClsCd': product.ebm_item_cls_cd or '',
                 'itemNm': line.product_id.name,
-                'bcd': product.ebm_bcd or line.product_id.barcode or '',
+                'bcd': (product.ebm_bcd or line.product_id.barcode or '')[:20],
                 'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
                 'qty': line.qty, 
@@ -124,25 +139,38 @@ class PosOrder(models.Model):
             elif 'bank' in pm:
                 pmt_cd = '02'
 
+        # Fix: invcNo must be an Integer for RRA VSDC 2.1
+        if not self.ebm_invoice_no:
+            seq_code = 'ebm.invoice.no'
+            self.ebm_invoice_no = int(self.env['ir.sequence'].next_by_code(seq_code) or 0)
+
+        # Use sums from the actual item list to ensure 100% header/line consistency
+        h_taxable = sum(i['taxblAmt'] for i in item_list)
+        h_tax = sum(i['taxAmt'] for i in item_list)
+        h_tot = sum(i['totAmt'] for i in item_list)
+
         payload = {
-            'invcNo': self.pos_reference or self.name, 'orgInvcNo': '',
+            'invcNo': self.ebm_invoice_no, 
+            'orgInvcNo': 0, # Should be Integer 0, not empty string
             'cfmDt': VSDCClient.now_dt(),
             'salesDt': VSDCClient.format_date(self.date_order),
-            'stockRlsDt': VSDCClient.format_date(self.date_order),
+            'stockRlsDt': VSDCClient.now_dt(),
+            'salesSttsCd': '02',
             'rcptTyCd': 'R' if is_refund else 'S',
             'salesTyCd': 'C' if is_refund else 'N',
             'pmtTyCd': pmt_cd,
+            'prcOrdCd': (self.pos_reference or self.name).replace('/', '').replace('-', '')[:6],
             'custTin': (self.partner_id.vat if self.partner_id else '') or '',
             'custNm': (self.partner_id.name if self.partner_id else 'Walk-in') or 'Walk-in',
-            'custBhfId': '00', 'prchrAcptcYn': 'N',
+            'custBhfId': '00', 'prchrAcptcYn': 'Y',
             'totItemCnt': len(item_list),
             'taxblAmtA': round(taxable_totals['A'], 2), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': round(tax_totals['A'], 2),
             'taxblAmtB': round(taxable_totals['B'], 2), 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': round(tax_totals['B'], 2),
             'taxblAmtC': round(taxable_totals['C'], 2), 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': round(tax_totals['C'], 2),
             'taxblAmtD': round(taxable_totals['D'], 2), 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': round(tax_totals['D'], 2),
-            'totTaxblAmt': round(sum(taxable_totals.values()), 2),
-            'totTaxAmt': round(sum(tax_totals.values()), 2),
-            'totAmt': round(sum(taxable_totals.values()) + sum(tax_totals.values()), 2), 
+            'totTaxblAmt': round(h_taxable, 2),
+            'totTaxAmt': round(h_tax, 2),
+            'totAmt': round(h_tot, 2), 
             'remark': '',
             'regrId': (self.env.user.login or 'system')[:20],
             'regrNm': (self.env.user.name or 'System')[:20],
@@ -166,10 +194,14 @@ class PosOrder(models.Model):
 class PosSession(models.Model):
     _inherit = 'pos.session'
 
+    @api.model
     def _load_pos_data_fields(self, model, *args, **kwargs):
         fields = super()._load_pos_data_fields(model, *args, **kwargs)
+        if fields is None:
+            return fields
+            
         if model == 'res.company':
-            fields.extend(['ebm_tin', 'ebm_branch_id'])
+            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version'])
         elif model == 'pos.order':
             fields.extend([
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',

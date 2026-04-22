@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="rra_ebm_connector.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        
+        <!-- Suppress the default Odoo QR code if we have an EBM receipt number -->
+        <xpath expr="//div[hasclass('pos-receipt-ticket-buttons')]" position="before">
+            <t t-if="order.ebm_rcpt_no">
+                <style>
+                    .pos-receipt div[t-if*="point_of_sale_use_ticket_qr_code"] { display: none !important; }
+                </style>
+            </t>
+        </xpath>
+
+        <!-- Inject EBM Block -->
+        <xpath expr="//div[hasclass('pos-receipt')]" position="inside">
+            <div class="ebm-receipt-block" 
+                 style="margin-top: 15px; padding-top: 8px; font-family: 'Courier New', Courier, monospace; font-size: 11px; border-top: 1px dashed #000;">
+                
+                <div style="text-align: center; margin-bottom: 6px;">
+                    <strong style="font-size: 12px;">
+                        <t t-if="order.ebm_rcpt_no">━━ OFFICIAL RRA EBM RECEIPT ━━</t>
+                        <t t-else="">━━ EBM SUBMISSION PENDING ━━</t>
+                    </strong>
+                </div>
+
+                <table style="width: 100%; line-height: 1.4;">
+                    <tr t-if="order.ebm_rcpt_no">
+                        <td style="width: 40%;">Receipt No:</td>
+                        <td style="text-align: right; font-weight: bold;"><t t-esc="order.ebm_rcpt_no"/></td>
+                    </tr>
+                    <tr t-if="order.ebm_intrl_data">
+                        <td>Internal Data:</td>
+                        <td style="text-align: right; word-break: break-all;"><t t-esc="order.ebm_intrl_data"/></td>
+                    </tr>
+                    <tr t-if="order.ebm_rcpt_sign">
+                        <td>Signature:</td>
+                        <td style="text-align: right; word-break: break-all;"><t t-esc="order.ebm_rcpt_sign"/></td>
+                    </tr>
+                </table>
+
+                <!-- QR Code Generation -->
+                <t t-if="order.ebm_rcpt_sign and order.company">
+                    <t t-set="tin" t-value="(order.company.ebm_tin || '').replace(/\s/g, '')"/>
+                    <t t-set="branch" t-value="(order.company.ebm_branch_id || '00').trim()"/>
+                    <t t-set="sig" t-value="(order.ebm_rcpt_sign || '').replace(/-/g, '').trim()"/>
+                    
+                    <t t-if="tin and sig">
+                        <div style="text-align: center; margin-top: 10px;">
+                            <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=https://rra.gov.rw/ebm/qr?tin=' + tin + '%26bhfId=' + branch + '%26sig=' + sig + '&amp;width=150&amp;height=150'" 
+                                 style="width: 130px; height: 130px; border: 1px solid #eee; padding: 5px;"/>
+                            <div style="font-size: 9px; color: #666; margin-top: 4px;">SCAN TO VERIFY FISCAL RECEIPT</div>
+                        </div>
+                    </t>
+                </t>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

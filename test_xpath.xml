@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="rra_ebm_connector.OrderReceipt"
+       t-inherit="point_of_sale.OrderReceipt"
+       t-inherit-mode="extension">
+
+        <xpath expr="//div[hasclass('pos-receipt')]" position="inside">
+            <style>
+                .pos-receipt .pos-receipt-taxes,
+                .pos-receipt .receipt-total,
+                .pos-receipt .receipt-rounding,
+                .pos-receipt .receipt-to-pay,
+                .pos-receipt .paymentlines,
+                .pos-receipt .receipt-change,
+                .pos-receipt .pos-receipt-order-data,
+                .pos-receipt .after-footer,
+                .pos-receipt .portal-url,
+                .pos-receipt .unique-code,
+                .pos-receipt .fw-bolder {
+                    display: none !important;
+                }
+                .ebm-receipt-block {
+                    font-family: 'Courier New', Courier, monospace;
+                    font-size: 12px;
+                    color: black;
+                }
+                .ebm-text-center { text-align: center; }
+                .ebm-text-right { text-align: right; }
+                .ebm-text-left { text-align: left; }
+                .ebm-bold { font-weight: bold; }
+                .ebm-dashed { border-top: 1px dashed black; margin: 8px 0; }
+                
+                /* Keep posqrcode visible */
+                img#posqrcode { display: block !important; margin: 0 auto; width: 140px; height: 140px; }
+            </style>
+        </xpath>
+
+        <!-- Replace ReceiptHeader -->
+        <xpath expr="//ReceiptHeader" position="replace">
+            <div class="ebm-receipt-block">
+                <div class="ebm-text-center ebm-bold mb-2">
+                    <img src="/rra_ebm_connector/static/description/icon.png" style="width: 20px; height: 20px; vertical-align: middle; margin-right: 5px;" alt="Logo"/>
+                    START OF LEGAL RECEIPT
+                </div>
+                <div class="ebm-text-center ebm-bold"><t t-esc="order.company.name"/></div>
+                <div class="ebm-text-center">PoBox: <t t-esc="order.company.zip or ''"/></div>
+                <div class="ebm-text-center">Tin: <t t-esc="order.company.ebm_tin or order.company.vat or ''"/></div>
+                <div class="ebm-text-center">Phone: <t t-esc="order.company.phone or ''"/></div>
+                <div class="ebm-text-center">Email: <t t-esc="order.company.email or ''"/></div>
+                <div class="ebm-text-center">Address: <t t-esc="order.company.street or ''"/><t t-if="order.company.city">, <t t-esc="order.company.city"/></t></div>
+                
+                <div class="ebm-dashed"/>
+                
+                <div class="ebm-text-center ebm-bold">Business</div>
+                <div class="ebm-text-center">Tin: <t t-esc="order.partner and (order.partner.vat or '') or ''"/></div>
+                <div class="ebm-text-center">Phone: <t t-esc="order.partner and (order.partner.phone or '') or ''"/></div>
+                <div class="ebm-text-center">address: <t t-esc="order.partner and (order.partner.street or '') or ''"/></div>
+                <div class="ebm-text-center">email: <t t-esc="order.partner and (order.partner.email or '') or ''"/></div>
+                
+                <div class="ebm-dashed"/>
+            </div>
+        </xpath>
+
+        <!-- Insert EBM Totals and SDC info BEFORE QR code -->
+        <xpath expr="//div[@t-if='order.company.point_of_sale_use_ticket_qr_code and order.finalized']" position="before">
+            <div class="ebm-receipt-block ebm-totals" style="margin-top: 10px;">
+                <div class="ebm-dashed"/>
+                
+                <div class="d-flex justify-content-between ebm-bold">
+                    <span>TOTAL</span>
+                    <span><t t-esc="env.utils.formatCurrency(order.get_total_with_tax())"/></span>
+                </div>
+                
+                <!-- We can loop through order.prices.taxDetails.subtotals -->
+                <t t-if="order.prices and order.prices.taxDetails and order.prices.taxDetails.subtotals">
+                    <t t-foreach="order.prices.taxDetails.subtotals" t-as="subtotal" t-key="subtotal.name">
+                        <t t-foreach="subtotal.tax_groups" t-as="tax_group" t-key="tax_group.id">
+                            <div class="d-flex justify-content-between">
+                                <span><t t-esc="tax_group.group_name"/></span>
+                                <span><t t-esc="env.utils.formatCurrency(tax_group.tax_amount_currency)"/></span>
+                            </div>
+                        </t>
+                    </t>
+                </t>
+                
+                <div class="ebm-dashed"/>
+                
+                <t t-if="order.paymentlines and order.paymentlines.length">
+                    <div class="d-flex justify-content-between ebm-bold">
+                        <span><t t-esc="order.paymentlines[0].payment_method_id.name"/></span>
+                        <span><t t-esc="env.utils.formatCurrency(order.get_total_with_tax())"/></span>
+                    </div>
+                </t>
+                <div class="d-flex justify-content-between">
+                    <span>ITEMS NUMBER</span>
+                    <span><t t-esc="order.lines.length"/></span>
+                </div>
+                
+                <div class="ebm-dashed"/>
+                
+                <div class="ebm-text-center ebm-bold">SDC Information</div>
+                <div class="d-flex justify-content-between">
+                    <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[0] : ''"/></span>
+                    <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[1] : ''"/></span>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <span>SDC ID:</span>
+                    <span><t t-esc="order.company.ebm_sdc_id or ''"/></span>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <span>RECEIPT NUMBER:</span>
+                    <span class="ebm-bold"><t t-esc="order.ebm_rcpt_no or order.name"/></span>
+                </div>
+                
+                <div class="ebm-dashed"/>
+                
+                <div class="ebm-text-center ebm-bold">Internal Data</div>
+                <div class="ebm-text-center" style="word-break: break-all; margin-bottom: 5px;">
+                    <t t-esc="order.ebm_intrl_data or 'PENDING'"/>
+                </div>
+                <div class="ebm-text-center ebm-bold">Signature</div>
+                <div class="ebm-text-center" style="word-break: break-all; margin-bottom: 10px;">
+                    <t t-esc="order.ebm_rcpt_sign or 'PENDING'"/>
+                </div>
+            </div>
+        </xpath>
+
+        <!-- Insert bottom info AFTER QR code -->
+        <xpath expr="//div[@t-if='order.company.point_of_sale_use_ticket_qr_code and order.finalized']" position="after">
+            <div class="ebm-receipt-block ebm-footer" style="margin-top: 10px;">
+                <div class="ebm-dashed"/>
+                
+                <div class="d-flex justify-content-between">
+                    <span>RECEIPT NUMBER</span>
+                    <span><t t-esc="order.ebm_invoice_no or order.ebm_rcpt_no or order.name.split(' ')[1] or order.name"/></span>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[0] : ''"/></span>
+                    <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date ? order.ebm_vsdc_rcpt_date.split(' ')[1] : ''"/></span>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <span>MRC</span>
+                    <span><t t-esc="order.company.ebm_mrc_no or ''"/></span>
+                </div>
+                
+                <div class="ebm-dashed"/>
+                
+                <div class="ebm-text-center ebm-bold mt-2">THANK YOU</div>
+                <div class="ebm-text-center ebm-bold mb-3">COME BACK AGAIN</div>
+                
+                <div class="ebm-text-center ebm-bold mt-3">
+                    <img src="/rra_ebm_connector/static/description/icon.png" style="width: 20px; height: 20px; vertical-align: middle; margin-right: 5px;" alt="Logo"/>
+                    END OF LEGAL RECEIPT
+                </div>
+            </div>
+        </xpath>
+    </t>
+</templates>
