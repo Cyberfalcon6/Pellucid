@@ -113,6 +113,51 @@ class ResCompany(models.Model):
         help='Daily opening cash balance required on X/Z reports (§18.1.12 / §19.1.12). '
              'For POS users this is drawn from the POS session; for non-POS this is set manually.',
     )
+    
+    ebm_vsdc_status = fields.Selection(
+        selection=[
+            ('online', 'Online'),
+            ('offline', 'Offline'),
+            ('unknown', 'Unknown'),
+        ],
+        string='VSDC Bridge Status',
+        default='unknown',
+        readonly=True,
+    )
+    ebm_vsdc_last_ping = fields.Datetime(
+        string='Last Heartbeat',
+        readonly=True,
+    )
+
+    # ─── Heartbeat Logic ─────────────────────────────────────────────────────
+
+    def action_vsdc_heartbeat(self):
+        """Manually trigger a health check for the VSDC bridge."""
+        self.ensure_one()
+        if not self.ebm_enabled:
+            return
+        
+        client = self._get_vsdc_client(timeout=10)
+        try:
+            res = client.check_health()
+            status = 'online' if res.get('resultCd') == '000' else 'offline'
+            self.write({
+                'ebm_vsdc_status': status,
+                'ebm_vsdc_last_ping': fields.Datetime.now(),
+            })
+        except Exception:
+            self.write({
+                'ebm_vsdc_status': 'offline',
+                'ebm_vsdc_last_ping': fields.Datetime.now(),
+            })
+
+    def _cron_vsdc_heartbeat(self):
+        """Cron job to check VSDC status for all active companies."""
+        companies = self.search([('ebm_enabled', '=', True), ('ebm_initialized', '=', True)])
+        for company in companies:
+            company.action_vsdc_heartbeat()
+            # Commit after each company so if one hangs the others are saved
+            self.env.cr.commit()
 
     # ─── Computed display ────────────────────────────────────────────────────
 
@@ -138,7 +183,7 @@ class ResCompany(models.Model):
 
     # ─── VSDC client factory ─────────────────────────────────────────────────
 
-    def _get_vsdc_client(self, timeout=30):
+    def _get_vsdc_client(self, timeout=60):
         self.ensure_one()
         if not self.ebm_tin:
             raise UserError('EBM TIN is not set on this company.')

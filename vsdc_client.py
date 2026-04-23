@@ -78,7 +78,7 @@ class VSDCClient:
     Instantiate with the base URL of the locally deployed VSDC.
     """
 
-    def __init__(self, vsdc_url, tin, branch_id, device_serial, timeout=30):
+    def __init__(self, vsdc_url, tin, branch_id, device_serial, timeout=60):
         self.vsdc_url = vsdc_url.rstrip('/')
         self.tin = tin
         self.branch_id = branch_id
@@ -92,6 +92,22 @@ class VSDCClient:
 
     def _url(self, path):
         return self.vsdc_url + path
+
+    def check_health(self):
+        """
+        Simple ping to verify connectivity and authentication with VSDC.
+        Uses the Initialization endpoint.
+        """
+        payload = {
+            "tin": self.tin,
+            "bhfId": self.branch_id,
+            "lastReqDt": self.now_dt(),
+        }
+        try:
+            return self._post(VSDC_PATHS['init'], payload)
+        except Exception as e:
+            _logger.error("VSDC Heartbeat failed: %s", e)
+            return {'resultCd': '999', 'resultMsg': str(e)}
 
     def _post(self, path, payload):
         url = self._url(path)

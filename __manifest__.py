@@ -45,6 +45,7 @@
         'point_of_sale._assets_pos': [
             'rra_ebm_connector/static/src/js/pos_ebm.js',
             'rra_ebm_connector/static/src/xml/pos_receipt.xml',
+            'rra_ebm_connector/static/src/xml/pos_navbar.xml',
         ],
     },
     'application': True,

@@ -47,6 +47,7 @@ class PosOrder(models.Model):
             rcpt_no = rec.ebm_rcpt_no or ''
             intrl = (rec.ebm_intrl_data or '').replace('-', '')
             sig = (rec.ebm_rcpt_sign or '').replace('-', '')
+            # VSDC QR Format: ddmmyyyy#hhmmss#sdc_no#rcpt_no#intrl#sig
             rec.ebm_qr_url = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl}%23{sig}"
 
     @api.model_create_multi
@@ -77,6 +78,15 @@ class PosOrder(models.Model):
                     except Exception as e:
                         _logger.warning('EBM POS enqueue failed for %s: %s', order.name, e)
         return res
+
+    def unlink(self):
+        for order in self:
+            if order.ebm_status == 'sent':
+                raise UserError(
+                    'You cannot delete a POS Order that has already been sent to RRA/EBM. '
+                    'Please perform a Refund operation instead if the transaction was cancelled.'
+                )
+        return super().unlink()
 
     def action_send_pos_to_ebm(self):
         for order in self:
@@ -153,16 +163,16 @@ class PosOrder(models.Model):
                 'bcd': (product.ebm_bcd or line.product_id.barcode or '')[:20],
                 'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
-                'qty': line.qty, 
-                'prc': prc_r, 
-                'splyAmt': sply_r,
+                'qty': abs(qty), 
+                'prc': abs(prc_r), 
+                'splyAmt': abs(sply_r),
                 'dcRt': line.discount or 0,
-                'dcAmt': dc_r,
-                'taxblAmt': taxbl_r, 'taxTyCd': tax_ty,
-                'taxAmt': tax_r, 'totAmt': tot_r, 'itemExprDt': '',
+                'dcAmt': abs(dc_r),
+                'taxblAmt': abs(taxbl_r), 'taxTyCd': tax_ty,
+                'taxAmt': abs(tax_r), 'totAmt': abs(tot_r), 'itemExprDt': '',
             })
-            tax_totals[tax_ty] += tax_r
-            taxable_totals[tax_ty] += taxbl_r
+            tax_totals[tax_ty] += abs(tax_r)
+            taxable_totals[tax_ty] += abs(taxbl_r)
 
         pmt_cd = '01'
         if self.payment_ids:
@@ -307,6 +317,7 @@ class PosOrder(models.Model):
             'ebm_sdc_id':          order.ebm_sdc_id or order.company_id.ebm_sdc_id or '',
             'ebm_mrc_no':          order.ebm_mrc_no or order.company_id.ebm_mrc_no or '',
             'ebm_qr_url':          qr_content,
+            'ebm_rcpt_ty':         'REFUND' if order.amount_total < 0 else 'SALE',
         }
 
 
@@ -320,12 +331,15 @@ class PosSession(models.Model):
         if fields is None:
             return fields
             
-        if model == 'res.company':
-            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version'])
-        elif model == 'pos.order':
+        model_name = getattr(model, '_name', model)
+        if model_name == 'res.company':
+            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status'])
+        elif model_name == 'pos.order':
             fields.extend([
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
                 'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date',
                 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_qr_url',
             ])
+        elif model == 'product.product':
+            fields.append('ebm_tax_ty_cd')
         return fields

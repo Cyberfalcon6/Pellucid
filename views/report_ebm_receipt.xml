@@ -84,6 +84,8 @@
 
                         <!-- Header / Company Info (company logo + branding) -->
                         <div style="text-align: center; margin-bottom: 10px;">
+                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 40px; margin-bottom: 8px;"/>
+                            <div style="font-weight: bold; font-size: 14px; margin-bottom: 5px;">START OF LEGAL RECEIPT</div>
                             <img t-if="doc.company_id.logo" t-att-src="image_data_uri(doc.company_id.logo)" style="max-height: 50px; max-width: 100%; margin-bottom: 5px;"/>
                             <div style="font-weight: bold; font-size: 15px;"><t t-esc="doc.company_id.name"/></div>
                             <div>TIN: <t t-esc="doc.company_id.vat"/></div>
@@ -123,7 +125,8 @@
                             <t t-set="sig" t-value="(doc.ebm_rcpt_sign or '').replace('-', '')"/>
                             <t t-set="intrl" t-value="(doc.ebm_intrl_data or '').replace('-', '')"/>
                             <div>Date: <t t-esc="formatted_date"/> Time: <t t-esc="formatted_time"/></div>
-                            <div>SDC ID: <t t-esc="doc.company_id.ebm_sdc_id"/></div>
+                            <div>SDC ID: <t t-esc="doc.ebm_sdc_id or doc.company_id.ebm_sdc_id"/></div>
+                            <div t-if="doc.ebm_mrc_no or doc.company_id.ebm_mrc_no">MRC: <t t-esc="doc.ebm_mrc_no or doc.company_id.ebm_mrc_no"/></div>
                             <div>RECEIPT NUMBER : <t t-esc="doc.ebm_rcpt_no"/></div>
                             <div style="word-wrap: break-word;">Internal Data : <t t-esc="'-'.join(intrl[i:i+4] for i in range(0, len(intrl), 4))"/></div>
                             <div style="word-wrap: break-word;">Receipt Signature : <t t-esc="'-'.join(sig[i:i+4] for i in range(0, len(sig), 4))"/></div>
@@ -174,11 +177,8 @@
                             THIS IS NOT AN OFFICIAL RECEIPT
                         </div>
 
-                        <!-- CIS Footer (GP-1: version number) -->
+                        <!-- CIS Footer -->
                         <div style="border-top: 1px dashed black; padding-top: 5px; margin-bottom: 10px;">
-                            <div>RECEIPT NUMBER : <t t-esc="doc.ebm_invoice_no"/></div>
-                            <div>Date: <t t-esc="formatted_date"/> Time: <t t-esc="formatted_time"/></div>
-                            <div>MRC: <t t-esc="doc.company_id.ebm_mrc_no"/></div>
                             <div>CIS Version: <t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/></div>
                         </div>
 
@@ -187,10 +187,11 @@
                             <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=%s&amp;width=180&amp;height=180' % doc.ebm_qr_url" style="width: 180px; height: 180px;"/>
                         </div>
 
-                        <!-- RRA logo at foot -->
+                        <!-- Footer end -->
                         <div style="text-align: center; margin-top: 10px;">
-                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 35px;"/>
-                            <div style="font-size: 10px; color: #555; margin-top: 3px;">Powered by RRA EBM v2.1</div>
+                            <div style="font-weight: bold; margin-bottom: 5px;">THANK YOU - COME AGAIN</div>
+                            <div style="font-weight: bold; font-size: 14px;">END OF LEGAL RECEIPT</div>
+                            <div style="font-size: 10px; color: #555; margin-top: 8px;">Powered by Pellucid EBM</div>
                         </div>
 
                     </div>
@@ -208,8 +209,10 @@
                 <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.partner_id.lang">
                     <div class="page" style="font-family: monospace; font-size: 9px; margin: 0 auto; width: 100%; color: #000;">
 
-                        <!-- Header / Company Info — GP-3: 3rd line (address) added -->
+                        <!-- Header / Company Info -->
                         <div style="text-align: center; margin-bottom: 5px;">
+                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 30px; margin-bottom: 5px;"/>
+                            <div style="font-weight: bold; font-size: 10px; margin-bottom: 3px;">START OF LEGAL RECEIPT</div>
                             <img t-if="doc.company_id.logo" t-att-src="image_data_uri(doc.company_id.logo)" style="max-height: 35px; max-width: 100%; margin-bottom: 3px;"/>
                             <div style="font-weight: bold; font-size: 11px;"><t t-esc="doc.company_id.name"/></div>
                             <div>TIN: <t t-esc="doc.company_id.vat"/></div>
@@ -242,7 +245,8 @@
                         <t t-set="intrl" t-value="(doc.ebm_intrl_data or '').replace('-', '')"/>
                         <div style="margin-bottom: 5px; line-height: 1.1;">
                             <div>Dt:<t t-esc="formatted_date"/> Tm:<t t-esc="formatted_time"/></div>
-                            <div>SDC ID:<t t-esc="doc.company_id.ebm_sdc_id"/></div>
+                            <div>SDC ID:<t t-esc="doc.ebm_sdc_id or doc.company_id.ebm_sdc_id"/></div>
+                            <div t-if="doc.ebm_mrc_no or doc.company_id.ebm_mrc_no">MRC:<t t-esc="doc.ebm_mrc_no or doc.company_id.ebm_mrc_no"/></div>
                             <div>RCPT#:<t t-esc="doc.ebm_rcpt_no"/></div>
                             <div style="word-wrap: break-word;">Intl:<t t-esc="'-'.join(intrl[i:i+4] for i in range(0, len(intrl), 4))"/></div>
                             <div style="word-wrap: break-word;">Sign:<t t-esc="'-'.join(sig[i:i+4] for i in range(0, len(sig), 4))"/></div>
@@ -294,10 +298,8 @@
                             UNOFFICIAL RECEIPT
                         </div>
 
-                        <!-- CIS Footer (GP-1: version number) -->
+                        <!-- CIS Footer -->
                         <div style="border-top: 1px dashed black; padding-top: 3px; margin-bottom: 5px; line-height: 1.1;">
-                            <div>INV#:<t t-esc="doc.ebm_invoice_no"/></div>
-                            <div>MRC:<t t-esc="doc.company_id.ebm_mrc_no"/></div>
                             <div>Ver:<t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/></div>
                         </div>
 
@@ -306,10 +308,11 @@
                             <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=%s&amp;width=120&amp;height=120' % doc.ebm_qr_url" style="width: 120px; height: 120px;"/>
                         </div>
 
-                        <!-- RRA logo at foot -->
+                        <!-- Footer end -->
                         <div style="text-align: center; margin-top: 5px;">
-                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 25px;"/>
-                            <div style="font-size: 8px; color: #555; margin-top: 2px;">RRA EBM v2.1</div>
+                            <div style="font-weight: bold;">THANK YOU - COME AGAIN</div>
+                            <div style="font-weight: bold; font-size: 10px;">END OF LEGAL RECEIPT</div>
+                            <div style="font-size: 8px; color: #555; margin-top: 2px;">Powered by Pellucid EBM</div>
                         </div>
 
                     </div>
@@ -445,7 +448,8 @@
                                 <div style="font-weight: bold;">SDC INFORMATION</div>
                                 <div style="border-top: 1px dashed black; margin: 4px 0; width: 220px;"></div>
                                 <div>Date : <t t-esc="formatted_date"/>  Time : <t t-esc="formatted_time"/></div>
-                                <div>SDC ID : <t t-esc="o.company_id.ebm_sdc_id"/></div>
+                                <div>SDC ID : <t t-esc="o.ebm_sdc_id or o.company_id.ebm_sdc_id"/></div>
+                                <div t-if="o.ebm_mrc_no or o.company_id.ebm_mrc_no">MRC : <t t-esc="o.ebm_mrc_no or o.company_id.ebm_mrc_no"/></div>
                                 <div>RECEIPT NUMBER : <t t-esc="o.ebm_rcpt_no"/></div>
                                 <t t-set="sig" t-value="(o.ebm_rcpt_sign or '').replace('-', '')"/>
                                 <t t-set="intrl" t-value="(o.ebm_intrl_data or '').replace('-', '')"/>
@@ -457,10 +461,6 @@
                                 <table style="border: none; width: 100%;">
                                     <tr>
                                         <td style="vertical-align: top; padding-right: 10px;">
-                                            <div>RECEIPT NUMBER : <t t-esc="o.ebm_invoice_no"/></div>
-                                            <div>Date : <t t-esc="formatted_date"/>  Time : <t t-esc="formatted_time"/></div>
-                                            <div>MRC : <t t-esc="o.company_id.ebm_mrc_no"/></div>
-                                            <!-- GP-1: CIS version on A4 -->
                                             <div>CIS Version: <t t-esc="o.company_id.ebm_cis_version or '3.0.0'"/></div>
                                         </td>
                                         <td style="vertical-align: top; text-align: center;" t-if="o.ebm_qr_url">

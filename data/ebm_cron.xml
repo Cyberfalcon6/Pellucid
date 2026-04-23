@@ -26,5 +26,15 @@
         <field name="active" eval="True"/>
         <field name="priority">10</field>
     </record>
+    <record id="ir_cron_ebm_vsdc_heartbeat" model="ir.cron">
+        <field name="name">RRA EBM: VSDC Bridge Heartbeat</field>
+        <field name="model_id" ref="base.model_res_company"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_vsdc_heartbeat()</field>
+        <field name="interval_number">2</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+        <field name="priority">20</field>
+    </record>
 </odoo>
 

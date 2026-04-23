@@ -57,6 +57,8 @@ class AccountMove(models.Model):
     ebm_intrl_data     = fields.Char(string='EBM Internal Data',readonly=True, copy=False)
     ebm_rcpt_sign      = fields.Char(string='EBM Signature',    readonly=True, copy=False)
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date',readonly=True, copy=False)
+    ebm_sdc_id         = fields.Char(string='EBM SDC ID',        readonly=True, copy=False)
+    ebm_mrc_no         = fields.Char(string='EBM MRC No.',       readonly=True, copy=False)
     ebm_refund_reason  = fields.Selection(selection=REFUND_REASON_CODES, string='EBM Refund Reason')
     ebm_payment_method_id = fields.Many2one(
         'ebm.code', string='EBM Payment Method',

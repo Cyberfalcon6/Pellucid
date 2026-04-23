@@ -392,7 +392,19 @@ class EbmQueue(models.Model):
             self.move_id.sudo().write({
                 **vals,
                 'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
+                'ebm_sdc_id':         rcpt.get('sdcId', ''),
+                'ebm_mrc_no':         rcpt.get('mrcNo', ''),
             })
+            # Persist to company for future loads
+            if rcpt.get('sdcId') or rcpt.get('mrcNo'):
+                co = self.move_id.company_id.sudo()
+                update = {}
+                if rcpt.get('sdcId') and not co.ebm_sdc_id:
+                    update['ebm_sdc_id'] = rcpt['sdcId']
+                if rcpt.get('mrcNo') and not co.ebm_mrc_no:
+                    update['ebm_mrc_no'] = rcpt['mrcNo']
+                if update:
+                    co.write(update)
         elif self.picking_id:
             self.picking_id.sudo().write({
                 'ebm_status':  'sent',
