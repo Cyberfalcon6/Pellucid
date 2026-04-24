@@ -29,6 +29,17 @@ class PosOrder(models.Model):
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False)
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
+    ebm_orig_rcpt_no = fields.Char(string='Original Receipt No.', readonly=True, copy=False)
+    # Tax display fields — always stored as INCLUSIVE totals for the POS receipt.
+    # (Separate from the VSDC taxblAmt* which may be exclusive depending on price_type.)
+    ebm_taxbl_amt_a = fields.Float(string='EBM Incl Total A', readonly=True, copy=False, default=0.0)
+    ebm_tax_amt_a   = fields.Float(string='EBM Tax A',        readonly=True, copy=False, default=0.0)
+    ebm_taxbl_amt_b = fields.Float(string='EBM Incl Total B', readonly=True, copy=False, default=0.0)
+    ebm_tax_amt_b   = fields.Float(string='EBM Tax B',        readonly=True, copy=False, default=0.0)
+    ebm_taxbl_amt_c = fields.Float(string='EBM Incl Total C', readonly=True, copy=False, default=0.0)
+    ebm_tax_amt_c   = fields.Float(string='EBM Tax C',        readonly=True, copy=False, default=0.0)
+    ebm_taxbl_amt_d = fields.Float(string='EBM Incl Total D', readonly=True, copy=False, default=0.0)
+    ebm_tax_amt_d   = fields.Float(string='EBM Tax D',        readonly=True, copy=False, default=0.0)
 
     @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_vsdc_rcpt_date', 'ebm_rcpt_no')
     def _compute_ebm_qr(self):
@@ -67,6 +78,12 @@ class PosOrder(models.Model):
         """
         Odoo 17+ removed _process_order. The reliable hook for POS is to
         watch for the state transitioning to 'done' (or 'invoiced') via write().
+
+        After enqueuing, we immediately call process_ebm_sync() IN THE SAME
+        DB transaction as sync_from_ui. This means the VSDC signature is
+        written to the order BEFORE sync_from_ui returns its response to the
+        browser — the JS receipt template receives signed data on first render.
+        No JS patching or extra RPC call is needed.
         """
         res = super().write(vals)
         if vals.get('state') in ('paid', 'done', 'invoiced'):
@@ -75,8 +92,10 @@ class PosOrder(models.Model):
                 if company.ebm_enabled and company.ebm_initialized:
                     try:
                         order._enqueue_pos_to_ebm()
+                        # Immediately process — sign while sync_from_ui is still open
+                        self.process_ebm_sync(order.id)
                     except Exception as e:
-                        _logger.warning('EBM POS enqueue failed for %s: %s', order.name, e)
+                        _logger.warning('EBM POS enqueue/sync failed for %s: %s', order.name, e)
         return res
 
     def unlink(self):
@@ -111,24 +130,30 @@ class PosOrder(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
-        # Validate that all products have EBM classification codes before queuing.
+        # Warn about products missing EBM Item Class Code but DO NOT block the order.
+        # Raising here gets silently caught by the write() try/except — the order would
+        # vanish from the queue with no trace. Instead we log and let VSDC reject it
+        # visibly as a 'dead' queue item with a clear error message.
         missing_cls = []
         for line in self.lines:
             product = line.product_id.product_tmpl_id
             if not product.ebm_item_cls_cd:
                 missing_cls.append(product.name)
-        
+
         if missing_cls:
-            raise UserError(
-                'The following products in this order are missing their EBM Item Class Code. '
-                'Please set it on the product record before submitting to EBM:\n\n'
-                + '\n'.join(f'  • {name}' for name in missing_cls)
+            _logger.warning(
+                'EBM POS order %s: products missing ebm_item_cls_cd: %s — '
+                'submitting anyway; VSDC may reject. Please set Item Class on these products.',
+                self.name, ', '.join(missing_cls)
             )
 
         is_refund = self.amount_total < 0
         item_list = []
         tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
         taxable_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+        # incl_totals: always price_subtotal_incl — used for receipt display.
+        # Separate from taxable_totals which drives the VSDC payload.
+        incl_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
 
         for seq, line in enumerate(self.lines, start=1):
             product = line.product_id.product_tmpl_id
@@ -171,8 +196,9 @@ class PosOrder(models.Model):
                 'taxblAmt': abs(taxbl_r), 'taxTyCd': tax_ty,
                 'taxAmt': abs(tax_r), 'totAmt': abs(tot_r), 'itemExprDt': '',
             })
-            tax_totals[tax_ty] += abs(tax_r)
+            tax_totals[tax_ty]     += abs(tax_r)
             taxable_totals[tax_ty] += abs(taxbl_r)
+            incl_totals[tax_ty]    += abs(line.price_subtotal_incl)  # always inclusive
 
         pmt_cd = '01'
         if self.payment_ids:
@@ -202,7 +228,7 @@ class PosOrder(models.Model):
             'stockRlsDt': VSDCClient.now_dt(),
             'salesSttsCd': '02',
             'rcptTyCd': 'R' if is_refund else 'S',
-            'salesTyCd': 'C' if is_refund else 'N',
+            'salesTyCd': 'N',
             'pmtTyCd': pmt_cd,
             'prcOrdCd': (self.pos_reference or self.name).replace('/', '').replace('-', '')[:6],
             'custTin': (self.partner_id.vat if self.partner_id else '') or '',
@@ -234,7 +260,26 @@ class PosOrder(models.Model):
             operation='pos_sale', ref=self.pos_reference or self.name,
             payload=payload, pos_order=self, company=self.company_id,
         )
-        self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+        # Resolve original receipt number for refunds
+        orig_rcpt_no = ''
+        if is_refund:
+            orig_orders = self.lines.mapped('refunded_orderline_id.order_id')
+            if orig_orders:
+                orig_rcpt_no = orig_orders[0].ebm_rcpt_no or orig_orders[0].pos_reference or ''
+        # Store inclusive totals for receipt display (separate from VSDC taxable_totals).
+        self.write({
+            'ebm_status': 'queued',
+            'ebm_queue_id': queue_item.id,
+            'ebm_orig_rcpt_no': orig_rcpt_no,
+            'ebm_taxbl_amt_a': round(incl_totals['A'], 2),
+            'ebm_tax_amt_a':   round(tax_totals['A'], 2),
+            'ebm_taxbl_amt_b': round(incl_totals['B'], 2),
+            'ebm_tax_amt_b':   round(tax_totals['B'], 2),
+            'ebm_taxbl_amt_c': round(incl_totals['C'], 2),
+            'ebm_tax_amt_c':   round(tax_totals['C'], 2),
+            'ebm_taxbl_amt_d': round(incl_totals['D'], 2),
+            'ebm_tax_amt_d':   round(tax_totals['D'], 2),
+        })
 
     @api.model
     def process_ebm_sync(self, order_id):
@@ -318,6 +363,15 @@ class PosOrder(models.Model):
             'ebm_mrc_no':          order.ebm_mrc_no or order.company_id.ebm_mrc_no or '',
             'ebm_qr_url':          qr_content,
             'ebm_rcpt_ty':         'REFUND' if order.amount_total < 0 else 'SALE',
+            # Tax totals computed server-side and stored on the order
+            'ebm_taxbl_amt_a': order.ebm_taxbl_amt_a or 0.0,
+            'ebm_tax_amt_a':   order.ebm_tax_amt_a   or 0.0,
+            'ebm_taxbl_amt_b': order.ebm_taxbl_amt_b or 0.0,
+            'ebm_tax_amt_b':   order.ebm_tax_amt_b   or 0.0,
+            'ebm_taxbl_amt_c': order.ebm_taxbl_amt_c or 0.0,
+            'ebm_tax_amt_c':   order.ebm_tax_amt_c   or 0.0,
+            'ebm_taxbl_amt_d': order.ebm_taxbl_amt_d or 0.0,
+            'ebm_tax_amt_d':   order.ebm_tax_amt_d   or 0.0,
         }
 
 
@@ -333,13 +387,18 @@ class PosSession(models.Model):
             
         model_name = getattr(model, '_name', model)
         if model_name == 'res.company':
-            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status'])
+            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status', 'ebm_training_mode'])
         elif model_name == 'pos.order':
             fields.extend([
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
                 'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date',
                 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_qr_url',
+                'ebm_orig_rcpt_no',
+                'ebm_taxbl_amt_a', 'ebm_tax_amt_a',
+                'ebm_taxbl_amt_b', 'ebm_tax_amt_b',
+                'ebm_taxbl_amt_c', 'ebm_tax_amt_c',
+                'ebm_taxbl_amt_d', 'ebm_tax_amt_d',
             ])
-        elif model == 'product.product':
+        elif model_name == 'product.product':
             fields.append('ebm_tax_ty_cd')
         return fields

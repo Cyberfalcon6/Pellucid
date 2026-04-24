@@ -3,65 +3,82 @@
 import { patch } from "@web/core/utils/patch";
 import { PosStore } from "@point_of_sale/app/services/pos_store";
 import { OrderReceipt } from "@point_of_sale/app/screens/receipt_screen/receipt/order_receipt";
+import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
 
 /**
- * EBM Immediate Sync & Formatting
+ * ─────────────────────────────────────────────────────────────
+ *  EBM: Trigger VSDC signing inside afterOrderValidation()
+ *
+ *  WHY HERE:
+ *    afterOrderValidation() is called at the very end of finalizeValidation(),
+ *    which runs while ui.block() is active (the spinner is showing).
+ *    Navigation to ReceiptScreen only happens AFTER it resolves.
+ *    By awaiting process_ebm_sync here, the receipt screen will render
+ *    with the signed data already populated — no flash of the warning banner.
+ *
+ *  HOW WE GET THE SERVER ID:
+ *    The order's local .id is set to the server integer ID once it has been
+ *    saved via syncAllOrders. We confirm it's a number (not a UUID string)
+ *    before calling the server.
+ * ─────────────────────────────────────────────────────────────
  */
-patch(PosStore.prototype, {
-    /**
-     * Override syncAllOrders to trigger EBM sync after a successful server save.
-     */
-    async syncAllOrders(options = {}) {
-        const result = await super.syncAllOrders(options);
-        
+patch(OrderPaymentValidation.prototype, {
+    async afterOrderValidation(...args) {
+        // Run original first (handles printing, preparation display, etc.)
+        const result = await super.afterOrderValidation(...args);
+
         try {
-            const companyId = this.config.company_id[0];
-            const company = this.models['res.company'].get(companyId);
-            
-            if (company && company.ebm_enabled) {
-                // Find orders that were just synced but don't have EBM data yet
-                const ordersToSync = this.models["pos.order"].filter(
-                    o => o.finalized && o.isSynced && (!o.ebm_status || o.ebm_status === 'pending')
-                );
-                
-                for (const order of ordersToSync) {
-                    if (order.server_id) {
-                        this._triggerEbmSync(order, order.server_id);
-                    }
-                }
+            const companyId = this.pos.config.company_id[0];
+            const company = this.pos.models['res.company'].get(companyId);
+            if (!company || !company.ebm_enabled) return result;
+
+            const order = this.order;
+            if (!order) return result;
+
+            // The order must have been saved to the server already (integer ID).
+            // If it's still a UUID string, it failed to sync — skip.
+            if (typeof order.id !== 'number') {
+                console.warn("[EBM] Order has no server ID yet — skipping immediate sync.");
+                return result;
+            }
+
+            // Skip if already signed.
+            if (order.ebm_rcpt_sign || order.ebm_status === 'sent') {
+                console.log("[EBM] Order already signed, skipping.");
+                return result;
+            }
+
+            console.log("[EBM] afterOrderValidation — triggering immediate VSDC sync for server order", order.id);
+
+            const data = await this.pos.orm.call("pos.order", "process_ebm_sync", [[order.id]]);
+            if (data && data.ebm_status === "sent") {
+                order.ebm_status         = "sent";
+                order.ebm_rcpt_no        = data.ebm_rcpt_no;
+                order.ebm_intrl_data     = data.ebm_intrl_data;
+                order.ebm_rcpt_sign      = data.ebm_rcpt_sign;
+                order.ebm_qr_url         = data.ebm_qr_url;
+                order.ebm_vsdc_rcpt_date = data.ebm_vsdc_rcpt_date;
+                order.ebm_sdc_id         = data.ebm_sdc_id;
+                order.ebm_mrc_no         = data.ebm_mrc_no;
+                order.ebm_rcpt_ty        = data.ebm_rcpt_ty;
+                console.log("[EBM] Signed. Receipt No:", data.ebm_rcpt_no, "Sign:", data.ebm_rcpt_sign);
+            } else {
+                console.warn("[EBM] process_ebm_sync returned non-sent status:", data);
             }
         } catch (err) {
-            console.error("EBM Sync Trigger Error:", err);
+            console.error("[EBM] Immediate VSDC sync failed (cron will retry):", err);
         }
-        
+
         return result;
     },
+});
 
-    /**
-     * Calls `pos.order.process_ebm_sync` on the server asynchronously.
-     */
-    async _triggerEbmSync(order, serverId) {
-        try {
-            const data = await this.orm.call("pos.order", "process_ebm_sync", [[serverId]]);
-            if (data && data.ebm_status === "sent") {
-                order.ebm_status          = "sent";
-                order.ebm_rcpt_no         = data.ebm_rcpt_no;
-                order.ebm_intrl_data      = data.ebm_intrl_data;
-                order.ebm_rcpt_sign       = data.ebm_rcpt_sign;
-                order.ebm_qr_url          = data.ebm_qr_url;
-                order.ebm_vsdc_rcpt_date  = data.ebm_vsdc_rcpt_date;
-                order.ebm_sdc_id          = data.ebm_sdc_id;
-                order.ebm_mrc_no          = data.ebm_mrc_no;
-                order.ebm_rcpt_ty         = data.ebm_rcpt_ty;
-            }
-        } catch (error) {
-            console.warn("[EBM] Immediate sync failed, cron will retry:", error);
-        }
-    },
-
-    /**
-     * Refresh VSDC status from server.
-     */
+/**
+ * ─────────────────────────────────────────────────────────────
+ *  EBM: VSDC heartbeat monitor on PosStore
+ * ─────────────────────────────────────────────────────────────
+ */
+patch(PosStore.prototype, {
     async refreshVsdcStatus() {
         if (!this.company.ebm_enabled) return;
         try {
@@ -80,7 +97,6 @@ patch(PosStore.prototype, {
     async setup() {
         const res = await super.setup(...arguments);
         if (this.company.ebm_enabled) {
-            // Check status every 30 seconds
             setInterval(() => this.refreshVsdcStatus(), 30000);
             this.refreshVsdcStatus();
         }
@@ -88,6 +104,11 @@ patch(PosStore.prototype, {
     },
 });
 
+/**
+ * ─────────────────────────────────────────────────────────────
+ *  EBM: Receipt formatting helpers
+ * ─────────────────────────────────────────────────────────────
+ */
 patch(OrderReceipt.prototype, {
     formatEbmString(str) {
         if (!str || str === "PENDING") return str;
@@ -98,6 +119,8 @@ patch(OrderReceipt.prototype, {
 
     /**
      * Returns tax categories (A, B, C, D) with taxable and tax amounts.
+     * Primary source: order.prices.taxDetails (live Odoo 19 structure).
+     * Fallback: compute from order lines (when loaded from server history).
      */
     getEbmTaxTotals() {
         const totals = {
@@ -106,27 +129,35 @@ patch(OrderReceipt.prototype, {
             'C': { taxable: 0.0, tax: 0.0, rate: '0.00%' },
             'D': { taxable: 0.0, tax: 0.0, rate: '0.00%' }
         };
-        
-        const taxDetails = this.order.prices?.taxDetails;
-        if (taxDetails && taxDetails.subtotals) {
-            for (const subtotal of taxDetails.subtotals) {
-                if (subtotal.tax_groups) {
-                    for (const group of subtotal.tax_groups) {
-                        const label = (group.group_label || group.group_name || "").toUpperCase();
-                        let key = null;
-                        if (label.includes("A")) key = 'A';
-                        else if (label.includes("B")) key = 'B';
-                        else if (label.includes("C")) key = 'C';
-                        else if (label.includes("D")) key = 'D';
-                        
-                        if (key) {
-                            totals[key].taxable += group.tax_base_amount_currency || 0;
-                            totals[key].tax += group.tax_amount_currency || 0;
-                        }
-                    }
+
+        // ── Primary: Odoo 19 taxDetails structure ─────────────────────────────
+        const taxGroups = this.order.prices?.taxDetails?.subtotals?.[0]?.tax_groups;
+        if (taxGroups && taxGroups.length > 0) {
+            for (const group of taxGroups) {
+                const label = (group.group_label || group.group_name || "").toUpperCase();
+                let key = null;
+                if (/\bA\b/.test(label)) key = 'A';
+                else if (/\bB\b/.test(label)) key = 'B';
+                else if (/\bC\b/.test(label)) key = 'C';
+                else if (/\bD\b/.test(label)) key = 'D';
+
+                if (key) {
+                    totals[key].taxable += (group.base_amount_currency ?? group.base_amount ?? 0);
+                    totals[key].tax     += (group.tax_amount_currency  ?? group.tax_amount  ?? 0);
                 }
             }
+        } else if (this.order.lines && this.order.lines.length > 0) {
+            // ── Fallback: compute from order lines ─────────────────────────
+            for (const line of this.order.lines) {
+                const taxTy = line.product_id?.product_tmpl_id?.ebm_tax_ty_cd || 'B';
+                const key = ['A','B','C','D'].includes(taxTy) ? taxTy : 'B';
+                const taxable = Math.abs(line.price_subtotal || 0);
+                const total   = Math.abs(line.price_subtotal_incl || 0);
+                totals[key].taxable += taxable;
+                totals[key].tax     += Math.abs(total - taxable);
+            }
         }
+
         return Object.entries(totals).map(([key, val]) => ({
             label: key,
             rate_label: val.rate,

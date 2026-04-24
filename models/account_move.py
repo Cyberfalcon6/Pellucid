@@ -73,7 +73,7 @@ class AccountMove(models.Model):
         ('N', 'Normal'),
         ('P', 'Proforma'),
         ('T', 'Training'),
-        ('C', 'Copy / Refund'),
+        ('C', 'Copy'),
     ], default='N', string='EBM Invoice Type', copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
@@ -269,7 +269,7 @@ class AccountMove(models.Model):
         status_cd = '02'
 
         if is_refund:
-            sales_ty = 'C'
+            sales_ty = 'N'
             rcpt_ty = 'R'
             status_cd = '05'
         elif proforma:
