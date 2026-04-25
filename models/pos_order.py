@@ -90,12 +90,20 @@ class PosOrder(models.Model):
             for order in self:
                 company = order.company_id
                 if company.ebm_enabled and company.ebm_initialized:
-                    try:
-                        order._enqueue_pos_to_ebm()
-                        # Immediately process — sign while sync_from_ui is still open
-                        self.process_ebm_sync(order.id)
-                    except Exception as e:
-                        _logger.warning('EBM POS enqueue/sync failed for %s: %s', order.name, e)
+                    order._enqueue_pos_to_ebm()
+                    # Immediately process — sign while sync_from_ui is still open
+                    sync_data = order.process_ebm_sync(order.id)
+                    if sync_data.get('ebm_status') != 'sent':
+                        queue_item = order.ebm_queue_id
+                        err_msg = queue_item.last_error if queue_item else "Unknown Error"
+                        payload_dump = queue_item.payload_json if queue_item else "{}"
+                        raise UserError(
+                            f"VSDC is disconnected or malfunctioning.\n\n"
+                            f"Error Details: {err_msg}\n\n"
+                            f"Payload: {payload_dump[:500]}...\n\n"
+                            f"The CIS must not be able to issue receipt of any type if not connected to VSDC unit. "
+                            f"Transaction blocked."
+                        )
         return res
 
     def unlink(self):
@@ -220,9 +228,27 @@ class PosOrder(models.Model):
         h_tax = sum(i['taxAmt'] for i in item_list)
         h_tot = sum(i['totAmt'] for i in item_list)
 
+        # Resolve original invoice number for refunds
+        orig_invc_no = 0
+        orig_rcpt_no = ''
+        if is_refund:
+            orig_orders = self.lines.mapped('refunded_orderline_id.order_id')
+            if orig_orders:
+                orig_invc_no = orig_orders[0].ebm_invoice_no or 0
+                orig_rcpt_no = orig_orders[0].ebm_rcpt_no or orig_orders[0].pos_reference or ''
+            
+            if not orig_invc_no:
+                raise UserError(
+                    "Invalid Refund Operation.\n\n"
+                    "RRA EBM strictly requires an Original Receipt Number to process a refund.\n"
+                    "Either this transaction is missing the link to the original sale (e.g., you entered a negative quantity manually), "
+                    "OR the original sale was not synchronized with the VSDC.\n\n"
+                    "Please ensure you use the 'Refund' button in the POS to select a valid, synced original transaction."
+                )
+
         payload = {
             'invcNo': self.ebm_invoice_no, 
-            'orgInvcNo': 0, # Should be Integer 0, not empty string
+            'orgInvcNo': orig_invc_no,
             'cfmDt': VSDCClient.now_dt(),
             'salesDt': VSDCClient.format_date(self.date_order),
             'stockRlsDt': VSDCClient.now_dt(),
@@ -250,6 +276,11 @@ class PosOrder(models.Model):
             'itemList': item_list,
         }
 
+        if is_refund:
+            # RRA Requires a Refund Reason Code (01: Missing, 02: Spoiled, 03: Return, 04: Other)
+            # Default to 04 (Other) for POS refunds since standard Odoo POS doesn't capture reasons.
+            payload['rfdRsnCd'] = '04'
+
         old = self.env['ebm.queue'].sudo().search([
             ('pos_order_id', '=', self.id), ('status', 'in', ['dead', 'retry', 'pending'])
         ])
@@ -260,12 +291,6 @@ class PosOrder(models.Model):
             operation='pos_sale', ref=self.pos_reference or self.name,
             payload=payload, pos_order=self, company=self.company_id,
         )
-        # Resolve original receipt number for refunds
-        orig_rcpt_no = ''
-        if is_refund:
-            orig_orders = self.lines.mapped('refunded_orderline_id.order_id')
-            if orig_orders:
-                orig_rcpt_no = orig_orders[0].ebm_rcpt_no or orig_orders[0].pos_reference or ''
         # Store inclusive totals for receipt display (separate from VSDC taxable_totals).
         self.write({
             'ebm_status': 'queued',

@@ -89,7 +89,7 @@ class StockMove(models.Model):
         item_list = [{
             'itemSeq': 1,
             'itemCd': item_cd,
-            'itemClsCd': product.ebm_item_cls_cd or '',
+            'itemClsCd': product.ebm_item_cls_cd or '5000000000',  # fallback: Other
             'itemNm': product.name,
             'bcd': product.ebm_bcd or product.barcode or '',
             'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT',

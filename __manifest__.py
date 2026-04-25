@@ -8,6 +8,7 @@
     'depends': ['base', 'account', 'stock', 'point_of_sale', 'purchase', 'web'],
     'data': [
         'security/ir.model.access.csv',
+        'security/ebm_security.xml',
         'data/ebm_tax_data.xml',
         'data/ebm_uom_data.xml',
         'data/ebm_cron.xml',

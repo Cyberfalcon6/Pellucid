@@ -85,7 +85,7 @@ class StockScrap(models.Model):
         item_list = [{
             'itemSeq': 1,
             'itemCd': product.ebm_item_cd or self.product_id.default_code or f'PRD{product.id}',
-            'itemClsCd': product.ebm_item_cls_cd or '',
+            'itemClsCd': product.ebm_item_cls_cd or '5000000000',  # fallback: Other
             'itemNm': self.product_id.name,
             'bcd': product.ebm_bcd or self.product_id.barcode or '',
             'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT',
@@ -192,7 +192,7 @@ class StockInventoryAdjustment(models.Model):
             item_list.append({
                 'itemSeq': seq,
                 'itemCd': product.ebm_item_cd or quant.product_id.default_code or f'PRD{product.id}',
-                'itemClsCd': product.ebm_item_cls_cd or '',
+                'itemClsCd': product.ebm_item_cls_cd or '5000000000',  # fallback: Other
                 'itemNm': quant.product_id.name,
                 'bcd': product.ebm_bcd or quant.product_id.barcode or '',
                 'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT',

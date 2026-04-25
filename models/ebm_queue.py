@@ -456,6 +456,10 @@ class EbmQueue(models.Model):
         today_start = fields.Datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         cr = self.env.cr
 
+        allowed_company_ids = tuple(self.env.companies.ids)
+        if not allowed_company_ids:
+            allowed_company_ids = (-1,)  # Prevent SQL syntax error if empty
+
         # ── Today's global KPIs ──────────────────────────────────────────────
         cr.execute("""
             SELECT
@@ -468,7 +472,8 @@ class EbmQueue(models.Model):
                 COUNT(*) FILTER (WHERE status = 'dead'
                     AND write_date >= %s)         AS failed_today
             FROM ebm_queue
-        """, (today_start, today_start))
+            WHERE company_id IN %s
+        """, (today_start, today_start, allowed_company_ids))
         row = cr.fetchone()
         kpis = {
             'sent_today':   row[0],
@@ -492,10 +497,10 @@ class EbmQueue(models.Model):
                                                   AS failed_total
             FROM res_company c
             LEFT JOIN ebm_queue q ON q.company_id = c.id
-            WHERE c.ebm_enabled = TRUE
+            WHERE c.ebm_enabled = TRUE AND c.id IN %s
             GROUP BY c.id, c.name, c.ebm_initialized, c.ebm_last_sync_dt
             ORDER BY c.name
-        """, (today_start,))
+        """, (today_start, allowed_company_ids))
         companies = []
         for r in cr.fetchall():
             companies.append({
@@ -511,7 +516,7 @@ class EbmQueue(models.Model):
 
         # ── Failing items (dead) — most recent 50 ───────────────────────────
         dead_items = self.sudo().search(
-            [('status', '=', 'dead')],
+            [('status', '=', 'dead'), ('company_id', 'in', self.env.companies.ids)],
             limit=50,
             order='write_date desc',
         )

@@ -104,7 +104,15 @@ class AccountMove(models.Model):
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized:
                 if move.move_type in ('out_invoice', 'out_refund') and company.ebm_auto_submit_sales:
-                    move._enqueue_to_ebm()
+                    queue_item = move._enqueue_to_ebm()
+                    if queue_item:
+                        queue_item.action_process_queue()
+                        if queue_item.status != 'sent':
+                            raise UserError(
+                                "VSDC is disconnected or malfunctioning.\n\n"
+                                "The CIS must not be able to issue receipt of any type if not connected to VSDC unit. "
+                                "Invoice validation blocked."
+                            )
                 elif move.move_type in ('in_invoice', 'in_refund') and company.ebm_auto_submit_purchases:
                     move.action_confirm_ebm_purchase()
         return res
@@ -168,6 +176,7 @@ class AccountMove(models.Model):
             payload=payload, move=self, company=company,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+        return queue_item
 
     @api.depends('ebm_payment_method_id', 'ebm_payment_method_id.code')
     def _compute_ebm_payment_method_cd(self):
