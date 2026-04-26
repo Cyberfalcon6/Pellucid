@@ -59,6 +59,7 @@ class AccountMove(models.Model):
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date',readonly=True, copy=False)
     ebm_sdc_id         = fields.Char(string='EBM SDC ID',        readonly=True, copy=False)
     ebm_mrc_no         = fields.Char(string='EBM MRC No.',       readonly=True, copy=False)
+    ebm_purchase_code  = fields.Char(string='EBM Purchase Code', help='RRA Purchase Code provided by the B2B customer.')
     ebm_refund_reason  = fields.Selection(selection=REFUND_REASON_CODES, string='EBM Refund Reason')
     ebm_payment_method_id = fields.Many2one(
         'ebm.code', string='EBM Payment Method',
@@ -98,7 +99,32 @@ class AccountMove(models.Model):
             sig = (rec.ebm_rcpt_sign or '').replace('-', '')
             rec.ebm_qr_url = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl}%23{sig}"
 
+    def _is_ebm_b2b_customer(self):
+        self.ensure_one()
+        if not self.partner_id:
+            return False
+        vat = (self.partner_id.vat or '').strip()
+        # B2B if explicitly a company, or if they have a valid 9-digit TIN that is not the B2C placeholder
+        is_b2b = self.partner_id.is_company or (len(vat) == 9 and vat.isdigit())
+        if vat == '999999999':
+            is_b2b = False
+        return is_b2b
+
     def action_post(self):
+        # Check B2B purchase code requirement before posting
+        for move in self:
+            company = move.company_id
+            if company.ebm_enabled and company.ebm_enforce_purchase_code and move.move_type in ('out_invoice', 'out_receipt'):
+                if move._is_ebm_b2b_customer() and not move.ebm_purchase_code:
+                    return {
+                        'name': 'EBM Purchase Code Required',
+                        'type': 'ir.actions.act_window',
+                        'res_model': 'ebm.purchase.code.wizard',
+                        'view_mode': 'form',
+                        'target': 'new',
+                        'context': {'default_move_id': move.id},
+                    }
+
         res = super().action_post()
         for move in self:
             company = move.company_id
@@ -299,6 +325,9 @@ class AccountMove(models.Model):
 
         # Payment method logic
         pmt_ty = self.ebm_payment_method or '01'
+        
+        # Use explicit EBM Purchase Code, fallback to auto-generated 6 chars to pass VSDC validation
+        prc_ord_cd = (self.ebm_purchase_code or self.name or '').replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
 
         payload = {
             'invcNo': self.ebm_invoice_no,
@@ -310,9 +339,8 @@ class AccountMove(models.Model):
             'rcptTyCd': rcpt_ty,
             'salesTyCd': sales_ty,
             'pmtTyCd': pmt_ty,
-            'prcOrdCd': (self.ref or (self.name or '').replace('/', '').replace('-', ''))[:6],
-            'custTin': self.partner_id.vat or '',
-            'custNm': self.partner_id.name or '',
+            'prcOrdCd': prc_ord_cd,
+            'custNm': self.partner_id.name or 'Walk-in',
             'custBhfId': '00', 'prchrAcptcYn': 'Y',
             'totItemCnt': len(item_list),
             'taxblAmtA': round(taxable_totals['A'], 2), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': round(tax_totals['A'], 2),
@@ -329,6 +357,10 @@ class AccountMove(models.Model):
             'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
+
+        cust_tin = (self.partner_id.vat or '').strip()
+        if cust_tin:
+            payload['custTin'] = cust_tin
         if (is_refund or sales_ty == 'C') and self.ebm_refund_reason:
             payload['rfdRsnCd'] = self.ebm_refund_reason
         return payload

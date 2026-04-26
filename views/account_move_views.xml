@@ -46,6 +46,8 @@
                                    invisible="move_type not in ['out_invoice','out_refund','in_invoice']"/>
                             <field name="ebm_sales_ty_cd"
                                    invisible="move_type not in ['out_invoice']"/>
+                            <field name="ebm_purchase_code"
+                                   invisible="move_type not in ['out_invoice']"/>
                             <field name="ebm_invoice_no"
                                    invisible="not ebm_invoice_no"/>
                             <field name="ebm_refund_reason"

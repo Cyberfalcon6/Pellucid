@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <!--
+        EBM Purchase Code Dialog
+        Shown before POS order VSDC sync when the customer is B2B.
+        The cashier must enter the RRA Purchase Code (sent via SMS to the buyer)
+        before the system can issue a compliant B2B EBM receipt.
+    -->
+    <t t-name="rra_ebm_connector.EbmPurchaseCodeDialog">
+        <Dialog title="'RRA Purchase Code Required'" size="'sm'">
+            <t t-set-slot="body">
+                <div class="alert alert-warning mb-3" role="alert">
+                    <strong>B2B Transaction Detected</strong><br/>
+                    Customer <strong t-esc="props.partnerName"/> is a registered business.
+                    RRA requires the buyer to provide a valid <strong>Purchase Code</strong>
+                    (obtained via SMS by dialling *800# or through MyRRA) before a
+                    B2B receipt can be issued.
+                </div>
+                <div class="mb-3">
+                    <label for="ebm_purchase_code_input" class="form-label fw-bold">
+                        Enter Purchase Code
+                    </label>
+                    <input
+                        id="ebm_purchase_code_input"
+                        type="text"
+                        class="form-control form-control-lg text-center fw-bold font-monospace"
+                        t-ref="codeInput"
+                        t-model="state.code"
+                        placeholder="e.g. ABC123"
+                        autofocus="autofocus"
+                    />
+                    <div class="form-text">
+                        Ask the buyer to dial *800# or visit MyRRA to obtain their Purchase Code.
+                    </div>
+                </div>
+            </t>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-on-click="confirm" t-att-disabled="!state.code">
+                    Confirm &amp; Issue Receipt
+                </button>
+                <button class="btn btn-secondary ms-2" t-on-click="cancel">
+                    Skip (No Code)
+                </button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

@@ -28,8 +28,10 @@ class StockPicking(models.Model):
     ebm_sar_no   = fields.Char(string='EBM SAR No.', readonly=True, copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
 
-    def button_validate(self, **kwargs):
-        res = super().button_validate(**kwargs)
+    def _action_done(self):
+        """Hook into the core backend validation instead of the UI button_validate.
+        This ensures we capture programmatically validated stock movements (like POS orders)."""
+        res = super()._action_done()
         for picking in self:
             company = picking.company_id
             if company.ebm_enabled and company.ebm_initialized and company.ebm_auto_submit_stock:
@@ -120,8 +122,7 @@ class StockPicking(models.Model):
         
         payload = {
             'sarNo': self.id, 'orgSarNo': 0, 'regTyCd': 'M',
-            'custTin': (self.partner_id.vat if self.partner_id else '') or '',
-            'custNm': (self.partner_id.name if self.partner_id else '') or '',
+            'custNm': (self.partner_id.name if self.partner_id else 'Walk-in') or 'Walk-in',
             'custBhfId': '00', 'sarTyCd': sar_type,
             'ocrnDt': VSDCClient.format_date(self.date_done or self.scheduled_date),
             'totItemCnt': len(item_list), 
@@ -135,6 +136,10 @@ class StockPicking(models.Model):
             'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
+
+        cust_tin = (self.partner_id.vat if self.partner_id else '').strip()
+        if cust_tin:
+            payload['custTin'] = cust_tin
 
         # Fix H-10: Cancel old entries instead of deleting
         old = self.env['ebm.queue'].sudo().search([

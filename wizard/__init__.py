@@ -2,3 +2,4 @@
 from . import ebm_init_wizard
 from . import ebm_sync_codes_wizard
 from . import ebm_plu_report_wizard
+from . import ebm_purchase_code_wizard

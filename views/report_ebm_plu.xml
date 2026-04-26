@@ -16,32 +16,30 @@
     <!-- QWeb Template (A4 typical for PLU) -->
     <template id="report_ebm_plu_template">
         <t t-call="web.html_container">
-            <t t-foreach="docs" t-as="doc">
-                <t t-call="web.external_layout">
-                    <div class="page" style="color: #000; font-family: sans-serif;">
-                        
-                        <div class="text-center mb-4">
-                            <h2>PLU REPORT</h2>
-                            <p class="text-muted">(VSDC Compliance - Article 21)</p>
+            <t t-call="web.external_layout">
+                <div class="page" style="color: #000; font-family: sans-serif;">
+                    
+                    <div class="text-center mb-4">
+                        <h2>PLU REPORT</h2>
+                    </div>
+                    
+                    <div class="row mb-5">
+                        <div class="col-6">
+                            <strong>Company:</strong> <t t-esc="res_company.name"/><br/>
+                            <strong>TIN:</strong> <t t-esc="res_company.vat"/><br/>
                         </div>
-                        
-                        <div class="row mb-5">
-                            <div class="col-6">
-                                <strong>Company:</strong> <t t-esc="doc.company_id.name"/><br/>
-                                <strong>TIN:</strong> <t t-esc="doc.company_id.vat"/><br/>
-                            </div>
-                            <div class="col-6 text-end">
-                                <strong>From:</strong> <t t-esc="date_from"/><br/>
-                                <strong>To:</strong> <t t-esc="date_to"/><br/>
-                            </div>
+                        <div class="col-6 text-end">
+                            <strong>From:</strong> <t t-esc="date_from"/><br/>
+                            <strong>To:</strong> <t t-esc="date_to"/><br/>
                         </div>
+                    </div>
 
-                        <div class="row mb-3">
-                            <div class="col-12">
-                                <strong>MRC:</strong> <t t-esc="doc.company_id.ebm_mrc_no"/><br/>
-                                <strong>CIS Version:</strong> <t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/>
-                            </div>
+                    <div class="row mb-3">
+                        <div class="col-12">
+                            <strong>MRC:</strong> <t t-esc="res_company.ebm_mrc_no"/><br/>
+                            <strong>CIS Version:</strong> <t t-esc="res_company.ebm_cis_version or '3.0.0'"/>
                         </div>
+                    </div>
 
                         <t t-if="plu_list">
                             <table class="table table-sm table-bordered mt-4">
@@ -97,7 +95,6 @@
                         </div>
                     </div>
                 </t>
-            </t>
         </t>
     </template>
 </odoo>

@@ -377,24 +377,6 @@ class VSDCClient:
         self._check_result(result)
         return result
 
-    # --- Deprecated list-based aliases (do not use for new code) -------------
-
-    def save_branch_users(self, users_data: dict):
-        """Deprecated: pass the whole userList dict — prefer save_branch_user."""
-        payload = dict(self._base_payload())
-        payload.update(users_data)
-        result = self._post(VSDC_PATHS['branch_users'], payload)
-        self._check_result(result)
-        return result
-
-    def save_branch_customers(self, customers_data: dict):
-        """Deprecated: pass the whole custList dict — prefer save_branch_customer."""
-        payload = dict(self._base_payload())
-        payload.update(customers_data)
-        result = self._post(VSDC_PATHS['branch_customers'], payload)
-        self._check_result(result)
-        return result
-
     # ─── 4. Item Composition ─────────────────────────────────────────────────
 
     def save_item_composition(self, composition_data: dict):

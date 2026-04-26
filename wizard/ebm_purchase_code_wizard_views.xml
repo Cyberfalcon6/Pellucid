@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ebm_purchase_code_wizard_form" model="ir.ui.view">
+        <field name="name">ebm.purchase.code.wizard.form</field>
+        <field name="model">ebm.purchase.code.wizard</field>
+        <field name="arch" type="xml">
+            <form string="B2B EBM Purchase Code Required">
+                <group>
+                    <div class="alert alert-warning" role="alert">
+                        This is a B2B sale. RRA requires a valid Purchase Code (obtained via SMS by the buyer) to prevent TIN misuse.
+                    </div>
+                </group>
+                <group>
+                    <field name="move_id" invisible="1"/>
+                    <field name="ebm_purchase_code" />
+                </group>
+                <footer>
+                    <button name="action_confirm" string="Confirm Invoice" type="object" class="btn-primary"/>
+                    <button special="cancel" string="Cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

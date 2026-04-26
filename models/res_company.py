@@ -25,7 +25,12 @@ class ResCompany(models.Model):
     ebm_auto_submit_purchases = fields.Boolean(
         string='Auto-Submit Purchases',
         default=True,
-        help='Automatically submit Vendor Bills to RRA EBM when confirmed.',
+        help='Automatically submit incoming vendor bills to EBM upon confirmation.',
+    )
+    ebm_enforce_purchase_code = fields.Boolean(
+        string='Enforce Purchase Code (B2B)',
+        default=True,
+        help='Require a valid EBM Purchase Code when confirming an invoice or POS order for a business customer.',
     )
     ebm_auto_submit_stock = fields.Boolean(
         string='Auto-Submit Stock Moves',

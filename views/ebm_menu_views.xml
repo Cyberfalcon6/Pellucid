@@ -17,36 +17,47 @@
         action="action_ebm_dashboard"
         sequence="10"/>
 
-    <!-- ── Submission Queue ──────────────────────────────────────────────── -->
+    <!-- ── Operations ───────────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_operations"
+        name="Operations"
+        parent="menu_rra_ebm_root"
+        sequence="20"/>
+
     <menuitem
         id="menu_rra_ebm_queue"
         name="Submission Queue"
-        parent="menu_rra_ebm_root"
+        parent="menu_rra_ebm_operations"
         action="action_ebm_queue"
-        sequence="20"/>
+        sequence="10"/>
 
-    <!-- ── Transaction Logs ──────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_logs"
         name="Transaction Logs"
-        parent="menu_rra_ebm_root"
+        parent="menu_rra_ebm_operations"
         action="action_ebm_log"
+        sequence="20"/>
+
+    <!-- ── Purchases ─────────────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_purchases"
+        name="Purchases"
+        parent="menu_rra_ebm_root"
         sequence="30"/>
 
-    <!-- ── Purchase Inbox ────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_purchase_inbox"
         name="Purchase Inbox"
-        parent="menu_rra_ebm_root"
+        parent="menu_rra_ebm_purchases"
         action="action_ebm_purchase_inbox"
-        sequence="35"/>
+        sequence="10"/>
 
     <menuitem
         id="menu_rra_ebm_import_inbox"
         name="Import Inbox"
-        parent="menu_rra_ebm_root"
+        parent="menu_rra_ebm_purchases"
         action="action_ebm_import_inbox"
-        sequence="36"/>
+        sequence="20"/>
 
     <!-- ── Products ──────────────────────────────────────────────────────── -->
     <menuitem
@@ -62,7 +73,7 @@
         action="action_ebm_product_list"
         sequence="10"/>
 
-    <!-- ── EBM Reports ──────────────────────────────────────────────────────── -->
+    <!-- ── EBM Reports ───────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_reports"
         name="Reports"

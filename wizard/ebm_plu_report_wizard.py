@@ -6,21 +6,25 @@ class EbmPluReportWizard(models.TransientModel):
     _name = 'ebm.plu.report.wizard'
     _description = 'EBM PLU Report Wizard'
 
-    date_from = fields.Datetime(string='Start Date', required=True, default=fields.Datetime.now)
-    date_to = fields.Datetime(string='End Date', required=True, default=fields.Datetime.now)
+    date_from = fields.Date(string='Start Date', required=True, default=fields.Date.context_today)
+    date_to = fields.Date(string='End Date', required=True, default=fields.Date.context_today)
     company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
 
     def action_print(self):
         """Builds the PLU reporting data and triggers the QWeb PDF print action."""
         self.ensure_one()
         
+        # Convert Date fields to full day Datetime bounds
+        date_from_dt = datetime.combine(self.date_from, datetime.min.time())
+        date_to_dt = datetime.combine(self.date_to, datetime.max.time())
+        
         # Aggregate from ebm.queue to capture BOTH POS orders and backend invoices exactly as sent to VSDC.
         domain = [
             ('company_id', '=', self.company_id.id),
             ('status', '=', 'sent'),
             ('operation', 'in', ('sale_invoice', 'refund', 'pos_sale')),
-            ('write_date', '>=', self.date_from),
-            ('write_date', '<=', self.date_to),
+            ('write_date', '>=', date_from_dt),
+            ('write_date', '<=', date_to_dt),
         ]
         
         queues = self.env['ebm.queue'].search(domain)
@@ -80,3 +84,26 @@ class EbmPluReportWizard(models.TransientModel):
         }
         
         return self.env.ref('rra_ebm_connector.action_report_ebm_plu').report_action(self, data=data)
+
+import logging
+_logger = logging.getLogger(__name__)
+
+class ReportEbmPlu(models.AbstractModel):
+    _name = 'report.rra_ebm_connector.report_ebm_plu_template'
+    _description = 'EBM PLU Report Parser'
+
+    @api.model
+    def _get_report_values(self, docids, data=None):
+        _logger.warning("===== _get_report_values called! docids: %s =====", docids)
+        _logger.warning("===== data: %s =====", data)
+        docs = self.env['ebm.plu.report.wizard'].browse(docids)
+        _logger.warning("===== docs length: %s =====", len(docs))
+        return {
+            'doc_ids': docids,
+            'doc_model': 'ebm.plu.report.wizard',
+            'docs': docs,
+            'date_from': data.get('date_from', ''),
+            'date_to': data.get('date_to', ''),
+            'plu_list': data.get('plu_list', []),
+        }
+

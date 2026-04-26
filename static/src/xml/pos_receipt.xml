@@ -147,7 +147,7 @@
 
                 <!-- Tax Breakdown — values computed server-side in _enqueue_pos_to_ebm -->
                 <!-- Category A (Exempt) -->
-                <t t-if="order.ebm_taxbl_amt_a > 0">
+                <t t-if="order.ebm_taxbl_amt_a != 0">
                     <div class="d-flex justify-content-between">
                         <span>TOTAL A-EX</span>
                         <span><t t-esc="formatCurrency(order.ebm_taxbl_amt_a)"/></span>
@@ -163,14 +163,14 @@
                     <span><t t-esc="formatCurrency(order.ebm_tax_amt_b || 0)"/></span>
                 </div>
                 <!-- Category C (0%) -->
-                <t t-if="order.ebm_taxbl_amt_c > 0">
+                <t t-if="order.ebm_taxbl_amt_c != 0">
                     <div class="d-flex justify-content-between">
                         <span>TOTAL C-0%</span>
                         <span><t t-esc="formatCurrency(order.ebm_taxbl_amt_c)"/></span>
                     </div>
                 </t>
                 <!-- Category D (0%) -->
-                <t t-if="order.ebm_taxbl_amt_d > 0">
+                <t t-if="order.ebm_taxbl_amt_d != 0">
                     <div class="d-flex justify-content-between">
                         <span>TOTAL D-0%</span>
                         <span><t t-esc="formatCurrency(order.ebm_taxbl_amt_d)"/></span>
@@ -266,9 +266,14 @@
                 </div>
 
                 <div class="ebm-dashed"/>
-                <div class="ebm-text-center ebm-bold">THANK YOU</div>
-                <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
-                <div class="ebm-text-center">YOUR BEST STORE IN TOWN</div>
+                <t t-if="order.config.receipt_footer">
+                    <div class="ebm-text-center" style="white-space:pre-line;">
+                        <t t-esc="order.config.receipt_footer" />
+                    </div>
+                </t>
+                <t t-else="">
+                    <div class="ebm-text-center ebm-bold">THANK YOU</div>
+                </t>
                 <div class="ebm-text-center ebm-bold mt-2" style="font-size: 14px;">END OF LEGAL RECEIPT</div>
             </div>
         </xpath>

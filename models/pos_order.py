@@ -30,6 +30,7 @@ class PosOrder(models.Model):
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False)
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
     ebm_orig_rcpt_no = fields.Char(string='Original Receipt No.', readonly=True, copy=False)
+    ebm_purchase_code = fields.Char(string='EBM Purchase Code', help='RRA Purchase Code for B2B transactions')
     # Tax display fields — always stored as INCLUSIVE totals for the POS receipt.
     # (Separate from the VSDC taxblAmt* which may be exclusive depending on price_type.)
     ebm_taxbl_amt_a = fields.Float(string='EBM Incl Total A', readonly=True, copy=False, default=0.0)
@@ -246,6 +247,8 @@ class PosOrder(models.Model):
                     "Please ensure you use the 'Refund' button in the POS to select a valid, synced original transaction."
                 )
 
+        prc_code = (self.ebm_purchase_code or self.pos_reference or self.name or '').replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
+
         payload = {
             'invcNo': self.ebm_invoice_no, 
             'orgInvcNo': orig_invc_no,
@@ -256,8 +259,7 @@ class PosOrder(models.Model):
             'rcptTyCd': 'R' if is_refund else 'S',
             'salesTyCd': 'N',
             'pmtTyCd': pmt_cd,
-            'prcOrdCd': (self.pos_reference or self.name).replace('/', '').replace('-', '')[:6],
-            'custTin': (self.partner_id.vat if self.partner_id else '') or '',
+            'prcOrdCd': prc_code,
             'custNm': (self.partner_id.name if self.partner_id else 'Walk-in') or 'Walk-in',
             'custBhfId': '00', 'prchrAcptcYn': 'Y',
             'totItemCnt': len(item_list),
@@ -275,6 +277,10 @@ class PosOrder(models.Model):
             'modrNm': (self.env.user.name or 'System')[:20],
             'itemList': item_list,
         }
+
+        cust_tin = (self.partner_id.vat if self.partner_id else '').strip()
+        if cust_tin:
+            payload['custTin'] = cust_tin
 
         if is_refund:
             # RRA Requires a Refund Reason Code (01: Missing, 02: Spoiled, 03: Return, 04: Other)
@@ -412,13 +418,13 @@ class PosSession(models.Model):
             
         model_name = getattr(model, '_name', model)
         if model_name == 'res.company':
-            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status', 'ebm_training_mode'])
+            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status', 'ebm_training_mode', 'ebm_enforce_purchase_code'])
         elif model_name == 'pos.order':
             fields.extend([
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
                 'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date',
                 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_qr_url',
-                'ebm_orig_rcpt_no',
+                'ebm_orig_rcpt_no', 'ebm_purchase_code',
                 'ebm_taxbl_amt_a', 'ebm_tax_amt_a',
                 'ebm_taxbl_amt_b', 'ebm_tax_amt_b',
                 'ebm_taxbl_amt_c', 'ebm_tax_amt_c',

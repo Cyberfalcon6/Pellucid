@@ -1,9 +1,19 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.0.1',
+    'version': '3.0.3',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
+    'description': """
+    v3.0.3 Changes:
+    - Fixed Error 910: Walk-in (B2C) empty TIN conditionally omitted from payload
+    - Enforced 6-character padding for purchase codes (prcOrdCd)
+    - Dynamic POS Receipt Footer linked to POS Settings
+    - Real-time Stock Sync: Moved intercept to _action_done
+    - Fixed EBM PLU Report date window zero-record bug
+    - POS Receipt: Handled refund negative tax layouts natively
+    - Cleaned up hardcoded compliance metadata from public reports
+    """,
     'author': 'iConsult Ltd',
     'depends': ['base', 'account', 'stock', 'point_of_sale', 'purchase', 'web'],
     'data': [
@@ -34,6 +44,7 @@
         'views/ebm_daily_report_views.xml',
         'views/report_ebm_daily.xml',
         'wizard/ebm_plu_report_wizard_views.xml',
+        'wizard/ebm_purchase_code_wizard_views.xml',
         'views/report_ebm_plu.xml',
         'views/ebm_menu_views.xml',
     ],
@@ -47,6 +58,7 @@
             'rra_ebm_connector/static/src/js/pos_ebm.js',
             'rra_ebm_connector/static/src/xml/pos_receipt.xml',
             'rra_ebm_connector/static/src/xml/pos_navbar.xml',
+            'rra_ebm_connector/static/src/xml/ebm_purchase_code_dialog.xml',
         ],
     },
     'application': True,

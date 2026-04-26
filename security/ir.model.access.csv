@@ -17,3 +17,4 @@ access_ebm_daily_report_user,EBM Daily Report User,model_ebm_daily_report,accoun
 access_ebm_daily_report_manager,EBM Daily Report Manager,model_ebm_daily_report,account.group_account_manager,1,1,1,1
 access_ebm_plu_report_wizard_user,EBM PLU Report Wizard User,model_ebm_plu_report_wizard,account.group_account_user,1,1,1,0
 access_ebm_plu_report_wizard_manager,EBM PLU Report Wizard Manager,model_ebm_plu_report_wizard,account.group_account_manager,1,1,1,1
+access_ebm_purchase_code_wizard_user,EBM Purchase Code Wizard User,model_ebm_purchase_code_wizard,base.group_user,1,1,1,1

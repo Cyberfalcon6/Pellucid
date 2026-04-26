@@ -4,6 +4,41 @@ import { patch } from "@web/core/utils/patch";
 import { PosStore } from "@point_of_sale/app/services/pos_store";
 import { OrderReceipt } from "@point_of_sale/app/screens/receipt_screen/receipt/order_receipt";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
+import { Component, useState, useRef } from "@odoo/owl";
+import { Dialog } from "@web/core/dialog/dialog";
+
+/**
+ * ─────────────────────────────────────────────────────────────
+ *  EBM: B2B Purchase Code Dialog
+ *
+ *  Shown when a business customer (with a valid TIN) is
+ *  attached to a POS order and the ebm_enforce_purchase_code
+ *  setting is enabled.  The cashier must enter the RRA Purchase
+ *  Code before the VSDC signing step can proceed.
+ * ─────────────────────────────────────────────────────────────
+ */
+class EbmPurchaseCodeDialog extends Component {
+    static template = "rra_ebm_connector.EbmPurchaseCodeDialog";
+    static components = { Dialog };
+    static props = {
+        partnerName: String,
+        close: Function,
+    };
+
+    setup() {
+        this.state = useState({ code: "" });
+        this.inputRef = useRef("codeInput");
+    }
+
+    confirm() {
+        this.props.close({ confirmed: true, payload: { code: this.state.code } });
+    }
+
+    cancel() {
+        this.props.close({ confirmed: false, payload: { code: "" } });
+    }
+}
+
 
 /**
  * ─────────────────────────────────────────────────────────────
@@ -23,6 +58,18 @@ import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_valid
  * ─────────────────────────────────────────────────────────────
  */
 patch(OrderPaymentValidation.prototype, {
+    /**
+     * Identify a B2B customer — mirrors the server-side _is_ebm_b2b_customer() logic.
+     * Returns true if the partner is a company OR has a valid 9-digit TIN
+     * that is NOT the generic B2C placeholder (999999999).
+     */
+    _ebmIsB2BPartner(partner) {
+        if (!partner) return false;
+        const vat = (partner.vat || '').trim();
+        const isBiz = partner.is_company || (vat.length === 9 && /^\d{9}$/.test(vat));
+        return isBiz && vat !== '999999999';
+    },
+
     async afterOrderValidation(...args) {
         // Run original first (handles printing, preparation display, etc.)
         const result = await super.afterOrderValidation(...args);
@@ -34,6 +81,29 @@ patch(OrderPaymentValidation.prototype, {
 
             const order = this.order;
             if (!order) return result;
+
+            // ── B2B Purchase Code gate ────────────────────────────────────────
+            if (company.ebm_enforce_purchase_code) {
+                const partner = order.get_partner();
+                if (this._ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
+                    const { confirmed, payload } = await this.pos.dialog.add(
+                        EbmPurchaseCodeDialog,
+                        { partnerName: partner.name }
+                    );
+                    if (!confirmed || !payload.code) {
+                        // User cancelled — do not block order (it's already saved),
+                        // but warn; code will be missing from VSDC payload.
+                        console.warn("[EBM] B2B Purchase Code was not provided. VSDC may reject with error 881.");
+                    } else {
+                        order.ebm_purchase_code = payload.code.trim();
+                        // Persist to the server record so the queue picks it up
+                        await this.pos.orm.write('pos.order', [order.id], {
+                            ebm_purchase_code: order.ebm_purchase_code,
+                        });
+                        console.log("[EBM] Purchase Code saved:", order.ebm_purchase_code);
+                    }
+                }
+            }
 
             // The order must have been saved to the server already (integer ID).
             // If it's still a UUID string, it failed to sync — skip.
@@ -72,6 +142,7 @@ patch(OrderPaymentValidation.prototype, {
         return result;
     },
 });
+
 
 /**
  * ─────────────────────────────────────────────────────────────
