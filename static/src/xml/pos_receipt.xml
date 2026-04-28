@@ -28,15 +28,52 @@
                 }
                 .ebm-receipt-block { color: black; }
                 .ebm-header-block { order: -1; }
+                .ebm-items-block { order: 5; }
                 .ebm-totals-block { order: 10; }
                 .ebm-footer-block { order: 30; }
                 .ebm-text-center { text-align: center; }
                 .ebm-text-left   { text-align: left; }
                 .ebm-bold        { font-weight: bold; }
                 .ebm-dashed      { border-top: 1px dashed black; margin: 8px 0; }
+                
+                /* Item Line Formatting */
+                .ebm-item-line { 
+                    margin-bottom: 6px;
+                    text-align: left;
+                }
+                .ebm-item-name { 
+                    text-align: left; 
+                    white-space: pre-wrap; 
+                    word-wrap: break-word;
+                    margin-bottom: 2px;
+                    font-weight: normal;
+                }
+                .ebm-item-details {
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: flex-start;
+                    font-size: 11px;
+                    gap: 5px;
+                }
+                .ebm-item-qty-price {
+                    flex: 1;
+                    text-align: left;
+                    white-space: nowrap;
+                }
+                .ebm-item-total {
+                    flex: 0 0 auto;
+                    text-align: right;
+                    min-width: 100px;
+                    white-space: nowrap;
+                }
+                
                 img#posqrcode { display: none !important; }
                 .pos-receipt > div.gap-2.d-flex.flex-row.pt-3 {
                     display: none !important;
+                }
+                 .company-info {
+                    display: flex;
+                    justify-content: space-between;
                 }
             </style>
         </xpath>
@@ -44,31 +81,23 @@
         <!-- ── 2. Replace ReceiptHeader ── -->
         <xpath expr="//ReceiptHeader" position="replace">
             <div class="ebm-receipt-block ebm-header-block">
-                <div class="ebm-text-center mb-2">
-                    <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 40px; width: auto;" alt="RRA Logo"/>
-                </div>
-
-                <!-- ── VSDC Offline / EBM Pending Guard ── -->
-                <t t-if="order.ebm_status !== 'sent'">
-                    <div style="border: 3px solid red; padding: 12px; margin-bottom: 10px; text-align: center; background: #fff3f3;">
-                        <div style="font-size: 16px; font-weight: bold; color: red;">⚠ VSDC NOT CONFIRMED</div>
-                        <div style="font-size: 12px; margin-top: 6px; color: #333;">
-                            This transaction has not yet been signed by the VSDC.
-                        </div>
-                        <div style="font-size: 12px; color: #333; margin-top: 4px;">
-                            <strong>THIS IS NOT A LEGAL RECEIPT.</strong>
-                        </div>
-                        <div style="font-size: 11px; color: #666; margin-top: 6px;">
-                            Please wait — the signed receipt will appear automatically once the VSDC responds.
-                            If this persists, check the VSDC bridge status.
-                        </div>
+                <div class="company-info">
+                    <div class="ebm-text-center mb-2">
+                       <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 40px; width: auto;" alt="RRA Logo"/>
                     </div>
-                </t>
+                <div class="company-details">
+                    <div class="ebm-text-center ebm-bold"><t t-esc="order.company.name"/></div>
+                    <!-- Always show address — fall back to city or country to guarantee ≥ 3 lines -->
+                    <div class="ebm-text-center"><t t-esc="order.company.street or order.company.city or 'Rwanda'"/><t t-if="order.company.street and order.company.city">, <t t-esc="order.company.city"/></t></div>
+                    <div class="ebm-text-center">TIN: <t t-esc="order.company.vat or order.company.ebm_tin or ''"/></div>
+                    <t t-if="order.company.phone">
+                        <div class="ebm-text-center">Tel: <t t-esc="order.company.phone"/></div>
+                    </t>
 
-                <!-- ── Training Mode Banner ── -->
+                     <!-- ── Training Mode Banner ── -->
                 <t t-if="order.company.ebm_training_mode">
                     <div style="border: 3px solid orange; padding: 10px; margin-bottom: 10px; text-align: center; background: #fff8e1;">
-                        <div style="font-size: 15px; font-weight: bold; color: #e65100;">*** TRAINING MODE ***</div>
+                        <div style="font-size: 15px; font-weight: bold; color: #e65100;"> TRAINING MODE </div>
                         <div style="font-size: 11px; color: #333; margin-top: 4px;">THIS IS NOT A LEGAL RECEIPT</div>
                     </div>
                 </t>
@@ -76,35 +105,38 @@
                 <!-- ── Proforma Banner (draft / unpaid orders) ── -->
                 <t t-if="order.state === 'draft'">
                     <div style="border: 3px solid #555; padding: 10px; margin-bottom: 10px; text-align: center; background: #f5f5f5;">
-                        <div style="font-size: 15px; font-weight: bold; color: #333;">*** PROFORMA ***</div>
+                        <div style="font-size: 15px; font-weight: bold; color: #333;"> PROFORMA </div>
                         <div style="font-size: 11px; color: #555; margin-top: 4px;">THIS IS NOT AN ORIGINAL RECEIPT</div>
                     </div>
                 </t>
 
-                <div class="ebm-text-center ebm-bold mb-2">START OF LEGAL RECEIPT</div>
+                <!-- <div class="ebm-text-center ebm-bold mb-2">START OF LEGAL RECEIPT</div> -->
 
                 <!-- COPY: plain bold designation per spec -->
                 <t t-if="order.nb_print > 0">
                     <div class="ebm-text-center ebm-bold" style="font-size: 15px;">COPY</div>
+                    <!-- <div class="ebm-dashed"/> -->
+                </t>
+                </div>
+            
+               
+                <div class="ebm-text-center mb-2">
+                    <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="height: 40px; width: auto;" alt="RRA Logo"/>
+                </div>
+                
+                </div>
+
                     <div class="ebm-dashed"/>
-                </t>
 
-
-                <!-- Header: spec requires name + address + TIN (≥ 3 lines), TIN in first block -->
-                <div class="ebm-text-center ebm-bold"><t t-esc="order.company.name"/></div>
-                <!-- Always show address — fall back to city or country to guarantee ≥ 3 lines -->
-                <div class="ebm-text-left">Address: <t t-esc="order.company.street or order.company.city or 'Rwanda'"/><t t-if="order.company.street and order.company.city">, <t t-esc="order.company.city"/></t></div>
-                <div class="ebm-text-left">TIN: <t t-esc="order.company.vat or order.company.ebm_tin or ''"/></div>
-                <t t-if="order.company.phone">
-                    <div class="ebm-text-left">Tel: <t t-esc="order.company.phone"/></div>
-                </t>
                 <div class="ebm-text-center mt-1">Welcome to <t t-esc="order.company.name"/></div>
 
                 <t t-if="order.partner">
-                    <div class="ebm-dashed"/>
-                    <div class="ebm-text-left">Client: <t t-esc="order.partner.name"/></div>
+                    <div class="ebm-text-left">Client: <t t-esc="order.partner.name || 'Walk-in Customer'"/></div>
                     <t t-if="order.partner.vat">
                         <div class="ebm-text-left">Client TIN: <t t-esc="order.partner.vat"/></div>
+                    </t>
+                    <t t-else="">
+                        <div class="ebm-text-left">Client TIN: <t t-esc="'999999999'" /></div>
                     </t>
                     <t t-if="order.partner.phone">
                         <div class="ebm-text-left">Client Tel: <t t-esc="order.partner.phone"/></div>
@@ -140,6 +172,29 @@
             </div>
         </xpath>
 
+        <!-- ── 2.5 Render Order Items with Tax Codes ── -->
+        <!-- <xpath expr="//div[hasclass('before-footer')]" position="before">
+            <div class="ebm-receipt-block ebm-items-block">
+                <div class="ebm-dashed"/>
+                <t t-foreach="order.lines" t-as="line" t-key="line.id">
+                    <div class="ebm-item-line">
+                        <div class="ebm-item-name">
+                            <t t-esc="line.product_id.name"/>
+                        </div>
+                        <div class="ebm-item-details">
+                            <span class="ebm-item-qty-price">
+                                <t t-esc="line.qty"/>x<t t-esc="'     '"/><t t-esc="formatCurrency(line.price_unit)"/>
+                            </span>
+                            <span class="ebm-item-total">
+                                <t t-esc="formatCurrency(line.price_subtotal_incl)"/><t t-if="line.product_id.ebm_tax_category"><t t-esc="line.product_id.ebm_tax_category"/></t><t t-else=""><t t-if="line.tax_ids and line.tax_ids.length > 0"><t t-if="line.tax_ids[0].amount == 18">B</t><t t-elif="line.tax_ids[0].amount == 0"><t t-if="line.product_id.type == 'service'">A-EX</t><t t-else="">C</t></t><t t-else="">D</t></t><t t-else="">A-EX</t></t>
+                            </span>
+                        </div>
+                    </div>
+                </t>
+                <div class="ebm-dashed"/>
+            </div>
+        </xpath> -->
+
         <!-- ── 3. Totals & SDC & CIS Footer ── -->
         <xpath expr="//div[hasclass('before-footer')]" position="before">
             <div class="ebm-receipt-block ebm-totals-block">
@@ -153,6 +208,10 @@
                         <span><t t-esc="formatCurrency(order.ebm_taxbl_amt_a)"/></span>
                     </div>
                 </t>
+                <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
+                    <span>TOTAL </span>
+                    <span><t t-esc="order.currencyDisplayPriceIncl or formatCurrency(order.amount_total or 0)"/></span>
+                </div>
                 <!-- Category B (18% VAT) — ALWAYS printed per RRA spec, even when 0 -->
                 <div class="d-flex justify-content-between">
                     <span>TOTAL B-18%</span>
@@ -194,10 +253,7 @@
                     </t>
                 </t>
 
-                <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
-                    <span>TOTAL AMOUNT</span>
-                    <span><t t-esc="order.currencyDisplayPriceIncl or formatCurrency(order.amount_total or 0)"/></span>
-                </div>
+                
 
                 <div class="d-flex justify-content-between mt-1">
                     <span>ITEMS NUMBER</span>
@@ -210,17 +266,17 @@
                 <div class="ebm-text-center ebm-bold">SDC INFORMATION</div>
                 
                 <t t-if="order.ebm_vsdc_rcpt_date">
-                    <div class="d-flex justify-content-between">
-                        <span>Date</span>
-                        <t t-if="order.ebm_vsdc_rcpt_date.length == 14">
-                            <span><t t-esc="order.ebm_vsdc_rcpt_date.slice(6,8) + '/' + order.ebm_vsdc_rcpt_date.slice(4,6) + '/' + order.ebm_vsdc_rcpt_date.slice(0,4)"/></span>
-                            <span>Time</span>
-                            <span><t t-esc="order.ebm_vsdc_rcpt_date.slice(8,10) + ':' + order.ebm_vsdc_rcpt_date.slice(10,12) + ':' + order.ebm_vsdc_rcpt_date.slice(12,14)"/></span>
-                        </t>
-                        <t t-else="">
-                            <span><t t-esc="order.ebm_vsdc_rcpt_date"/></span>
-                        </t>
-                    </div>
+                    <t t-if="order.ebm_vsdc_rcpt_date.length == 14">
+                        <div class="d-flex justify-content-between">
+                            <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date.slice(6,8) + '/' + order.ebm_vsdc_rcpt_date.slice(4,6) + '/' + order.ebm_vsdc_rcpt_date.slice(0,4)"/></span>
+                            <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date.slice(8,10) + ':' + order.ebm_vsdc_rcpt_date.slice(10,12) + ':' + order.ebm_vsdc_rcpt_date.slice(12,14)"/></span>
+                        </div>
+                    </t>
+                    <t t-else="">
+                        <div class="d-flex justify-content-between">
+                            <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date"/></span>
+                        </div>
+                    </t>
                 </t>
 
                 <div class="d-flex justify-content-between">
@@ -234,11 +290,11 @@
                 </div>
 
                 <div class="mt-2 ebm-bold">Internal Data:</div>
-                <div class="ebm-text-center" style="word-break: break-all; font-size: 10px;">
+                <div class="ebm-text-left" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
                     <t t-esc="formatEbmString(order.ebm_intrl_data) or 'PENDING'"/>
                 </div>
-                <div class="mt-1 ebm-bold">Receipt Signature:</div>
-                <div class="ebm-text-center" style="word-break: break-all; font-size: 10px;">
+                <div class="ebm-bold">Receipt Signature:</div>
+                <div class="ebm-text-left" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
                     <t t-esc="formatEbmString(order.ebm_rcpt_sign) or 'PENDING'"/>
                 </div>
 
@@ -273,8 +329,9 @@
                 </t>
                 <t t-else="">
                     <div class="ebm-text-center ebm-bold">THANK YOU</div>
+                    <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
                 </t>
-                <div class="ebm-text-center ebm-bold mt-2" style="font-size: 14px;">END OF LEGAL RECEIPT</div>
+                <div class="ebm-text-center ebm-bold mt-1">END OF LEGAL RECEIPT</div>
             </div>
         </xpath>
     </t>
