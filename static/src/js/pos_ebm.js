@@ -188,6 +188,14 @@ patch(OrderReceipt.prototype, {
         return chunks ? chunks.join("-") : clean;
     },
 
+    formatEbmAmount(amount) {
+        const value = Number(amount);
+        if (Number.isNaN(value)) {
+            return "0.00";
+        }
+        return value.toFixed(2);
+    },
+
     /**
      * Returns tax categories (A, B, C, D) with taxable and tax amounts.
      * Primary source: order.prices.taxDetails (live Odoo 19 structure).
