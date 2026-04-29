@@ -196,6 +196,28 @@ patch(OrderReceipt.prototype, {
         return value.toFixed(2);
     },
 
+    getReceiptDate() {
+        const date = this.order.date_order;
+        if (!date) return "";
+        // Odoo 17+ uses Luxon
+        if (date.toFormat) {
+            return date.toFormat("dd/MM/yyyy");
+        }
+        // Fallback
+        const d = new Date(date);
+        return d.toLocaleDateString("en-GB");
+    },
+
+    getReceiptTime() {
+        const date = this.order.date_order;
+        if (!date) return "";
+        if (date.toFormat) {
+            return date.toFormat("HH:mm:ss");
+        }
+        const d = new Date(date);
+        return d.toLocaleTimeString("en-GB", { hour12: false });
+    },
+
     /**
      * Returns tax categories (A, B, C, D) with taxable and tax amounts.
      * Primary source: order.prices.taxDetails (live Odoo 19 structure).

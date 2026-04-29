@@ -34,7 +34,18 @@
                 .ebm-text-center { text-align: center; }
                 .ebm-text-left   { text-align: left; }
                 .ebm-bold        { font-weight: bold; }
-                .ebm-dashed      { border-top: 1px dashed black; margin: 8px 0; }
+                .ebm-dashed      { 
+                    border-top: 1px dashed black !important; 
+                    margin: 8px 0; 
+                    display: block;
+                    width: 100%;
+                    -webkit-print-color-adjust: exact;
+                    print-color-adjust: exact;
+                }
+                /* Robust Fix: Hide ALL default Odoo elements that are NOT our custom EBM blocks */
+                .pos-receipt > div:not(.ebm-receipt-block) {
+                    display: none !important;
+                }
                 
                 /* Item Line Formatting */
                 .ebm-item-line { 
@@ -141,19 +152,7 @@
                     <div class="ebm-text-center">Client Tel: <t t-esc="order.partner.phone"/></div>
                 </t>
                 <!-- Receipt Type / Transaction Type — only for REFUND or TRAINING mode -->
-                <t t-if="(order.amount_total and order.amount_total &lt; 0) or order.company.ebm_training_mode">
-                    <div class="d-flex justify-content-between">
-                        <span>Receipt Type</span>
-                        <span class="ebm-bold">
-                            <t t-if="order.nb_print > 0">COPY </t>
-                            <t t-esc="order.ebm_rcpt_ty or (order.amount_total and order.amount_total &lt; 0 ? 'REFUND' : 'SALE')"/>
-                        </span>
-                    </div>
-                    <div class="d-flex justify-content-between">
-                        <span>Transaction Type</span>
-                        <span class="ebm-bold"><t t-esc="order.company.ebm_training_mode ? 'TRAINING' : 'NORMAL'"/></span>
-                    </div>
-                </t>
+               
                 <div class="ebm-dashed"/>
 
                 <!-- REFUND section: shown for refund orders -->
@@ -173,7 +172,7 @@
         <!-- ── 2.5 Render Order Items with Tax Codes ── -->
         <xpath expr="//OrderDisplay" position="replace">
             <div class="ebm-receipt-block ebm-items-block">
-                <div class="ebm-dashed"/>
+               
                 <t t-foreach="order.lines" t-as="line" t-key="line.id">
                     <div class="ebm-item-line">
                         <div class="ebm-item-name">
@@ -210,8 +209,12 @@
         <!-- ── 3. Totals & SDC & CIS Footer ── -->
         <xpath expr="//div[hasclass('before-footer')]" position="before">
             <div class="ebm-receipt-block ebm-totals-block">
+              
                 <div class="ebm-dashed"/>
-
+                <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
+                    <span>TOTAL </span>
+                    <span><t t-esc="formatEbmAmount(order.amount_total || 0)"/></span>
+                </div>
                 <!-- Tax Breakdown — values computed server-side in _enqueue_pos_to_ebm -->
                 <!-- Category A (Exempt) -->
                 <t t-if="order.ebm_taxbl_amt_a != 0">
@@ -220,10 +223,7 @@
                         <span><t t-esc="formatEbmAmount(order.ebm_taxbl_amt_a)"/></span>
                     </div>
                 </t>
-                <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
-                    <span>TOTAL </span>
-                    <span><t t-esc="formatEbmAmount(order.amount_total || 0)"/></span>
-                </div>
+                
                 <!-- Category B (18% VAT) — ALWAYS printed per RRA spec, even when 0 -->
                 <div class="d-flex justify-content-between">
                     <span>TOTAL B-18%</span>
@@ -277,19 +277,10 @@
                 <!-- SDC Info (Defensive) -->
                 <div class="ebm-text-center ebm-bold">SDC INFORMATION</div>
                 
-                <t t-if="order.ebm_vsdc_rcpt_date">
-                    <t t-if="order.ebm_vsdc_rcpt_date.length == 14">
-                        <div class="d-flex justify-content-between">
-                            <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date.slice(6,8) + '/' + order.ebm_vsdc_rcpt_date.slice(4,6) + '/' + order.ebm_vsdc_rcpt_date.slice(0,4)"/></span>
-                            <span>Time: <t t-esc="order.ebm_vsdc_rcpt_date.slice(8,10) + ':' + order.ebm_vsdc_rcpt_date.slice(10,12) + ':' + order.ebm_vsdc_rcpt_date.slice(12,14)"/></span>
-                        </div>
-                    </t>
-                    <t t-else="">
-                        <div class="d-flex justify-content-between">
-                            <span>Date: <t t-esc="order.ebm_vsdc_rcpt_date"/></span>
-                        </div>
-                    </t>
-                </t>
+                <div class="d-flex justify-content-between">
+                    <span>Date: <t t-esc="getReceiptDate()"/></span>
+                    <span>Time: <t t-esc="getReceiptTime()"/></span>
+                </div>
 
                 <div class="d-flex justify-content-between">
                     <span>SDC ID</span>
@@ -341,7 +332,7 @@
                     </div>
                 </t>
                 <t t-else="">
-                    <div class="ebm-text-center ebm-bold">THANK YOU</div>
+                    <div class="ebm-text-center ebm-bold">THANK YOU!</div>
                     <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
                 </t>
                 <div class="ebm-text-center mt-1">Pellucid 3.0.3 Powered by EBM V2.1 RRA_VSDC</div>
