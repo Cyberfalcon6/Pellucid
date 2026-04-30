@@ -70,12 +70,15 @@ class AccountMove(models.Model):
         compute='_compute_ebm_payment_method_cd',
         store=False,
     )
+    def _default_ebm_sales_ty_cd(self):
+        return self.env.company.ebm_default_sales_ty_cd or 'N'
+
     ebm_sales_ty_cd = fields.Selection([
         ('N', 'Normal'),
         ('P', 'Proforma'),
         ('T', 'Training'),
         ('C', 'Copy'),
-    ], default='N', string='EBM Invoice Type', copy=False)
+    ], default=_default_ebm_sales_ty_cd, string='EBM Invoice Type', copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
@@ -99,6 +102,12 @@ class AccountMove(models.Model):
             sig = (rec.ebm_rcpt_sign or '').replace('-', '')
             rec.ebm_qr_url = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl}%23{sig}"
 
+    def get_formatted_ebm_hash(self, hash_str):
+        if not hash_str:
+            return ''
+        clean_str = hash_str.replace('-', '')
+        return '-'.join(clean_str[i:i+4] for i in range(0, len(clean_str), 4))
+
     def _is_ebm_b2b_customer(self):
         self.ensure_one()
         if not self.partner_id:
@@ -109,6 +118,22 @@ class AccountMove(models.Model):
         if vat == '999999999':
             is_b2b = False
         return is_b2b
+
+    def _check_ebm_stock_availability(self):
+        for move in self:
+            if move.move_type != 'out_invoice':
+                continue
+            required_qty = {}
+            for line in move.invoice_line_ids.filtered(
+                    lambda l: l.product_id and l.display_type == 'product' and l.product_id.type == 'product'):
+                required_qty[line.product_id.id] = required_qty.get(line.product_id.id, 0.0) + line.quantity
+            for product_id, qty in required_qty.items():
+                product = self.env['product.product'].browse(product_id)
+                if qty > product.qty_available:
+                    raise UserError(
+                        f"Cannot post invoice because '{product.display_name}' has insufficient stock "
+                        f"({product.qty_available} available, {qty} required). [RRA §7.30]"
+                    )
 
     def action_post(self):
         # Check B2B purchase code requirement before posting
@@ -124,20 +149,30 @@ class AccountMove(models.Model):
                         'target': 'new',
                         'context': {'default_move_id': move.id},
                     }
+            if company.ebm_enabled and company.ebm_initialized:
+                move._check_ebm_stock_availability()
 
         res = super().action_post()
         for move in self:
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized:
                 if move.move_type in ('out_invoice', 'out_refund') and company.ebm_auto_submit_sales:
+                    if move.move_type == 'out_invoice' and company.ebm_ask_sales_ty_before_submit:
+                        action = self.env.ref('rra_ebm_connector.action_ebm_sales_type_wizard').read()[0]
+                        action['context'] = {
+                            'default_move_id': move.id,
+                            'default_ebm_sales_ty_cd': move.ebm_sales_ty_cd or company.ebm_default_sales_ty_cd or 'N',
+                        }
+                        return action
                     queue_item = move._enqueue_to_ebm()
                     if queue_item:
-                        queue_item.action_process_queue()
-                        if queue_item.status != 'sent':
-                            raise UserError(
-                                "VSDC is disconnected or malfunctioning.\n\n"
-                                "The CIS must not be able to issue receipt of any type if not connected to VSDC unit. "
-                                "Invoice validation blocked."
+                        try:
+                            queue_item.write({'status': 'processing'})
+                            queue_item._dispatch_item()
+                        except Exception as e:
+                            _logger.warning(
+                                'EBM: synchronous dispatch failed for %s, '
+                                'will retry via queue. Error: %s', move.name, e
                             )
                 elif move.move_type in ('in_invoice', 'in_refund') and company.ebm_auto_submit_purchases:
                     move.action_confirm_ebm_purchase()
@@ -157,10 +192,26 @@ class AccountMove(models.Model):
             return
         company = self.company_id
 
-        # Fix H-11: Generate unique numeric invoice number if not already set
+        # Fix RRA §7.25.1: Use separate sequences for Sale (A/B RT compliance)
         if not self.ebm_invoice_no:
-            seq_code = 'ebm.invoice.no'
+            seq_code = 'ebm.invoice.sale.no'
+            if self.move_type in ('out_refund', 'in_refund'):
+                seq_code = 'ebm.invoice.refund.no'
             self.ebm_invoice_no = int(self.env['ir.sequence'].next_by_code(seq_code) or 0)
+
+        # RRA §7.30: Block receipt if stock is insufficient for storable products
+        if self.move_type == 'out_invoice':
+            required_qty = {}
+            for line in self.invoice_line_ids.filtered(
+                    lambda l: l.display_type == 'product' and l.product_id.type == 'product'):
+                required_qty[line.product_id.id] = required_qty.get(line.product_id.id, 0.0) + line.quantity
+            for product_id, qty in required_qty.items():
+                product = self.env['product.product'].browse(product_id)
+                if qty > product.qty_available:
+                    raise UserError(
+                        f"Cannot issue EBM receipt: '{product.display_name}' has insufficient stock "
+                        f"({product.qty_available} available, {qty} required). [RRA §7.30]"
+                    )
 
         # Validate that all products have EBM classification codes before queuing.
         # Empty itemClsCd causes the VSDC bridge to crash with a garbled response.

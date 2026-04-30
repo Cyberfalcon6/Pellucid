@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <data noupdate="1">
-        <record id="seq_ebm_invoice_no" model="ir.sequence">
-            <field name="name">EBM Continuous Invoice Number</field>
-            <field name="code">ebm.invoice.no</field>
+        <record id="seq_ebm_invoice_sale_no" model="ir.sequence">
+            <field name="name">EBM Sale Receipt Counter</field>
+            <field name="code">ebm.invoice.sale.no</field>
             <field name="prefix"></field>
             <field name="padding">1</field>
-            <field name="number_next">1000</field>
+            <field name="number_next">1</field>
+            <field name="number_increment">1</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <record id="seq_ebm_invoice_refund_no" model="ir.sequence">
+            <field name="name">EBM Refund Receipt Counter</field>
+            <field name="code">ebm.invoice.refund.no</field>
+            <field name="prefix"></field>
+            <field name="padding">1</field>
+            <field name="number_next">1</field>
             <field name="number_increment">1</field>
             <field name="company_id" eval="False"/>
         </record>

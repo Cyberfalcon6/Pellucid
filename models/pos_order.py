@@ -69,11 +69,28 @@ class PosOrder(models.Model):
             if order.state in ('paid', 'done', 'invoiced'):
                 company = order.company_id
                 if company.ebm_enabled and company.ebm_initialized:
+                    order._check_ebm_stock_availability()
                     try:
                         order._enqueue_pos_to_ebm()
                     except Exception as e:
                         _logger.warning('EBM POS enqueue failed for %s: %s', order.name, e)
         return orders
+
+    def _check_ebm_stock_availability(self):
+        for order in self:
+            if order.amount_total < 0:
+                continue
+            required_qty = {}
+            for line in order.lines.filtered(
+                    lambda l: l.product_id and l.product_id.type == 'product' and l.qty > 0):
+                required_qty[line.product_id.id] = required_qty.get(line.product_id.id, 0.0) + line.qty
+            for product_id, qty in required_qty.items():
+                product = self.env['product.product'].browse(product_id)
+                if qty > product.qty_available:
+                    raise UserError(
+                        f"Cannot confirm POS receipt because '{product.display_name}' has insufficient stock "
+                        f"({product.qty_available} available, {qty} required). [RRA §7.30]"
+                    )
 
     def write(self, vals):
         """
@@ -86,6 +103,10 @@ class PosOrder(models.Model):
         browser — the JS receipt template receives signed data on first render.
         No JS patching or extra RPC call is needed.
         """
+        if 'state' in vals and vals.get('state') in ('paid', 'done', 'invoiced'):
+            for order in self:
+                if order.company_id.ebm_enabled and order.company_id.ebm_initialized:
+                    order._check_ebm_stock_availability()
         res = super().write(vals)
         if vals.get('state') in ('paid', 'done', 'invoiced'):
             for order in self:
@@ -138,6 +159,9 @@ class PosOrder(models.Model):
         self.ensure_one()
         if not force and self.ebm_status in ('queued', 'sent'):
             return
+
+        if self.company_id.ebm_enabled and self.company_id.ebm_initialized:
+            self._check_ebm_stock_availability()
 
         # Warn about products missing EBM Item Class Code but DO NOT block the order.
         # Raising here gets silently caught by the write() try/except — the order would

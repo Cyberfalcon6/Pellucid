@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ebm_closing_stock_report_form" model="ir.ui.view">
+        <field name="name">ebm.stock.closing.report.form</field>
+        <field name="model">ebm.stock.closing.report</field>
+        <field name="arch" type="xml">
+            <form string="Closing Stock Report">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="report_date"/>
+                            <field name="company_id" invisible="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Closing Stock">
+                            <field name="line_ids" nolabel="1" readonly="1"/>
+                        </page>
+                    </notebook>
+                    <footer>
+                        <button name="action_compute" type="object" string="Compute Closing Stock" class="btn-primary"/>
+                        <button name="action_print" type="object" string="Print PDF" class="btn-secondary"/>
+                        <button string="Cancel" class="btn-secondary" special="cancel"/>
+                    </footer>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_ebm_closing_stock_report_line_tree" model="ir.ui.view">
+        <field name="name">ebm.stock.closing.report.line.list</field>
+        <field name="model">ebm.stock.closing.report.line</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="product_id"/>
+                <field name="item_cd"/>
+                <field name="current_qty"/>
+                <field name="qty_at_date"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_ebm_closing_stock_report" model="ir.actions.act_window">
+        <field name="name">Closing Stock Report</field>
+        <field name="res_model">ebm.stock.closing.report</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

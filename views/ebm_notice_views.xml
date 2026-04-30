@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ebm_notice_list" model="ir.ui.view">
+        <field name="name">ebm.notice.list</field>
+        <field name="model">ebm.notice</field>
+        <field name="arch" type="xml">
+            <list string="VSDC Notices">
+                <field name="company_id"/>
+                <field name="notice_dt"/>
+                <field name="notice_type"/>
+                <field name="notice_id"/>
+                <field name="summary"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ebm_notice_form" model="ir.ui.view">
+        <field name="name">ebm.notice.form</field>
+        <field name="model">ebm.notice</field>
+        <field name="arch" type="xml">
+            <form string="VSDC Notice">
+                <sheet>
+                    <!-- Header with company info -->
+                    <div class="alert alert-info" role="alert">
+                        <strong>Notice from RRA/VSDC</strong>
+                    </div>
+
+                    <!-- Notice details (metadata) -->
+                    <group>
+                        <group>
+                            <field name="company_id"/>
+                            <field name="notice_dt" string="Notice Date"/>
+                        </group>
+                        <group>
+                            <field name="notice_type" string="Type"/>
+                            <field name="notice_id" string="ID"/>
+                        </group>
+                    </group>
+
+                    <!-- Summary/Message - user-friendly content -->
+                    <group string="Notice" name="notice_content">
+                        <field name="summary" string="Subject" nolabel="0" class="o_text_overflow"/>
+                        <field name="message" nolabel="1" class="o_text_overflow" widget="text"/>
+                    </group>
+
+                    <!-- Technical details (collapsed by default for clarity) -->
+                    <separator string="Technical Information" class="mt-4"/>
+                    <group string="Raw Data" name="technical_data">
+                        <field name="message" nolabel="1" readonly="1" widget="char" string="Full Technical Payload"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ebm_notices" model="ir.actions.act_window">
+        <field name="name">VSDC Notices</field>
+        <field name="res_model">ebm.notice</field>
+        <field name="view_mode">list,form</field>
+        <field name="help">Browse notices returned by the VSDC bridge. Use the company filter to review notices for a specific EBM-enabled branch.</field>
+        <field name="context">{'default_company_id': False}</field>
+    </record>
+</odoo>

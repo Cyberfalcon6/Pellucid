@@ -39,6 +39,19 @@ class ResConfigSettings(models.TransientModel):
         readonly=False,
         string='EBM Environment',
     )
+    ebm_ask_sales_ty_before_submit = fields.Boolean(
+        related='company_id.ebm_ask_sales_ty_before_submit',
+        readonly=False,
+        string='Ask Receipt Type Before Auto-Submit',
+        help='If enabled, the system will prompt for Normal/Proforma/Training before automatically sending invoices to VSDC.',
+    )
+    ebm_default_sales_ty_cd = fields.Selection([
+        ('N', 'Normal'),
+        ('P', 'Proforma'),
+        ('T', 'Training'),
+    ], related='company_id.ebm_default_sales_ty_cd', readonly=False,
+        string='Default EBM Receipt Type',
+        help='Default receipt type assigned to newly created sales invoices.')
     ebm_initialized = fields.Boolean(
         related='company_id.ebm_initialized',
         readonly=True,

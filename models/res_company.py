@@ -105,6 +105,16 @@ class ResCompany(models.Model):
         string='EBM Training Mode',
         help='If enabled, all new sales will be submitted with status Training (salesTyCd: T).',
     )
+    ebm_default_sales_ty_cd = fields.Selection([
+        ('N', 'Normal'),
+        ('P', 'Proforma'),
+        ('T', 'Training'),
+    ], string='Default EBM Receipt Type', default='N', help='Default receipt type used for new sales invoices before any manual override.')
+    ebm_ask_sales_ty_before_submit = fields.Boolean(
+        string='Ask EBM Receipt Type Before Auto-Submit',
+        default=False,
+        help='Prompt the user for the EBM receipt type before automatically submitting a sales invoice to VSDC.',
+    )
     ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
     ebm_cis_version = fields.Char(
         string='CIS Software Version',

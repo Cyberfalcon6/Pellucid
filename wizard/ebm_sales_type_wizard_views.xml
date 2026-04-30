@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ebm_sales_type_wizard_form" model="ir.ui.view">
+        <field name="name">ebm.sales.type.wizard.form</field>
+        <field name="model">ebm.sales.type.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Choose EBM Receipt Type">
+                <group>
+                    <field name="move_id" readonly="1"/>
+                    <field name="ebm_sales_ty_cd" widget="radio"/>
+                </group>
+                <footer>
+                    <button string="Send to VSDC" type="object" name="action_send_to_vsdc" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ebm_sales_type_wizard" model="ir.actions.act_window">
+        <field name="name">Choose EBM Receipt Type</field>
+        <field name="res_model">ebm.sales.type.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="view_ebm_sales_type_wizard_form"/>
+        <field name="target">new</field>
+    </record>
+</odoo>

@@ -15,3 +15,4 @@ from . import stock_move
 from . import ebm_purchase_inbox
 from . import ebm_code
 from . import ebm_import_inbox
+from . import ebm_notice

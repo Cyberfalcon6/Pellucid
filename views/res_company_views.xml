@@ -40,6 +40,13 @@
                                         title="Verify EBM Status"
                                         help="Check the EBM server for the device status."
                                         string="Verify / Sync Status"/>
+                                <button name="action_fetch_ebm_notices"
+                                        type="object"
+                                        string="Fetch Notices"
+                                        class="btn-secondary"
+                                        icon="fa-bell"
+                                        invisible="ebm_initialized == False"
+                                        help="Retrieve the latest notices from the VSDC bridge for this company."/>
                             </div>  
                             <field name="ebm_enabled"/>
                             <field name="ebm_environment"/>
@@ -51,6 +58,8 @@
                             <field name="ebm_training_mode" widget="boolean_toggle"/>
                             <field name="ebm_cis_version"/>
                             <field name="ebm_opening_deposit"/>
+                            <field name="ebm_default_sales_ty_cd"/>
+                            <field name="ebm_ask_sales_ty_before_submit"/>
                             <div class="mt-3">
                                 <button name="action_reset_ebm_counter" type="object"
                                         string="Reset EBM Counter to 1" class="btn-warning"
@@ -67,6 +76,8 @@
                     <group string="Sync Info">
                         <field name="ebm_initialized" readonly="1"/>
                         <field name="ebm_last_sync_dt" readonly="1"/>
+                        <field name="ebm_sdc_id" readonly="1"/>
+                        <field name="ebm_mrc_no" readonly="1"/>
                         <field name="ebm_codes_sync_state" widget="badge"
                                decoration-success="ebm_codes_sync_state == 'idle'"
                                decoration-warning="ebm_codes_sync_state == 'syncing'"

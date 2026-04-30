@@ -17,4 +17,12 @@ access_ebm_daily_report_user,EBM Daily Report User,model_ebm_daily_report,accoun
 access_ebm_daily_report_manager,EBM Daily Report Manager,model_ebm_daily_report,account.group_account_manager,1,1,1,1
 access_ebm_plu_report_wizard_user,EBM PLU Report Wizard User,model_ebm_plu_report_wizard,account.group_account_user,1,1,1,0
 access_ebm_plu_report_wizard_manager,EBM PLU Report Wizard Manager,model_ebm_plu_report_wizard,account.group_account_manager,1,1,1,1
+#access_ebm_stock_closing_report_wizard_user,EBM Closing Stock Report Wizard User,model_ebm_stock_closing_report,account.group_account_user,1,1,1,0
+#access_ebm_stock_closing_report_wizard_manager,EBM Closing Stock Report Wizard Manager,model_ebm_stock_closing_report,account.group_account_manager,1,1,1,1
+#access_ebm_stock_closing_report_line_user,EBM Closing Stock Report Line User,model_ebm_stock_closing_report_line,account.group_account_user,1,1,1,0
+#access_ebm_stock_closing_report_line_manager,EBM Closing Stock Report Line Manager,model_ebm_stock_closing_report_line,account.group_account_manager,1,1,1,1
 access_ebm_purchase_code_wizard_user,EBM Purchase Code Wizard User,model_ebm_purchase_code_wizard,base.group_user,1,1,1,1
+access_ebm_notice_user,EBM Notice User,model_ebm_notice,base.group_user,1,0,0,0
+access_ebm_notice_manager,EBM Notice Manager,model_ebm_notice,account.group_account_manager,1,1,1,1
+access_ebm_sales_type_wizard_user,EBM Sales Type Wizard User,model_ebm_sales_type_wizard,base.group_user,1,1,1,1
+access_ebm_sales_type_wizard_manager,EBM Sales Type Wizard Manager,model_ebm_sales_type_wizard,account.group_account_manager,1,1,1,1
