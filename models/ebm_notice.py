@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+from datetime import datetime
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
@@ -17,8 +18,10 @@ class EbmNotice(models.Model):
     notice_id = fields.Char(string='Notice ID', index=True)
     notice_dt = fields.Datetime(string='Notice Date', index=True)
     notice_type = fields.Char(string='Notice Type')
-    summary = fields.Char(string='Summary')
-    message = fields.Text(string='Message')
+    summary = fields.Char(string='Title')
+    message = fields.Text(string='Content')
+    detail_url = fields.Char(string='Detail URL', readonly=True)
+    registrar_name = fields.Char(string='Issued By', readonly=True)
     payload_hash = fields.Char(string='Payload Hash', index=True, copy=False)
     payload_json = fields.Text(string='Raw Payload JSON', readonly=True)
 
@@ -34,16 +37,31 @@ class EbmNotice(models.Model):
         if existing:
             return existing
 
-        notice_id = str(notice_data.get('noticeId') or notice_data.get('id') or '')
-        notice_dt = notice_data.get('noticeDt') or notice_data.get('noticeDate') or notice_data.get('createdAt')
-        if notice_dt and isinstance(notice_dt, str):
-            try:
-                notice_dt = fields.Datetime.to_datetime(notice_dt)
-            except Exception:
-                notice_dt = False
+        # noticeNo / noticeId / id
+        notice_id = str(notice_data.get('noticeNo') or notice_data.get('noticeId') or notice_data.get('id') or '')
 
-        summary = notice_data.get('summary') or notice_data.get('noticeMsg') or notice_data.get('message') or notice_data.get('title') or notice_id or 'VSDC Notice'
-        message = notice_data.get('noticeMsg') or notice_data.get('message') or notice_data.get('detail') or json.dumps(notice_data, default=str)
+        # regDt is yyyyMMddHHmmss — parse it first, fall back to other date fields
+        notice_dt = False
+        reg_dt_str = notice_data.get('regDt') or ''
+        if reg_dt_str and len(reg_dt_str) >= 14:
+            try:
+                notice_dt = datetime.strptime(reg_dt_str[:14], '%Y%m%d%H%M%S')
+            except ValueError:
+                pass
+        if not notice_dt:
+            raw_dt = notice_data.get('noticeDt') or notice_data.get('noticeDate') or notice_data.get('createdAt')
+            if raw_dt and isinstance(raw_dt, str):
+                try:
+                    notice_dt = fields.Datetime.to_datetime(raw_dt)
+                except Exception:
+                    pass
+
+        summary = (notice_data.get('title') or notice_data.get('summary')
+                   or notice_data.get('noticeMsg') or notice_id or 'VSDC Notice')
+        message = (notice_data.get('cont') or notice_data.get('noticeMsg')
+                   or notice_data.get('message') or notice_data.get('detail') or '')
+        detail_url = notice_data.get('dtlUrl') or notice_data.get('detailUrl') or ''
+        registrar_name = notice_data.get('regrNm') or notice_data.get('registrarName') or ''
 
         return self.create({
             'company_id': company.id,
@@ -52,6 +70,8 @@ class EbmNotice(models.Model):
             'notice_type': notice_data.get('noticeType') or notice_data.get('type') or '',
             'summary': summary,
             'message': message,
+            'detail_url': detail_url,
+            'registrar_name': registrar_name,
             'payload_hash': payload_hash,
             'payload_json': payload_json,
         })
@@ -78,8 +98,16 @@ class ResCompany(models.Model):
         if not isinstance(notices, (list, tuple)):
             notices = [notices]
 
+        # Expand noticeList wrapper if the VSDC returns { "noticeList": [...] }
+        expanded = []
+        for item in notices:
+            if isinstance(item, dict) and 'noticeList' in item:
+                expanded.extend(item.get('noticeList') or [])
+            else:
+                expanded.append(item)
+
         created = 0
-        for notice_data in notices:
+        for notice_data in expanded:
             if not isinstance(notice_data, dict):
                 continue
             notice = self.env['ebm.notice'].sudo().create_from_vsdc(self, notice_data)

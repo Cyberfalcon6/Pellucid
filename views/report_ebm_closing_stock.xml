@@ -10,13 +10,12 @@
         <field name="binding_type">report</field>
         <field name="paperformat_id" ref="base.paperformat_euro"/>
     </record>
-
     <template id="report_ebm_closing_stock_template">
         <t t-call="web.html_container">
             <t t-call="web.external_layout">
                 <div class="page" style="color: #000; font-family: sans-serif;">
                     <div class="text-center mb-4">
-                        <h2>Closing Stock Report</h2>
+                        <h2>Closing Sock Report</h2>
                     </div>
                     <div class="row mb-4">
                         <div class="col-6">

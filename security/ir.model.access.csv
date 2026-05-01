@@ -11,6 +11,8 @@ access_ebm_purchase_inbox_user,EBM Purchase Inbox User,model_ebm_purchase_inbox,
 access_ebm_purchase_inbox_manager,EBM Purchase Inbox Manager,model_ebm_purchase_inbox,account.group_account_manager,1,1,1,1
 access_ebm_import_inbox_user,EBM Import Inbox User,model_ebm_import_inbox,account.group_account_user,1,1,1,0
 access_ebm_import_inbox_manager,EBM Import Inbox Manager,model_ebm_import_inbox,account.group_account_manager,1,1,1,1
+access_ebm_vsdc_item_user,EBM VSDC Item User,model_ebm_vsdc_item,account.group_account_user,1,0,0,0
+access_ebm_vsdc_item_manager,EBM VSDC Item Manager,model_ebm_vsdc_item,account.group_account_manager,1,1,1,1
 access_ebm_code_user,EBM Standard Code User,model_ebm_code,base.group_user,1,0,0,0
 access_ebm_code_manager,EBM Standard Code Manager,model_ebm_code,account.group_account_manager,1,1,1,1
 access_ebm_daily_report_user,EBM Daily Report User,model_ebm_daily_report,account.group_account_user,1,1,1,0

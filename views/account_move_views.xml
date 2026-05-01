@@ -50,6 +50,8 @@
                                    invisible="move_type not in ['out_invoice']"/>
                             <field name="ebm_invoice_no"
                                    invisible="not ebm_invoice_no"/>
+                            <field name="ebm_print_count"
+                                   invisible="ebm_status != 'sent'"/>
                             <field name="ebm_refund_reason"
                                    invisible="move_type not in ['out_refund','in_refund']"/>
                             <field name="ebm_last_error"

@@ -3,8 +3,10 @@
 import { patch } from "@web/core/utils/patch";
 import { PosStore } from "@point_of_sale/app/services/pos_store";
 import { OrderReceipt } from "@point_of_sale/app/screens/receipt_screen/receipt/order_receipt";
+import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
+import { PosOrder } from "@point_of_sale/app/models/pos_order";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
-import { Component, useState, useRef } from "@odoo/owl";
+import { Component, useState, useRef, reactive } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 
 /**
@@ -38,6 +40,62 @@ class EbmPurchaseCodeDialog extends Component {
         this.props.close({ confirmed: false, payload: { code: "" } });
     }
 }
+
+class EbmReceiptTypeDialog extends Component {
+    static template = "rra_ebm_connector.EbmReceiptTypeDialog";
+    static components = { Dialog };
+    static props = {
+        currentType: String,
+        close: Function,
+    };
+
+    setup() {
+        this.state = useState({ type: this.props.currentType || "N" });
+    }
+
+    select(type) {
+        this.state.type = type;
+    }
+
+    confirm() {
+        this.props.close({ confirmed: true, payload: { type: this.state.type } });
+    }
+
+    cancel() {
+        this.props.close({ confirmed: false, payload: { type: this.props.currentType || "N" } });
+    }
+}
+
+patch(PosOrder.prototype, {
+    setup(...args) {
+        super.setup(...args);
+        const vals = args[0] || {};
+        this.ebm_sales_ty_cd = vals.ebm_sales_ty_cd || "N";
+    },
+});
+
+patch(PaymentScreen.prototype, {
+    async openReceiptTypeDialog() {
+        const order = this.currentOrder;
+        if (!order) return;
+
+        const { confirmed, payload } = await this.dialog.add(EbmReceiptTypeDialog, {
+            currentType: order.ebm_sales_ty_cd || "N",
+        });
+        if (!confirmed) {
+            return;
+        }
+
+        const ebmType = payload.type || "N";
+        order.ebm_sales_ty_cd = ebmType;
+
+        if (typeof order.id === "number") {
+            await this.pos.orm.write("pos.order", [order.id], {
+                ebm_sales_ty_cd: order.ebm_sales_ty_cd,
+            });
+        }
+    },
+});
 
 
 /**
@@ -147,31 +205,72 @@ patch(OrderPaymentValidation.prototype, {
 /**
  * ─────────────────────────────────────────────────────────────
  *  EBM: VSDC heartbeat monitor on PosStore
+ *
+ *  Uses a reactive() object so OWL templates update immediately
+ *  when connectivity changes — direct property assignment on a
+ *  plain model record isn't guaranteed to trigger re-renders.
+ *
+ *  Polling is adaptive:
+ *    • Online  → check every 30 s (low overhead)
+ *    • Offline → check every 15 s (recover quickly)
  * ─────────────────────────────────────────────────────────────
  */
 patch(PosStore.prototype, {
+    async setup() {
+        // Declare reactive state BEFORE super so templates can bind on first render.
+        this.ebmState = reactive({ vsdcStatus: 'unknown', checking: false });
+        this._vsdcPollTimer = null;
+
+        const res = await super.setup(...arguments);
+
+        if (this.company.ebm_enabled) {
+            await this.refreshVsdcStatus();   // immediate first check
+            this._scheduleVsdcPoll();
+        }
+
+        return res;
+    },
+
+    _scheduleVsdcPoll() {
+        clearTimeout(this._vsdcPollTimer);
+        const delay = this.ebmState.vsdcStatus === 'online' ? 30_000 : 15_000;
+        this._vsdcPollTimer = setTimeout(async () => {
+            await this.refreshVsdcStatus();
+            if (this.company.ebm_enabled) this._scheduleVsdcPoll();
+        }, delay);
+    },
+
     async refreshVsdcStatus() {
         if (!this.company.ebm_enabled) return;
+        if (this.ebmState.checking) return;   // prevent concurrent pings
+
+        const prev = this.ebmState.vsdcStatus;
+        this.ebmState.checking = true;
+
         try {
             const companyId = this.config.company_id[0];
             await this.orm.call("res.company", "action_vsdc_heartbeat", [[companyId]]);
-            const data = await this.orm.read("res.company", [companyId], ["ebm_vsdc_status"]);
-            if (data && data[0]) {
-                this.company.ebm_vsdc_status = data[0].ebm_vsdc_status;
-            }
-        } catch (error) {
-            console.error("VSDC Heartbeat error:", error);
-            this.company.ebm_vsdc_status = 'offline';
-        }
-    },
+            const rows = await this.orm.read("res.company", [companyId], ["ebm_vsdc_status"]);
+            const next = rows?.[0]?.ebm_vsdc_status || 'offline';
+            this.ebmState.vsdcStatus = next;
 
-    async setup() {
-        const res = await super.setup(...arguments);
-        if (this.company.ebm_enabled) {
-            setInterval(() => this.refreshVsdcStatus(), 30000);
-            this.refreshVsdcStatus();
+            if (prev !== 'online' && next === 'online') {
+                this.notification.add(
+                    'EBM connection restored — receipts will be signed normally.',
+                    { type: 'success', sticky: false }
+                );
+            }
+        } catch (_err) {
+            this.ebmState.vsdcStatus = 'offline';
+            if (prev === 'online') {
+                this.notification.add(
+                    'EBM VSDC is unreachable. Receipts will print as PENDING and be signed automatically once connectivity is restored.',
+                    { type: 'warning', sticky: true }
+                );
+            }
+        } finally {
+            this.ebmState.checking = false;
         }
-        return res;
     },
 });
 

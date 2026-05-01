@@ -38,11 +38,18 @@ class EbmClosingStockReport(models.TransientModel):
         self.ensure_one()
         date_to_dt = datetime.datetime.combine(self.report_date, datetime.time.max)
 
+        # Include products that are either company-specific or shared (company_id=False).
+        # Filtering company_id = X alone excludes all shared products, returning nothing.
         product_domain = [
-            ('product_tmpl_id.ebm_item_cd', '!=', False),
+            ('product_tmpl_id.ebm_item_cd', 'not in', [False, '']),
+            ('type', '=', 'product'),  # storable only — services have no stock
+            '|',
             ('product_tmpl_id.company_id', '=', self.company_id.id),
+            ('product_tmpl_id.company_id', '=', False),
         ]
-        products = self.env['product.product'].search(product_domain)
+        products = self.env['product.product'].with_context(
+            force_company=self.company_id.id
+        ).search(product_domain)
 
         future_moves = self.env['stock.move'].search([
             ('state', '=', 'done'),

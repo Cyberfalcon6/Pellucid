@@ -80,6 +80,13 @@
         action="action_ebm_product_list"
         sequence="10"/>
 
+    <menuitem
+        id="menu_rra_ebm_vsdc_items"
+        name="VSDC Items"
+        parent="menu_rra_ebm_products"
+        action="action_ebm_vsdc_items"
+        sequence="20"/>
+
     <!-- ── EBM Reports ───────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_reports"

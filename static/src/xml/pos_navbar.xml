@@ -2,13 +2,36 @@
 <templates id="template" xml:space="preserve">
     <t t-name="rra_ebm_connector.Navbar" t-inherit="point_of_sale.Navbar" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('status-buttons')]" position="inside">
-            <div t-if="pos.company.ebm_enabled" class="oe_status btn btn-light btn-lg lh-lg h-100 pe-auto" 
-                 t-on-click="() => this.pos.refreshVsdcStatus()"
-                 t-att-title="pos.company.ebm_vsdc_status === 'online' ? 'VSDC Bridge is Online' : 'VSDC Bridge is OFFLINE'">
-                <div class="fa fa-fw fa-heartbeat" 
-                     t-att-class="{'text-success': pos.company.ebm_vsdc_status === 'online', 'text-danger': pos.company.ebm_vsdc_status !== 'online'}"/>
-                <span t-if="!ui.isSmall" class="ms-1" style="font-size: 10px;">VSDC</span>
-            </div>
+            <t t-if="pos.company.ebm_enabled">
+                <t t-set="vs" t-value="pos.ebmState.vsdcStatus"/>
+                <div class="oe_status btn btn-light btn-lg lh-lg h-100 pe-auto ebm-status-btn"
+                     t-on-click="() => this.pos.refreshVsdcStatus()"
+                     t-att-title="vs === 'online'    ? 'VSDC Online — click to refresh'
+                                : vs === 'offline'   ? 'VSDC OFFLINE — click to retry'
+                                : pos.ebmState.checking ? 'Checking VSDC connectivity…'
+                                : 'VSDC status unknown — click to check'">
+                    <!-- Coloured dot -->
+                    <span class="ebm-status-dot"
+                          t-att-class="{
+                              'ebm-dot-online':   vs === 'online',
+                              'ebm-dot-offline':  vs === 'offline',
+                              'ebm-dot-checking': pos.ebmState.checking,
+                              'ebm-dot-unknown':  vs === 'unknown' and !pos.ebmState.checking
+                          }"/>
+                    <!-- Label always visible -->
+                    <span class="ebm-status-label ms-1">EBM</span>
+                    <!-- Status word — hidden on very small screens -->
+                    <t t-if="!ui.isSmall">
+                        <span class="ebm-status-sub ms-1"
+                              t-att-style="vs === 'offline' ? 'color:#dc3545;' : ''">
+                            <t t-esc="pos.ebmState.checking ? '…'
+                                    : vs === 'online'  ? 'ONLINE'
+                                    : vs === 'offline' ? 'OFFLINE'
+                                    : '?'" />
+                        </span>
+                    </t>
+                </div>
+            </t>
         </xpath>
     </t>
 </templates>

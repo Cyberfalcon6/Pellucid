@@ -39,6 +39,7 @@
         'views/ebm_dashboard_views.xml',
         'views/ebm_purchase_inbox_views.xml',
         'views/ebm_import_inbox_views.xml',
+        'views/ebm_vsdc_item_views.xml',
         'views/ebm_code_views.xml',
         'wizard/ebm_init_wizard_views.xml',
         'wizard/ebm_sync_codes_wizard_views.xml',
@@ -59,6 +60,7 @@
             'rra_ebm_connector/static/src/xml/ebm_dashboard.xml',
         ],
         'point_of_sale._assets_pos': [
+            'rra_ebm_connector/static/src/css/pos_ebm.css',
             'rra_ebm_connector/static/src/js/pos_ebm.js',
             'rra_ebm_connector/static/src/xml/pos_receipt.xml',
             'rra_ebm_connector/static/src/xml/pos_navbar.xml',

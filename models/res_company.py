@@ -116,6 +116,16 @@ class ResCompany(models.Model):
         help='Prompt the user for the EBM receipt type before automatically submitting a sales invoice to VSDC.',
     )
     ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
+
+    # ─── Sequence Counters (seeded from initialization response) ─────────────
+
+    last_sale_invc_no = fields.Integer(string='Last Sale Invoice No', default=0)
+    last_sale_rcpt_no = fields.Integer(string='Last Sale Receipt No', default=0)
+    last_pchs_invc_no = fields.Integer(string='Last Purchase Invoice No', default=0)
+    last_train_invc_no = fields.Integer(string='Last Training Invoice No', default=0)
+    last_profrm_invc_no = fields.Integer(string='Last Proforma Invoice No', default=0)
+    last_copy_invc_no = fields.Integer(string='Last Copy Invoice No', default=0)
+
     ebm_cis_version = fields.Char(
         string='CIS Software Version',
         default='3.0.0',
@@ -211,6 +221,23 @@ class ResCompany(models.Model):
             device_serial=self.ebm_device_serial or '',
             timeout=timeout,
         )
+
+    # ─── Sequence Counter ────────────────────────────────────────────────────
+
+    def _next_ebm_counter(self, field_name):
+        """Atomically increment a company-level EBM sequence counter and return the new value.
+
+        Raw SQL UPDATE ... RETURNING guarantees no two concurrent transactions receive
+        the same invcNo, regardless of Odoo ORM cache state.
+        """
+        self.ensure_one()
+        self.env.cr.execute(
+            f'UPDATE res_company SET {field_name} = {field_name} + 1 WHERE id = %s RETURNING {field_name}',
+            [self.id],
+        )
+        row = self.env.cr.fetchone()
+        self.invalidate_recordset([field_name])
+        return row[0] if row else 1
 
     # ─── Branch Sync Actions ─────────────────────────────────────────────────
 
@@ -385,7 +412,16 @@ class ResCompany(models.Model):
             )
             raise UserError(str(e))
 
-        self.write({'ebm_initialized': True})
+        init_data = result.get('data') or {}
+        counter_vals = {
+            'last_sale_invc_no': init_data.get('lastSaleInvcNo') or self.last_sale_invc_no,
+            'last_sale_rcpt_no': init_data.get('lastSaleRcptNo') or self.last_sale_rcpt_no,
+            'last_pchs_invc_no': init_data.get('lastPchsInvcNo') or self.last_pchs_invc_no,
+            'last_train_invc_no': init_data.get('lastTrainInvcNo') or self.last_train_invc_no,
+            'last_profrm_invc_no': init_data.get('lastProfrmInvcNo') or self.last_profrm_invc_no,
+            'last_copy_invc_no': init_data.get('lastCopyInvcNo') or self.last_copy_invc_no,
+        }
+        self.write({'ebm_initialized': True, **counter_vals})
         self.env['ebm.log'].sudo().create_log(
             company=self,
             operation='initialization',
@@ -415,6 +451,15 @@ class ResCompany(models.Model):
                 'ebm_intrl_key': init_data.get('intrlKey'),
                 'ebm_sign_key': init_data.get('signKey'),
                 'ebm_initialized': True,
+                # Seed sequence counters — VSDC returns last-used values so the
+                # device continues from the correct position after re-initialization.
+                # Only overwrite if the response carries a non-zero value.
+                'last_sale_invc_no': init_data.get('lastSaleInvcNo') or self.last_sale_invc_no,
+                'last_sale_rcpt_no': init_data.get('lastSaleRcptNo') or self.last_sale_rcpt_no,
+                'last_pchs_invc_no': init_data.get('lastPchsInvcNo') or self.last_pchs_invc_no,
+                'last_train_invc_no': init_data.get('lastTrainInvcNo') or self.last_train_invc_no,
+                'last_profrm_invc_no': init_data.get('lastProfrmInvcNo') or self.last_profrm_invc_no,
+                'last_copy_invc_no': init_data.get('lastCopyInvcNo') or self.last_copy_invc_no,
             })
             
             # log full result for auditing (crucial if keys are ever lost)
@@ -454,15 +499,19 @@ class ResCompany(models.Model):
         NOT affected — only future invoice numbers will start from 1.
         """
         self.ensure_one()
-        seq = self.env['ir.sequence'].sudo().search(
-            [('code', '=', 'ebm.invoice.no')], limit=1
-        )
-        if not seq:
-            raise UserError(
-                'EBM Invoice Sequence (ebm.invoice.no) not found. '
-                'Please reinstall the module or create the sequence manually.'
-            )
-        seq.sudo().write({'number_next_actual': 1})
+        self.write({
+            'last_sale_invc_no': 0,
+            'last_sale_rcpt_no': 0,
+            'last_pchs_invc_no': 0,
+            'last_train_invc_no': 0,
+            'last_profrm_invc_no': 0,
+            'last_copy_invc_no': 0,
+        })
+        # Also reset legacy ir.sequence records for backward compatibility
+        for seq_code in ('ebm.invoice.no', 'ebm.invoice.sale.no', 'ebm.invoice.refund.no'):
+            seq = self.env['ir.sequence'].sudo().search([('code', '=', seq_code)], limit=1)
+            if seq:
+                seq.sudo().write({'number_next_actual': 1})
         self.env['ebm.log'].sudo().create_log(
             company=self,
             operation='counter_reset',

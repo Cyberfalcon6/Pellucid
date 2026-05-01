@@ -109,10 +109,21 @@
                                     <div><t t-esc="doc.company_id.street or doc.company_id.city or 'Rwanda'"/></div>
                                     <div>TIN: <t t-esc="doc.company_id.vat or doc.company_id.ebm_tin or ''"/></div>
                                     <t t-if="doc.company_id.phone"><div>Tel: <t t-esc="doc.company_id.phone"/></div></t>
-                                    <t t-if="doc.ebm_sales_ty_cd == 'T'">TRAINING MODE</t>
-                                    <t t-if="doc.ebm_sales_ty_cd == 'P'">PROFORMA</t>
-                                    <t t-if="doc.ebm_sales_ty_cd == 'C'">COPY</t>
-                                </td>
+                                    
+                                    <!-- Receipt type combination code: SalesType + ReceiptType (e.g. NS, CS, TR) -->
+                                    <t t-set="is_ebm_copy" t-value="doc.ebm_sales_ty_cd == 'C' or (doc.ebm_sales_ty_cd in ('N', False, '') and doc.ebm_print_count &gt; 0)"/>
+                                    <t t-set="rcpt_ty_cd" t-value="'R' if doc.move_type in ('out_refund', 'in_refund') else 'S'"/>
+                                    <t t-set="sale_ty_cd" t-value="'C' if is_ebm_copy else (doc.ebm_sales_ty_cd or 'N')"/>
+                                    <t t-set="type_combo" t-value="sale_ty_cd + rcpt_ty_cd"/>
+                                    <t t-if="doc.ebm_sales_ty_cd == 'T'">
+                                        <div style="font-weight: bold; font-size: 13px; margin-top: 4px;">TRAINING MODE</div>
+                                    </t>
+                                    <t t-elif="doc.ebm_sales_ty_cd == 'P'">
+                                        <div style="font-weight: bold; font-size: 13px; margin-top: 4px;">PROFORMA</div>
+                                    </t>
+                                    <t t-elif="is_ebm_copy">
+                                        <div style="font-weight: bold; font-size: 13px; margin-top: 4px;">COPY</div>
+                                    </t>
                                 </td>
                                 <td style="width: 20%; text-align: right; vertical-align: middle;">
                                     <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="max-height: 40px; width: auto;" alt="EBM Checkmark" />
@@ -226,12 +237,16 @@
                             </tr>
                         </table>
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
-                        <t t-if="doc.ebm_sales_ty_cd != 'N'">
-                            <div style="text-align: center; font-weight: bold; font-size: 13px; margin: 6px 0;">
-                                <t t-if="doc.ebm_sales_ty_cd == 'T'">TRAINING MODE</t>
-                                <t t-elif="doc.ebm_sales_ty_cd == 'P'">PROFORMA</t>
-                                <t t-elif="doc.ebm_sales_ty_cd == 'C'">COPY</t>
-                            </div>
+                        <t t-if="doc.ebm_sales_ty_cd == 'T'">
+                            <div style="text-align: center; font-weight: bold; font-size: 13px; margin: 6px 0;">TRAINING MODE</div>
+                            <div style="border-top: 1px dashed black; margin: 6px 0; width: 100%;"></div>
+                        </t>
+                        <t t-elif="doc.ebm_sales_ty_cd == 'P'">
+                            <div style="text-align: center; font-weight: bold; font-size: 13px; margin: 6px 0;">PROFORMA</div>
+                            <div style="border-top: 1px dashed black; margin: 6px 0; width: 100%;"></div>
+                        </t>
+                        <t t-elif="is_ebm_copy">
+                            <div style="text-align: center; font-weight: bold; font-size: 13px; margin: 6px 0;">COPY</div>
                             <div style="border-top: 1px dashed black; margin: 6px 0; width: 100%;"></div>
                         </t>
 
@@ -254,7 +269,7 @@
                             </tr>
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
-                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or 'PENDING'" /></td>
+                                <td style="text-align: right; font-weight: bold;"><t t-esc="(doc.ebm_rcpt_no.rsplit(' ', 1)[0] + ' ' + type_combo) if (is_ebm_copy and doc.ebm_rcpt_no) else (doc.ebm_rcpt_no or 'PENDING')" /></td>
                             </tr>
                         </table>
                         <div style="text-align: center; font-weight: bold; margin-top: 8px;">Internal Data:</div>
@@ -277,7 +292,7 @@
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
-                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or doc.name.split('-')[-1].strip() if doc.name else ''" /></td>
+                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or ''" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left;">DATE: <t t-esc="local_dt_footer.strftime('%d/%m/%Y')" /></td>
@@ -293,6 +308,9 @@
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
                         <div style="text-align: center; margin-top: 4px;">Pellucid 3.0.3 Powered by EBM V2.1 RRA_VSDC</div>
+                        
+                        <!-- Record the print event to track COPY status -->
+                        <t t-set="dummy" t-value="doc.action_record_ebm_print()"/>
 
                     </div>
                 </div>
@@ -320,9 +338,21 @@
                                     <div><t t-esc="doc.company_id.street or doc.company_id.city or 'Rwanda'"/></div>
                                     <div>TIN: <t t-esc="doc.company_id.vat or doc.company_id.ebm_tin or ''"/></div>
                                     <t t-if="doc.company_id.phone"><div>Tel: <t t-esc="doc.company_id.phone"/></div></t>
-                                    <t t-if="doc.ebm_sales_ty_cd == 'T'">TRAINING MODE</t>
-                                    <t t-if="doc.ebm_sales_ty_cd == 'P'">PROFORMA</t>
-                                    <t t-if="doc.ebm_sales_ty_cd == 'C'">COPY</t>
+                                    
+                                    <!-- Receipt type combination code: SalesType + ReceiptType (e.g. NS, CS, TR) -->
+                                    <t t-set="is_ebm_copy" t-value="doc.ebm_sales_ty_cd == 'C' or (doc.ebm_sales_ty_cd in ('N', False, '') and doc.ebm_print_count &gt; 0)"/>
+                                    <t t-set="rcpt_ty_cd" t-value="'R' if doc.move_type in ('out_refund', 'in_refund') else 'S'"/>
+                                    <t t-set="sale_ty_cd" t-value="'C' if is_ebm_copy else (doc.ebm_sales_ty_cd or 'N')"/>
+                                    <t t-set="type_combo" t-value="sale_ty_cd + rcpt_ty_cd"/>
+                                    <t t-if="doc.ebm_sales_ty_cd == 'T'">
+                                        <div style="font-weight: bold; font-size: 11px; margin-top: 2px;">TRAINING MODE</div>
+                                    </t>
+                                    <t t-elif="doc.ebm_sales_ty_cd == 'P'">
+                                        <div style="font-weight: bold; font-size: 11px; margin-top: 2px;">PROFORMA</div>
+                                    </t>
+                                    <t t-elif="is_ebm_copy">
+                                        <div style="font-weight: bold; font-size: 11px; margin-top: 2px;">COPY</div>
+                                    </t>
                                 </td>
                                 <td style="width: 20%; text-align: right; vertical-align: middle;">
                                     <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="max-height: 25px; width: auto;" alt="EBM Checkmark" />
@@ -436,12 +466,16 @@
                             </tr>
                         </table>
                         <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
-                        <t t-if="doc.ebm_sales_ty_cd != 'N'">
-                            <div style="text-align: center; font-weight: bold; font-size: 11px; margin: 5px 0;">
-                                <t t-if="doc.ebm_sales_ty_cd == 'T'">TRAINING MODE</t>
-                                <t t-elif="doc.ebm_sales_ty_cd == 'P'">PROFORMA</t>
-                                <t t-elif="doc.ebm_sales_ty_cd == 'C'">COPY</t>
-                            </div>
+                        <t t-if="doc.ebm_sales_ty_cd == 'T'">
+                            <div style="text-align: center; font-weight: bold; font-size: 11px; margin: 5px 0;">TRAINING MODE</div>
+                            <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
+                        </t>
+                        <t t-elif="doc.ebm_sales_ty_cd == 'P'">
+                            <div style="text-align: center; font-weight: bold; font-size: 11px; margin: 5px 0;">PROFORMA</div>
+                            <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
+                        </t>
+                        <t t-elif="is_ebm_copy">
+                            <div style="text-align: center; font-weight: bold; font-size: 11px; margin: 5px 0;">COPY</div>
                             <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
                         </t>
 
@@ -464,7 +498,7 @@
                             </tr>
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
-                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or 'PENDING'" /></td>
+                                <td style="text-align: right; font-weight: bold;"><t t-esc="(doc.ebm_rcpt_no.rsplit(' ', 1)[0] + ' ' + type_combo) if (is_ebm_copy and doc.ebm_rcpt_no) else (doc.ebm_rcpt_no or 'PENDING')" /></td>
                             </tr>
                         </table>
                         <div style="text-align: center; font-weight: bold; margin-top: 4px;">Internal Data:</div>
@@ -487,7 +521,7 @@
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
-                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or doc.name.split('-')[-1].strip() if doc.name else ''" /></td>
+                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or ''" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left;">DATE: <t t-esc="local_dt_footer.strftime('%d/%m/%Y')" /></td>
@@ -503,6 +537,9 @@
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
                         <div style="text-align: center; margin-top: 2px;">Pellucid 3.0.3 Powered by EBM V2.1 RRA_VSDC</div>
+                        
+                        <!-- Record the print event to track COPY status -->
+                        <t t-set="dummy" t-value="doc.action_record_ebm_print()"/>
 
                     </div>
                 </div>
@@ -571,7 +608,7 @@
                             <td style="width: 4%;"></td>
                             <td style="width: 48%; vertical-align: top;">
                                 <div style="font-size: 17px; font-weight: bold; border: 1px solid black; padding: 8px; margin-bottom: 6px;">
-                                    INVOICE NO : <t t-esc="o.ebm_rcpt_no or o.name"/>
+                                    INVOICE NO : <t t-esc="o.name"/>
                                 </div>
                                 <div style="border: 1px solid black; padding: 8px;">
                                     Date : <t t-esc="formatted_date"/>
@@ -629,10 +666,7 @@
                             </t>
                         </tbody>
                     </table>
-                    <t t-if="o.ebm_sales_ty_cd != 'N'">
-                        <div style="text-align: center; font-weight: bold; margin: 12px 0; font-size: 14px;">THIS IS NOT AN OFFICIAL RECEIPT</div>
-                        <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
-                    </t>
+                    
 
                     <!-- ===== FOOTER: SDC INFO (left) + QR (center) + TOTALS (right) ===== -->
                     <table style="width: 100%; border-collapse: collapse;">
@@ -682,19 +716,7 @@
                             </td>
                         </tr>
                     </table>
-                    <t t-if="o.ebm_sales_ty_cd != 'N'">
-                        <div style="text-align: center; font-weight: bold; font-size: 15px; margin: 15px 0 8px;">
-                            <t t-if="o.ebm_sales_ty_cd == 'T'">TRAINING MODE</t>
-                            <t t-elif="o.ebm_sales_ty_cd == 'P'">PROFORMA</t>
-                            <t t-elif="o.ebm_sales_ty_cd == 'C'">COPY</t>
-                        </div>
-                        <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
-                    </t>
-
-                    <!-- Unofficial receipt warning for non-normal types -->
-                    <div t-if="o.ebm_sales_ty_cd != 'N'" style="text-align: center; font-weight: bold; font-size: 15px; margin-top: 15px; border: 2px solid black; padding: 8px;">
-                        THIS IS NOT AN OFFICIAL RECEIPT
-                    </div>
+                             
 
                 </div>
             </t>

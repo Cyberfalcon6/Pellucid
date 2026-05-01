@@ -7,9 +7,10 @@
             <list string="VSDC Notices">
                 <field name="company_id"/>
                 <field name="notice_dt"/>
-                <field name="notice_type"/>
-                <field name="notice_id"/>
-                <field name="summary"/>
+                <field name="notice_id" string="Notice #" optional="show"/>
+                <field name="notice_type" optional="show"/>
+                <field name="summary" string="Title"/>
+                <field name="registrar_name" string="Issued By" optional="show"/>
             </list>
         </field>
     </record>
@@ -20,34 +21,38 @@
         <field name="arch" type="xml">
             <form string="VSDC Notice">
                 <sheet>
-                    <!-- Header with company info -->
                     <div class="alert alert-info" role="alert">
                         <strong>Notice from RRA/VSDC</strong>
                     </div>
 
-                    <!-- Notice details (metadata) -->
+                    <!-- Metadata -->
                     <group>
                         <group>
                             <field name="company_id"/>
                             <field name="notice_dt" string="Notice Date"/>
+                            <field name="registrar_name" string="Issued By" invisible="not registrar_name"/>
                         </group>
                         <group>
-                            <field name="notice_type" string="Type"/>
-                            <field name="notice_id" string="ID"/>
+                            <field name="notice_type" string="Type" invisible="not notice_type"/>
+                            <field name="notice_id" string="Notice #" invisible="not notice_id"/>
                         </group>
                     </group>
 
-                    <!-- Summary/Message - user-friendly content -->
-                    <group string="Notice" name="notice_content">
-                        <field name="summary" string="Subject" nolabel="0" class="o_text_overflow"/>
-                        <field name="message" nolabel="1" class="o_text_overflow" widget="text"/>
+                    <!-- User-friendly notice content -->
+                    <separator string="Notice"/>
+                    <group>
+                        <field name="summary" string="Title" readonly="1"/>
+                    </group>
+                    <field name="message" string="Content" readonly="1" widget="text"
+                           style="min-height: 80px;" nolabel="1"/>
+                    <group invisible="not detail_url">
+                        <field name="detail_url" string="More Info" widget="url" readonly="1"/>
                     </group>
 
-                    <!-- Technical details (collapsed by default for clarity) -->
-                    <separator string="Technical Information" class="mt-4"/>
-                    <group string="Raw Data" name="technical_data">
-                        <field name="message" nolabel="1" readonly="1" widget="char" string="Full Technical Payload"/>
-                    </group>
+                    <!-- Raw technical payload at the bottom -->
+                    <separator string="Technical Information"/>
+                    <field name="payload_json" string="Raw Payload" readonly="1" widget="text"
+                           style="font-family: monospace; font-size: 11px;" nolabel="1"/>
                 </sheet>
             </form>
         </field>

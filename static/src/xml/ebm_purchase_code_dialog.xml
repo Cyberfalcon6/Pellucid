@@ -8,7 +8,7 @@
     -->
     <t t-name="rra_ebm_connector.EbmPurchaseCodeDialog">
         <Dialog title="'RRA Purchase Code Required'" size="'sm'">
-            <t t-set-slot="body">
+            <t t-set-slot="default">
                 <div class="alert alert-warning mb-3" role="alert">
                     <strong>B2B Transaction Detected</strong><br/>
                     Customer <strong t-esc="props.partnerName"/> is a registered business.
@@ -35,10 +35,10 @@
                 </div>
             </t>
             <t t-set-slot="footer">
-                <button class="btn btn-primary" t-on-click="confirm" t-att-disabled="!state.code">
+                <button class="btn btn-primary" t-on-click="() => this.confirm()" t-att-disabled="!state.code">
                     Confirm &amp; Issue Receipt
                 </button>
-                <button class="btn btn-secondary ms-2" t-on-click="cancel">
+                <button class="btn btn-secondary ms-2" t-on-click="() => this.cancel()">
                     Skip (No Code)
                 </button>
             </t>

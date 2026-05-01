@@ -81,6 +81,7 @@ class AccountMove(models.Model):
     ], default=_default_ebm_sales_ty_cd, string='EBM Invoice Type', copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
+    ebm_print_count = fields.Integer(string='EBM Print Count', default=0, copy=False, readonly=True)
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
 
     @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_vsdc_rcpt_date', 'ebm_rcpt_no', 'company_id.ebm_sdc_id')
@@ -108,6 +109,14 @@ class AccountMove(models.Model):
         clean_str = hash_str.replace('-', '')
         return '-'.join(clean_str[i:i+4] for i in range(0, len(clean_str), 4))
 
+    def action_record_ebm_print(self):
+        """Called from QWeb reports to track thermal receipt print counts."""
+        for rec in self:
+            if rec.state == 'posted':
+                # Increment count using sudo to allow background updates during report rendering
+                rec.sudo().write({'ebm_print_count': rec.ebm_print_count + 1})
+        return True
+
     def _is_ebm_b2b_customer(self):
         self.ensure_one()
         if not self.partner_id:
@@ -125,7 +134,7 @@ class AccountMove(models.Model):
                 continue
             required_qty = {}
             for line in move.invoice_line_ids.filtered(
-                    lambda l: l.product_id and l.display_type == 'product' and l.product_id.type == 'product'):
+                    lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable):
                 required_qty[line.product_id.id] = required_qty.get(line.product_id.id, 0.0) + line.quantity
             for product_id, qty in required_qty.items():
                 product = self.env['product.product'].browse(product_id)
@@ -181,7 +190,16 @@ class AccountMove(models.Model):
     def action_send_to_ebm(self):
         for move in self:
             if move.ebm_status == 'sent':
-                raise UserError('This document has already been securely signed by the VSDC and cannot be re-sent.')
+                return {
+                    'type': 'ir.actions.client',
+                    'tag': 'display_notification',
+                    'params': {
+                        'title': 'Already Sent to EBM',
+                        'message': f'Invoice {move.name} has already been signed by the VSDC. To reverse it, issue a Credit Note instead.',
+                        'type': 'warning',
+                        'sticky': False,
+                    },
+                }
             if not move.company_id.ebm_initialized:
                 raise UserError('EBM is not initialized for this company.')
             move._enqueue_to_ebm(force=True)
@@ -192,18 +210,24 @@ class AccountMove(models.Model):
             return
         company = self.company_id
 
-        # Fix RRA §7.25.1: Use separate sequences for Sale (A/B RT compliance)
         if not self.ebm_invoice_no:
-            seq_code = 'ebm.invoice.sale.no'
-            if self.move_type in ('out_refund', 'in_refund'):
-                seq_code = 'ebm.invoice.refund.no'
-            self.ebm_invoice_no = int(self.env['ir.sequence'].next_by_code(seq_code) or 0)
+            sales_ty = self.ebm_sales_ty_cd or company.ebm_default_sales_ty_cd or 'N'
+            is_refund = self.move_type in ('out_refund', 'in_refund')
+            if sales_ty == 'T' or company.ebm_training_mode:
+                counter = 'last_train_invc_no'
+            elif (sales_ty == 'P') and not is_refund:
+                counter = 'last_profrm_invc_no'
+            elif sales_ty == 'C' and not is_refund:
+                counter = 'last_copy_invc_no'
+            else:
+                counter = 'last_sale_invc_no'
+            self.ebm_invoice_no = company._next_ebm_counter(counter)
 
-        # RRA §7.30: Block receipt if stock is insufficient for storable products
+        # RRA §7.30: Block receipt if stock is insufficient for inventory-tracked products
         if self.move_type == 'out_invoice':
             required_qty = {}
             for line in self.invoice_line_ids.filtered(
-                    lambda l: l.display_type == 'product' and l.product_id.type == 'product'):
+                    lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable):
                 required_qty[line.product_id.id] = required_qty.get(line.product_id.id, 0.0) + line.quantity
             for product_id, qty in required_qty.items():
                 product = self.env['product.product'].browse(product_id)
@@ -443,10 +467,8 @@ class AccountMove(models.Model):
                 + "\n".join(f"  • {name}" for name in missing_cls)
             )
 
-        # Ensure numeric invoice number is generated
         if not self.ebm_invoice_no:
-            seq_code = 'ebm.invoice.no'
-            self.ebm_invoice_no = int(self.env['ir.sequence'].next_by_code(seq_code) or 0)
+            self.ebm_invoice_no = self.company_id._next_ebm_counter('last_pchs_invc_no')
 
         item_list = []
         tax_totals = 0.0
@@ -565,6 +587,16 @@ class AccountMove(models.Model):
             payload=payload, move=self, company=self.company_id,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+
+    def button_draft(self):
+        submitted = self.filtered(lambda m: m.ebm_status == 'sent')
+        if submitted:
+            names = ', '.join(submitted.mapped('name'))
+            raise UserError(
+                f"The following invoice(s) have been submitted to RRA and cannot be reset to draft: "
+                f"{names}.\n\nTo reverse a submitted invoice, issue a Credit Note (refund) instead."
+            )
+        return super().button_draft()
 
     def unlink(self):
         """Block deletion of invoices already submitted to RRA."""

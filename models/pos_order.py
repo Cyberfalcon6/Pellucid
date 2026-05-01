@@ -31,6 +31,11 @@ class PosOrder(models.Model):
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
     ebm_orig_rcpt_no = fields.Char(string='Original Receipt No.', readonly=True, copy=False)
     ebm_purchase_code = fields.Char(string='EBM Purchase Code', help='RRA Purchase Code for B2B transactions')
+    ebm_sales_ty_cd = fields.Selection([
+        ('N', 'Normal'),
+        ('T', 'Training'),
+        ('P', 'Proforma'),
+    ], string='EBM Sales Type', default='N', copy=False)
     # Tax display fields — always stored as INCLUSIVE totals for the POS receipt.
     # (Separate from the VSDC taxblAmt* which may be exclusive depending on price_type.)
     ebm_taxbl_amt_a = fields.Float(string='EBM Incl Total A', readonly=True, copy=False, default=0.0)
@@ -181,6 +186,19 @@ class PosOrder(models.Model):
             )
 
         is_refund = self.amount_total < 0
+        sales_ty = self.ebm_sales_ty_cd or 'N'
+        rcpt_ty = 'R' if is_refund else 'S'
+        status_cd = '02'
+        if is_refund:
+            sales_ty = 'N'
+            rcpt_ty = 'R'
+            status_cd = '05'
+        elif sales_ty == 'P':
+            rcpt_ty = 'P'
+            status_cd = '01'
+        elif self.company_id.ebm_training_mode:
+            sales_ty = 'T'
+            rcpt_ty = 'S'
         item_list = []
         tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
         taxable_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
@@ -243,10 +261,15 @@ class PosOrder(models.Model):
             elif 'bank' in pm:
                 pmt_cd = '02'
 
-        # Fix: invcNo must be an Integer for RRA VSDC 2.1
         if not self.ebm_invoice_no:
-            seq_code = 'ebm.invoice.no'
-            self.ebm_invoice_no = int(self.env['ir.sequence'].next_by_code(seq_code) or 0)
+            company = self.company_id
+            if sales_ty == 'T' or company.ebm_training_mode:
+                counter = 'last_train_invc_no'
+            elif sales_ty == 'P':
+                counter = 'last_profrm_invc_no'
+            else:
+                counter = 'last_sale_rcpt_no'
+            self.ebm_invoice_no = company._next_ebm_counter(counter)
 
         # Use sums from the actual item list to ensure 100% header/line consistency
         h_taxable = sum(i['taxblAmt'] for i in item_list)
@@ -279,9 +302,9 @@ class PosOrder(models.Model):
             'cfmDt': VSDCClient.now_dt(),
             'salesDt': VSDCClient.format_date(self.date_order),
             'stockRlsDt': VSDCClient.now_dt(),
-            'salesSttsCd': '02',
-            'rcptTyCd': 'R' if is_refund else 'S',
-            'salesTyCd': 'N',
+            'salesSttsCd': status_cd,
+            'rcptTyCd': rcpt_ty,
+            'salesTyCd': sales_ty,
             'pmtTyCd': pmt_cd,
             'prcOrdCd': prc_code,
             'custNm': (self.partner_id.name if self.partner_id else 'Walk-in') or 'Walk-in',
@@ -322,18 +345,20 @@ class PosOrder(models.Model):
             payload=payload, pos_order=self, company=self.company_id,
         )
         # Store inclusive totals for receipt display (separate from VSDC taxable_totals).
+        # Apply negative sign for refunds so amounts display correctly on the receipt.
+        sign = -1 if is_refund else 1
         self.write({
             'ebm_status': 'queued',
             'ebm_queue_id': queue_item.id,
             'ebm_orig_rcpt_no': orig_rcpt_no,
-            'ebm_taxbl_amt_a': round(incl_totals['A'], 2),
-            'ebm_tax_amt_a':   round(tax_totals['A'], 2),
-            'ebm_taxbl_amt_b': round(incl_totals['B'], 2),
-            'ebm_tax_amt_b':   round(tax_totals['B'], 2),
-            'ebm_taxbl_amt_c': round(incl_totals['C'], 2),
-            'ebm_tax_amt_c':   round(tax_totals['C'], 2),
-            'ebm_taxbl_amt_d': round(incl_totals['D'], 2),
-            'ebm_tax_amt_d':   round(tax_totals['D'], 2),
+            'ebm_taxbl_amt_a': sign * round(incl_totals['A'], 2),
+            'ebm_tax_amt_a':   sign * round(tax_totals['A'], 2),
+            'ebm_taxbl_amt_b': sign * round(incl_totals['B'], 2),
+            'ebm_tax_amt_b':   sign * round(tax_totals['B'], 2),
+            'ebm_taxbl_amt_c': sign * round(incl_totals['C'], 2),
+            'ebm_tax_amt_c':   sign * round(tax_totals['C'], 2),
+            'ebm_taxbl_amt_d': sign * round(incl_totals['D'], 2),
+            'ebm_tax_amt_d':   sign * round(tax_totals['D'], 2),
         })
 
     @api.model
@@ -417,6 +442,7 @@ class PosOrder(models.Model):
             'ebm_sdc_id':          order.ebm_sdc_id or order.company_id.ebm_sdc_id or '',
             'ebm_mrc_no':          order.ebm_mrc_no or order.company_id.ebm_mrc_no or '',
             'ebm_qr_url':          qr_content,
+            'ebm_sales_ty_cd':     order.ebm_sales_ty_cd or 'N',
             'ebm_rcpt_ty':         'REFUND' if order.amount_total < 0 else 'SALE',
             # Tax totals computed server-side and stored on the order
             'ebm_taxbl_amt_a': order.ebm_taxbl_amt_a or 0.0,
@@ -448,9 +474,8 @@ class PosSession(models.Model):
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
                 'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date',
                 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_qr_url',
-                'ebm_orig_rcpt_no', 'ebm_purchase_code',
+                'ebm_orig_rcpt_no', 'ebm_purchase_code', 'ebm_sales_ty_cd',
                 'ebm_taxbl_amt_a', 'ebm_tax_amt_a',
-                'ebm_taxbl_amt_b', 'ebm_tax_amt_b',
                 'ebm_taxbl_amt_c', 'ebm_tax_amt_c',
                 'ebm_taxbl_amt_d', 'ebm_tax_amt_d',
             ])
