@@ -194,7 +194,7 @@ class PosOrder(models.Model):
             rcpt_ty = 'R'
             status_cd = '05'
         elif sales_ty == 'P':
-            rcpt_ty = 'P'
+            rcpt_ty = 'S'
             status_cd = '01'
         elif self.company_id.ebm_training_mode:
             sales_ty = 'T'
@@ -468,7 +468,7 @@ class PosSession(models.Model):
             
         model_name = getattr(model, '_name', model)
         if model_name == 'res.company':
-            fields.extend(['ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status', 'ebm_training_mode', 'ebm_enforce_purchase_code'])
+            fields.extend(['ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status', 'ebm_training_mode', 'ebm_enforce_purchase_code'])
         elif model_name == 'pos.order':
             fields.extend([
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',

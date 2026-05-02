@@ -10,7 +10,8 @@
                         name="action_send_to_ebm"
                         class="oe_stat_button"
                         icon="fa-university"
-                        invisible="move_type not in ['out_invoice','out_refund']">
+                        invisible="move_type not in ['out_invoice','out_refund'] or not ebm_company_initialized"
+                        groups="base.group_user">
                     <div class="o_stat_info">
                         <span class="o_stat_text">EBM</span>
                         <field name="ebm_status" widget="badge"
@@ -26,15 +27,17 @@
                         type="action"
                         string="Print EBM (80mm)"
                         class="btn-primary"
-                        invisible="move_type not in ['out_invoice','out_refund'] or state != 'posted'"/>
+                        invisible="move_type not in ['out_invoice','out_refund'] or state != 'posted' or not ebm_company_initialized"
+                        groups="base.group_user"/>
                 <button name="%(rra_ebm_connector.action_report_ebm_receipt_58mm)d"
                         type="action"
                         string="Print EBM (58mm)"
                         class="btn-primary"
-                        invisible="move_type not in ['out_invoice','out_refund'] or state != 'posted'"/>
+                        invisible="move_type not in ['out_invoice','out_refund'] or state != 'posted' or not ebm_company_initialized"
+                        groups="base.group_user"/>
             </xpath>
             <xpath expr="//notebook" position="inside">
-                <page string="RRA EBM" name="ebm_info" invisible="move_type not in ['out_invoice','out_refund','in_invoice']">
+                <page string="RRA EBM" name="ebm_info" invisible="move_type not in ['out_invoice','out_refund','in_invoice'] or not ebm_company_initialized" groups="base.group_user">
                     <group>
                         <!-- Left panel: EBM Details -->
                         <group string="EBM Details">
@@ -45,7 +48,8 @@
                             <field name="ebm_payment_method_id" options="{'no_create': True}"
                                    invisible="move_type not in ['out_invoice','out_refund','in_invoice']"/>
                             <field name="ebm_sales_ty_cd"
-                                   invisible="move_type not in ['out_invoice']"/>
+                                   invisible="move_type not in ['out_invoice']"
+                                   readonly="ebm_status == 'sent'"/>
                             <field name="ebm_purchase_code"
                                    invisible="move_type not in ['out_invoice']"/>
                             <field name="ebm_invoice_no"
@@ -57,6 +61,14 @@
                             <field name="ebm_last_error"
                                    invisible="not ebm_last_error"
                                    class="text-danger"/>
+                            <button name="action_release_ebm_invoice_no"
+                                    type="object"
+                                    string="Release Invoice No."
+                                    class="btn-warning"
+                                    icon="fa-refresh"
+                                    invisible="ebm_status == 'sent' or not ebm_invoice_no"
+                                    confirm="This will clear the stored EBM invoice number. The next send will assign a new one. Continue?"
+                                    groups="base.group_user"/>
                         </group>
 
                         <!-- Right panel: EBM Receipt -->
@@ -102,7 +114,8 @@
                        decoration-warning="ebm_status in ('pending','queued')"
                        decoration-danger="ebm_status == 'error'"
                        decoration-muted="ebm_status == 'not_required'"
-                       string="EBM"/>
+                       string="EBM"
+                       groups="base.group_user"/>
             </xpath>
         </field>
     </record>

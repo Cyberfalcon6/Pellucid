@@ -135,7 +135,7 @@ patch(OrderPaymentValidation.prototype, {
         try {
             const companyId = this.pos.config.company_id[0];
             const company = this.pos.models['res.company'].get(companyId);
-            if (!company || !company.ebm_enabled) return result;
+            if (!company || !company.ebm_enabled || !company.ebm_initialized) return result;
 
             const order = this.order;
             if (!order) return result;
@@ -223,7 +223,7 @@ patch(PosStore.prototype, {
 
         const res = await super.setup(...arguments);
 
-        if (this.company.ebm_enabled) {
+        if (this.company.ebm_enabled && this.company.ebm_initialized) {
             await this.refreshVsdcStatus();   // immediate first check
             this._scheduleVsdcPoll();
         }
@@ -236,12 +236,12 @@ patch(PosStore.prototype, {
         const delay = this.ebmState.vsdcStatus === 'online' ? 30_000 : 15_000;
         this._vsdcPollTimer = setTimeout(async () => {
             await this.refreshVsdcStatus();
-            if (this.company.ebm_enabled) this._scheduleVsdcPoll();
+            if (this.company.ebm_enabled && this.company.ebm_initialized) this._scheduleVsdcPoll();
         }, delay);
     },
 
     async refreshVsdcStatus() {
-        if (!this.company.ebm_enabled) return;
+        if (!this.company.ebm_enabled || !this.company.ebm_initialized) return;
         if (this.ebmState.checking) return;   // prevent concurrent pings
 
         const prev = this.ebmState.vsdcStatus;

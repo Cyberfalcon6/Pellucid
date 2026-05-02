@@ -78,6 +78,19 @@
                         <field name="ebm_last_sync_dt" readonly="1"/>
                         <field name="ebm_sdc_id" readonly="1"/>
                         <field name="ebm_mrc_no" readonly="1"/>
+                        <field name="ebm_dvc_id" readonly="1"/>
+                        <field name="ebm_taxpr_nm" readonly="1"/>
+                        <field name="ebm_bsns_actv" readonly="1"/>
+                        <field name="ebm_bhf_nm" readonly="1"/>
+                        <field name="ebm_bhf_open_dt" readonly="1"/>
+                        <field name="ebm_prvnc_nm" readonly="1"/>
+                        <field name="ebm_dstrt_nm" readonly="1"/>
+                        <field name="ebm_sctr_nm" readonly="1"/>
+                        <field name="ebm_loc_desc" readonly="1"/>
+                        <field name="ebm_hq_yn" readonly="1"/>
+                        <field name="ebm_mgr_nm" readonly="1"/>
+                        <field name="ebm_mgr_tel_no" readonly="1"/>
+                        <field name="ebm_mgr_email" readonly="1"/>
                         <field name="ebm_codes_sync_state" widget="badge"
                                decoration-success="ebm_codes_sync_state == 'idle'"
                                decoration-warning="ebm_codes_sync_state == 'syncing'"
@@ -109,6 +122,21 @@
                                widget="char"
                                string="Failure Reason"
                                class="text-danger"/>
+                    </group>
+                    <group string="Invoice Counters" invisible="not ebm_initialized">
+                        <p class="text-muted" colspan="2">
+                            Last invoice number sent per type. Increase these if VSDC reports error 924 (duplicate invoice number) after a counter reset or database restore.
+                        </p>
+                        <group>
+                            <field name="last_sale_invc_no" readonly="1"/>
+                            <field name="last_train_invc_no" readonly="1"/>
+                            <field name="last_profrm_invc_no" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="last_copy_invc_no" readonly="1"/>
+                            <field name="last_pchs_invc_no" readonly="1"/>
+                            <field name="last_sale_rcpt_no" readonly="1"/>
+                        </group>
                     </group>
                     <group string="Branch Maintenance" invisible="not ebm_initialized">
                         <p class="text-muted" colspan="2">

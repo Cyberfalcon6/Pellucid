@@ -2,7 +2,7 @@
 <templates id="template" xml:space="preserve">
     <t t-name="rra_ebm_connector.Navbar" t-inherit="point_of_sale.Navbar" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('status-buttons')]" position="inside">
-            <t t-if="pos.company.ebm_enabled">
+            <t t-if="pos.company.ebm_enabled and pos.company.ebm_initialized">
                 <t t-set="vs" t-value="pos.ebmState.vsdcStatus"/>
                 <div class="oe_status btn btn-light btn-lg lh-lg h-100 pe-auto ebm-status-btn"
                      t-on-click="() => this.pos.refreshVsdcStatus()"

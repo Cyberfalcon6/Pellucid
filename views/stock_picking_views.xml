@@ -10,7 +10,8 @@
                         type="object"
                         class="oe_stat_button"
                         icon="fa-university"
-                        invisible="state != 'done'">
+                        invisible="state != 'done' or not ebm_company_initialized"
+                        groups="base.group_user">
                     <div class="o_stat_info">
                         <span class="o_stat_text">EBM</span>
                         <field name="ebm_status" widget="badge"
@@ -22,8 +23,8 @@
                 </button>
             </xpath>
             <xpath expr="//field[@name='note']" position="after">
-                <separator string="RRA EBM" invisible="state != 'done'"/>
-                <group col="2" invisible="state != 'done'">
+                <separator string="RRA EBM" invisible="state != 'done' or not ebm_company_initialized" groups="base.group_user"/>
+                <group col="2" invisible="state != 'done' or not ebm_company_initialized" groups="base.group_user">
                     <field name="ebm_status" readonly="1" widget="badge"
                            decoration-success="ebm_status == 'sent'"
                            decoration-warning="ebm_status in ('pending','queued')"
@@ -45,7 +46,8 @@
                        decoration-success="ebm_status == 'sent'"
                        decoration-warning="ebm_status in ('pending','queued')"
                        decoration-danger="ebm_status == 'error'"
-                       decoration-muted="ebm_status == 'not_required'"/>
+                       decoration-muted="ebm_status == 'not_required'"
+                       groups="base.group_user"/>
             </xpath>
         </field>
     </record>

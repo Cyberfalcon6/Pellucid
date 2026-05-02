@@ -10,7 +10,8 @@
                         type="object"
                         class="oe_stat_button"
                         icon="fa-barcode"
-                        invisible="ebm_registered == True">
+                        invisible="ebm_registered == True or not ebm_company_initialized"
+                        groups="base.group_user">
                     <div class="o_stat_info">
                         <span class="o_stat_text">Register on EBM</span>
                     </div>
@@ -19,14 +20,15 @@
                         name="action_register_ebm_item"
                         class="oe_stat_button btn-success"
                         icon="fa-check"
-                        invisible="ebm_registered == False">
+                        invisible="ebm_registered == False or not ebm_company_initialized"
+                        groups="base.group_user">
                     <div class="o_stat_info">
                         <span class="o_stat_text">EBM Registered</span>
                     </div>
                 </button>
             </xpath>
             <xpath expr="//notebook" position="inside">
-                <page string="RRA EBM" name="ebm_tab">
+                <page string="RRA EBM" name="ebm_tab" invisible="not ebm_company_initialized" groups="base.group_user">
                     <group string="EBM Classification" col="2">
                         <group>
                             <field name="ebm_item_cls_id"

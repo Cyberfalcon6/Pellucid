@@ -10,7 +10,8 @@
                         string="Report to EBM"
                         type="object"
                         class="oe_highlight"
-                        invisible="state != 'done' or ebm_status in ('sent', 'queued', 'not_required')"/>
+                        invisible="state != 'done' or ebm_status in ('sent', 'queued', 'not_required') or not ebm_company_initialized"
+                        groups="base.group_user"/>
             </xpath>
             <xpath expr="//field[@name='origin']" position="after">
                 <field name="ebm_status" widget="badge"
@@ -18,8 +19,9 @@
                        decoration-warning="ebm_status == 'queued'"
                        decoration-danger="ebm_status == 'error'"
                        decoration-info="ebm_status == 'pending'"
-                       invisible="state != 'done'"/>
-                <field name="ebm_queue_id" invisible="not ebm_queue_id"/>
+                       invisible="state != 'done' or not ebm_company_initialized"
+                       groups="base.group_user"/>
+                <field name="ebm_queue_id" invisible="not ebm_queue_id or not ebm_company_initialized" groups="base.group_user"/>
             </xpath>
         </field>
     </record>
@@ -36,7 +38,8 @@
                        decoration-warning="ebm_status == 'queued'"
                        decoration-danger="ebm_status == 'error'"
                        decoration-info="ebm_status == 'pending'"
-                       optional="show"/>
+                       optional="show"
+                       groups="base.group_user"/>
             </field>
         </field>
     </record>

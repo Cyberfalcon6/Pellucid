@@ -41,6 +41,9 @@ REFUND_REASON_CODES = [
 class AccountMove(models.Model):
     _inherit = 'account.move'
 
+    ebm_company_initialized = fields.Boolean(
+        related='company_id.ebm_initialized', store=False,
+    )
     ebm_status = fields.Selection(
         selection=[
             ('not_required', 'Not Required'), ('pending', 'Pending'),
@@ -284,6 +287,17 @@ class AccountMove(models.Model):
         for rec in self:
             rec.ebm_payment_method = rec.ebm_payment_method_id.code if rec.ebm_payment_method_id else ''
 
+    def action_release_ebm_invoice_no(self):
+        """Clear the stored EBM invoice number so the next send assigns a fresh one.
+
+        Only allowed when the invoice is in error state — a successfully sent
+        invoice must never have its number recycled.
+        """
+        self.ensure_one()
+        if self.ebm_status == 'sent':
+            raise UserError('Cannot release the invoice number of an already-sent EBM invoice.')
+        self.write({'ebm_invoice_no': 0})
+
     def action_send_proforma_to_ebm(self):
         self.ensure_one()
         if self.state != 'draft':
@@ -372,8 +386,8 @@ class AccountMove(models.Model):
         h_tax = sum(i['taxAmt'] for i in item_list)
 
         # Transaction type logic
-        # Valid rcptTyCd values: 'S' (Sale), 'R' (Refund), 'P' (Proforma).
-        # 'T' is NOT a valid rcptTyCd — training mode only affects salesTyCd.
+        # Valid rcptTyCd values: 'S' (Sale) and 'R' (Refund) only.
+        # Proforma and Training are expressed via salesTyCd ('P'/'T'); rcptTyCd stays 'S'.
         sales_ty = 'N'
         rcpt_ty = 'S'
         status_cd = '02'
@@ -384,19 +398,19 @@ class AccountMove(models.Model):
             status_cd = '05'
         elif proforma:
             sales_ty = 'P'
-            rcpt_ty = 'P'
+            rcpt_ty = 'S'
             status_cd = '01'
         elif self.company_id.ebm_training_mode:
             sales_ty = 'T'
-            rcpt_ty = 'S'  # rcptTyCd must stay 'S'; only salesTyCd carries 'T'
+            rcpt_ty = 'S'
             status_cd = '02'
         else:
             sales_ty = self.ebm_sales_ty_cd or 'N'
             if sales_ty == 'P':
-                rcpt_ty = 'P'
+                rcpt_ty = 'S'
                 status_cd = '01'
             elif sales_ty == 'T':
-                rcpt_ty = 'S'  # rcptTyCd stays 'S' even when salesTyCd = 'T'
+                rcpt_ty = 'S'
 
         # Payment method logic
         pmt_ty = self.ebm_payment_method or '01'

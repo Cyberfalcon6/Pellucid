@@ -95,16 +95,12 @@ class VSDCClient:
 
     def check_health(self):
         """
-        Simple ping to verify connectivity and authentication with VSDC.
-        Uses the Initialization endpoint.
+        Ping the VSDC bridge by calling selectCodes with the current timestamp.
+        This is a local bridge call — it does not forward to RRA — and requires
+        no dvcSrlNo.  An empty code list response (000) confirms the bridge is up.
         """
-        payload = {
-            "tin": self.tin,
-            "bhfId": self.branch_id,
-            "lastReqDt": self.now_dt(),
-        }
         try:
-            return self._post(VSDC_PATHS['init'], payload)
+            return self.get_codes(last_req_dt=self.now_dt())
         except Exception as e:
             _logger.error("VSDC Heartbeat failed: %s", e)
             return {'resultCd': '999', 'resultMsg': str(e)}

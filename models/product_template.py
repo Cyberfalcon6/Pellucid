@@ -26,6 +26,9 @@ class ProductTemplate(models.Model):
 
     # ─── EBM Fields ──────────────────────────────────────────────────────────
 
+    ebm_company_initialized = fields.Boolean(
+        related='company_id.ebm_initialized', store=False,
+    )
     ebm_item_cls_id = fields.Many2one(
         comodel_name='ebm.item.class',
         string='EBM Item Class',

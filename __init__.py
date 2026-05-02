@@ -19,5 +19,5 @@ def _backfill_cis_version(env):
 
 
 def post_migrate(env):
-    """post_init_hook: runs after fresh install to seed existing company rows."""
+    """post_init_hook / post_migrate: seed existing company rows on install or upgrade."""
     _backfill_cis_version(env)

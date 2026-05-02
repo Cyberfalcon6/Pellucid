@@ -101,6 +101,24 @@ class ResCompany(models.Model):
     ebm_sdc_id = fields.Char(string='SDC ID', readonly=True)
     ebm_mrc_no = fields.Char(string='MRC No', readonly=True)
     ebm_intrl_key = fields.Char(string='Internal Key', readonly=True)
+    ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
+    ebm_cmc_key = fields.Char(string='Communication Key', readonly=True)
+    ebm_dvc_id = fields.Char(string='Device ID', readonly=True)
+
+    # ─── Taxpayer / Branch info (from init response) ─────────────────────────
+    ebm_taxpr_nm = fields.Char(string='Taxpayer Name', readonly=True)
+    ebm_bsns_actv = fields.Char(string='Business Activity', readonly=True)
+    ebm_bhf_nm = fields.Char(string='Branch Name', readonly=True)
+    ebm_bhf_open_dt = fields.Char(string='Branch Opening Date', readonly=True)
+    ebm_prvnc_nm = fields.Char(string='Province', readonly=True)
+    ebm_dstrt_nm = fields.Char(string='District', readonly=True)
+    ebm_sctr_nm = fields.Char(string='Sector', readonly=True)
+    ebm_loc_desc = fields.Char(string='Location', readonly=True)
+    ebm_hq_yn = fields.Char(string='Headquarters', readonly=True)
+    ebm_mgr_nm = fields.Char(string='Manager Name', readonly=True)
+    ebm_mgr_tel_no = fields.Char(string='Manager Tel', readonly=True)
+    ebm_mgr_email = fields.Char(string='Manager Email', readonly=True)
+
     ebm_training_mode = fields.Boolean(
         string='EBM Training Mode',
         help='If enabled, all new sales will be submitted with status Training (salesTyCd: T).',
@@ -115,7 +133,6 @@ class ResCompany(models.Model):
         default=False,
         help='Prompt the user for the EBM receipt type before automatically submitting a sales invoice to VSDC.',
     )
-    ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
 
     # ─── Sequence Counters (seeded from initialization response) ─────────────
 
@@ -125,6 +142,26 @@ class ResCompany(models.Model):
     last_train_invc_no = fields.Integer(string='Last Training Invoice No', default=0)
     last_profrm_invc_no = fields.Integer(string='Last Proforma Invoice No', default=0)
     last_copy_invc_no = fields.Integer(string='Last Copy Invoice No', default=0)
+
+    _EBM_COUNTER_FIELDS = frozenset({
+        'last_sale_invc_no', 'last_sale_rcpt_no', 'last_pchs_invc_no',
+        'last_train_invc_no', 'last_profrm_invc_no', 'last_copy_invc_no',
+    })
+
+    def write(self, vals):
+        if not self.env.context.get('_bypass_ebm_counter_validation'):
+            counter_changes = {k: v for k, v in vals.items() if k in self._EBM_COUNTER_FIELDS}
+            if counter_changes:
+                for company in self:
+                    for field, new_val in counter_changes.items():
+                        current = getattr(company, field, 0) or 0
+                        if int(new_val) < current:
+                            raise UserError(
+                                f'EBM counter "{field}" cannot go backward '
+                                f'(current: {current}, attempted: {new_val}). '
+                                f'Invoice numbers must always move forward to avoid duplicates on VSDC.'
+                            )
+        return super().write(vals)
 
     ebm_cis_version = fields.Char(
         string='CIS Software Version',
@@ -225,18 +262,25 @@ class ResCompany(models.Model):
     # ─── Sequence Counter ────────────────────────────────────────────────────
 
     def _next_ebm_counter(self, field_name):
-        """Atomically increment a company-level EBM sequence counter and return the new value.
+        """Assign the next globally-unique EBM invoice number and store it on field_name.
 
-        Raw SQL UPDATE ... RETURNING guarantees no two concurrent transactions receive
-        the same invcNo, regardless of Odoo ORM cache state.
+        invcNo must be unique across ALL invoice types (sale, training, proforma,
+        copy, purchase).  We take GREATEST of all type counters + 1 as the next
+        value, then write that back to the specific counter for this submission.
+        This keeps per-type tracking accurate while guaranteeing global uniqueness.
         """
         self.ensure_one()
+        all_counters = (
+            'last_sale_invc_no', 'last_train_invc_no', 'last_profrm_invc_no',
+            'last_copy_invc_no', 'last_pchs_invc_no',
+        )
+        greatest = 'GREATEST(' + ', '.join(all_counters) + ')'
         self.env.cr.execute(
-            f'UPDATE res_company SET {field_name} = {field_name} + 1 WHERE id = %s RETURNING {field_name}',
+            f'UPDATE res_company SET {field_name} = {greatest} + 1 WHERE id = %s RETURNING {field_name}',
             [self.id],
         )
         row = self.env.cr.fetchone()
-        self.invalidate_recordset([field_name])
+        self.invalidate_recordset(list(all_counters))
         return row[0] if row else 1
 
     # ─── Branch Sync Actions ─────────────────────────────────────────────────
@@ -388,6 +432,59 @@ class ResCompany(models.Model):
             'context': {'default_company_id': self.id},
         }
 
+    def _parse_init_response(self, result):
+        """Extract and normalise the flat info dict from an /initializer/selectInitInfo response.
+
+        The spec wraps all fields under result['data']['info'], but some bridge
+        versions return them flat under result['data'].  We support both.
+        """
+        raw = result.get('data') or {}
+        info = raw.get('info') or raw
+        return info
+
+    def _apply_init_data(self, info):
+        """Write all fields from a parsed init-response dict onto this company.
+
+        Counters: only update if the VSDC returned a value > the current one,
+        so a re-init never accidentally rewinds a counter.
+        """
+        self.ensure_one()
+
+        def _counter(vsdc_val, current):
+            v = vsdc_val if vsdc_val is not None else 0
+            return max(int(v), int(current))
+
+        self.with_context(_bypass_ebm_counter_validation=True).write({
+            # ── Device / crypto ─────────────────────────────────────────────
+            'ebm_sdc_id':    info.get('sdcId') or self.ebm_sdc_id,
+            'ebm_mrc_no':    info.get('mrcNo') or self.ebm_mrc_no,
+            'ebm_dvc_id':    info.get('dvcId') or self.ebm_dvc_id,
+            'ebm_intrl_key': info.get('intrlKey') or self.ebm_intrl_key,
+            'ebm_sign_key':  info.get('signKey') or self.ebm_sign_key,
+            'ebm_cmc_key':   info.get('cmcKey') or self.ebm_cmc_key,
+            # ── Taxpayer info ────────────────────────────────────────────────
+            'ebm_taxpr_nm':    info.get('taxprNm') or self.ebm_taxpr_nm,
+            'ebm_bsns_actv':   info.get('bsnsActv') or self.ebm_bsns_actv,
+            # ── Branch info ──────────────────────────────────────────────────
+            'ebm_bhf_nm':      info.get('bhfNm') or self.ebm_bhf_nm,
+            'ebm_bhf_open_dt': info.get('bhfOpenDt') or self.ebm_bhf_open_dt,
+            'ebm_prvnc_nm':    info.get('prvncNm') or self.ebm_prvnc_nm,
+            'ebm_dstrt_nm':    info.get('dstrtNm') or self.ebm_dstrt_nm,
+            'ebm_sctr_nm':     info.get('sctrNm') or self.ebm_sctr_nm,
+            'ebm_loc_desc':    info.get('locDesc') or self.ebm_loc_desc,
+            'ebm_hq_yn':       info.get('hqYn') or self.ebm_hq_yn,
+            'ebm_mgr_nm':      info.get('mgrNm') or self.ebm_mgr_nm,
+            'ebm_mgr_tel_no':  info.get('mgrTelNo') or self.ebm_mgr_tel_no,
+            'ebm_mgr_email':   info.get('mgrEmail') or self.ebm_mgr_email,
+            # ── Sequence counters ────────────────────────────────────────────
+            'last_sale_invc_no':   _counter(info.get('lastSaleInvcNo'),   self.last_sale_invc_no),
+            'last_sale_rcpt_no':   _counter(info.get('lastSaleRcptNo'),   self.last_sale_rcpt_no),
+            'last_pchs_invc_no':   _counter(info.get('lastPchsInvcNo'),   self.last_pchs_invc_no),
+            'last_train_invc_no':  _counter(info.get('lastTrainInvcNo'),  self.last_train_invc_no),
+            'last_profrm_invc_no': _counter(info.get('lastProfrmInvcNo'), self.last_profrm_invc_no),
+            'last_copy_invc_no':   _counter(info.get('lastCopyInvcNo'),   self.last_copy_invc_no),
+        })
+
     def ebm_do_initialize(self, tin, branch_id, device_serial, vsdc_url, environment):
         """Called by wizard to perform the actual handshake."""
         self.ensure_one()
@@ -412,16 +509,9 @@ class ResCompany(models.Model):
             )
             raise UserError(str(e))
 
-        init_data = result.get('data') or {}
-        counter_vals = {
-            'last_sale_invc_no': init_data.get('lastSaleInvcNo') or self.last_sale_invc_no,
-            'last_sale_rcpt_no': init_data.get('lastSaleRcptNo') or self.last_sale_rcpt_no,
-            'last_pchs_invc_no': init_data.get('lastPchsInvcNo') or self.last_pchs_invc_no,
-            'last_train_invc_no': init_data.get('lastTrainInvcNo') or self.last_train_invc_no,
-            'last_profrm_invc_no': init_data.get('lastProfrmInvcNo') or self.last_profrm_invc_no,
-            'last_copy_invc_no': init_data.get('lastCopyInvcNo') or self.last_copy_invc_no,
-        }
-        self.write({'ebm_initialized': True, **counter_vals})
+        info = self._parse_init_response(result)
+        self._apply_init_data(info)
+        self.write({'ebm_initialized': True})
         self.env['ebm.log'].sudo().create_log(
             company=self,
             operation='initialization',
@@ -443,24 +533,9 @@ class ResCompany(models.Model):
         
         try:
             result = client.manual_initialize(vsdc_url=self.ebm_vsdc_url)
-            init_data = result.get('data') or {}
-            
-            self.write({
-                'ebm_sdc_id': init_data.get('sdcId'),
-                'ebm_mrc_no': init_data.get('mrcNo'),
-                'ebm_intrl_key': init_data.get('intrlKey'),
-                'ebm_sign_key': init_data.get('signKey'),
-                'ebm_initialized': True,
-                # Seed sequence counters — VSDC returns last-used values so the
-                # device continues from the correct position after re-initialization.
-                # Only overwrite if the response carries a non-zero value.
-                'last_sale_invc_no': init_data.get('lastSaleInvcNo') or self.last_sale_invc_no,
-                'last_sale_rcpt_no': init_data.get('lastSaleRcptNo') or self.last_sale_rcpt_no,
-                'last_pchs_invc_no': init_data.get('lastPchsInvcNo') or self.last_pchs_invc_no,
-                'last_train_invc_no': init_data.get('lastTrainInvcNo') or self.last_train_invc_no,
-                'last_profrm_invc_no': init_data.get('lastProfrmInvcNo') or self.last_profrm_invc_no,
-                'last_copy_invc_no': init_data.get('lastCopyInvcNo') or self.last_copy_invc_no,
-            })
+            info = self._parse_init_response(result)
+            self._apply_init_data(info)
+            self.write({'ebm_initialized': True})
             
             # log full result for auditing (crucial if keys are ever lost)
             if 'ebm.log' in self.env:
@@ -499,7 +574,7 @@ class ResCompany(models.Model):
         NOT affected — only future invoice numbers will start from 1.
         """
         self.ensure_one()
-        self.write({
+        self.with_context(_bypass_ebm_counter_validation=True).write({
             'last_sale_invc_no': 0,
             'last_sale_rcpt_no': 0,
             'last_pchs_invc_no': 0,

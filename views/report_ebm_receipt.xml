@@ -292,7 +292,7 @@
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
-                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or ''" /></td>
+                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_invoice_no or doc.name" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left;">DATE: <t t-esc="local_dt_footer.strftime('%d/%m/%Y')" /></td>
@@ -303,7 +303,7 @@
                                 <td style="text-align: right;"><t t-esc="doc.ebm_mrc_no or doc.company_id.ebm_mrc_no or ''" /></td>
                             </tr>
                         </table>
-                        
+
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
@@ -521,7 +521,7 @@
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
-                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_rcpt_no or ''" /></td>
+                                <td style="text-align: right; font-weight: bold;"><t t-esc="doc.ebm_invoice_no or doc.name" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left;">DATE: <t t-esc="local_dt_footer.strftime('%d/%m/%Y')" /></td>
@@ -532,7 +532,7 @@
                                 <td style="text-align: right;"><t t-esc="doc.ebm_mrc_no or doc.company_id.ebm_mrc_no or ''" /></td>
                             </tr>
                         </table>
-                        
+
                         <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>

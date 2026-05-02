@@ -16,6 +16,9 @@ class StockScrap(models.Model):
     """
     _inherit = 'stock.scrap'
 
+    ebm_company_initialized = fields.Boolean(
+        related='company_id.ebm_initialized', store=False,
+    )
     ebm_status = fields.Selection(
         selection=[
             ('not_required', 'Not Required'),

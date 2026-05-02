@@ -18,6 +18,9 @@ EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
 class StockPicking(models.Model):
     _inherit = 'stock.picking'
 
+    ebm_company_initialized = fields.Boolean(
+        related='company_id.ebm_initialized', store=False,
+    )
     ebm_status = fields.Selection(
         selection=[
             ('not_required','Not Required'), ('pending','Pending'),
