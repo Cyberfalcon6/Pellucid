@@ -22,6 +22,10 @@
                     </div>
                 </button>
             </xpath>
+            <!-- Proforma receipts cannot be refunded — hide the Credit Note button -->
+            <xpath expr="//button[@name='action_reverse']" position="attributes">
+                <attribute name="invisible">move_type not in ('out_invoice', 'in_invoice') or state != 'posted' or ebm_sales_ty_cd == 'P'</attribute>
+            </xpath>
             <xpath expr="//header" position="inside">
                 <button name="%(rra_ebm_connector.action_report_ebm_receipt)d"
                         type="action"
@@ -58,6 +62,9 @@
                                    invisible="ebm_status != 'sent'"/>
                             <field name="ebm_refund_reason"
                                    invisible="move_type not in ['out_refund','in_refund']"/>
+                            <field name="ebm_first_sent_ref"
+                                   invisible="not ebm_first_sent_ref"
+                                   class="text-muted"/>
                             <field name="ebm_last_error"
                                    invisible="not ebm_last_error"
                                    class="text-danger"/>
@@ -78,7 +85,7 @@
                         </group>
                     </group>
 
-                    <group string="EBM Technical Data" invisible="not ebm_rcpt_no">
+                    <group string="EBM Technical Data" invisible="not ebm_rcpt_no or ebm_sales_ty_cd in ('T', 'P')">
                         <field name="ebm_intrl_data" readonly="1" class="text-monospace"/>
                         <field name="ebm_rcpt_sign" readonly="1" class="text-monospace"/>
                     </group>

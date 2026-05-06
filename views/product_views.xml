@@ -35,7 +35,11 @@
                                    options="{'no_create': True, 'no_open': True}"
                                    placeholder="Search by code or description…"/>
                             <field name="ebm_item_ty_id" options="{'no_create': True}" domain="[('code_class', '=', '24')]"/>
-                            <field name="ebm_tax_ty_id" options="{'no_create': True}" domain="[('code_class', '=', '04')]"/>
+                            <field name="ebm_tax_ty_id" options="{'no_create': True}" domain="[('code_class', '=', '04'), ('code', '!=', 'D')]"
+                                   readonly="not ebm_vat_registered"/>
+                            <div invisible="ebm_vat_registered" class="alert alert-warning" role="alert">
+                                Tax type is fixed to D — company is not VAT registered.
+                            </div>
                             <field name="ebm_orign_nat_cd"/>
                         </group>
                         <group>

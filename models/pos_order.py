@@ -190,7 +190,9 @@ class PosOrder(models.Model):
         rcpt_ty = 'R' if is_refund else 'S'
         status_cd = '02'
         if is_refund:
-            sales_ty = 'N'
+            if self.company_id.ebm_training_mode:
+                sales_ty = 'T'
+            # else: sales_ty already read from self.ebm_sales_ty_cd above
             rcpt_ty = 'R'
             status_cd = '05'
         elif sales_ty == 'P':
@@ -220,14 +222,14 @@ class PosOrder(models.Model):
                 taxbl_r = tot_r
                 tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
                 sply_r = tot_r
-                prc_r = round(tot_r / qty, 6)
+                prc_r = round(tot_r / qty, 2)
                 dc_r = 0.0
             else:
                 # Official RRA Exclusive logic
                 taxbl_r = round(line.price_subtotal, 2)
                 tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
                 sply_r = taxbl_r
-                prc_r = round(sply_r / qty, 6)
+                prc_r = round(sply_r / qty, 2)
                 tot_r = round(taxbl_r + tax_r, 2)
                 dc_r = 0.0
 
@@ -474,7 +476,7 @@ class PosSession(models.Model):
                 'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
                 'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date',
                 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_qr_url',
-                'ebm_orig_rcpt_no', 'ebm_purchase_code', 'ebm_sales_ty_cd',
+                'ebm_invoice_no', 'ebm_orig_rcpt_no', 'ebm_purchase_code', 'ebm_sales_ty_cd',
                 'ebm_taxbl_amt_a', 'ebm_tax_amt_a',
                 'ebm_taxbl_amt_c', 'ebm_tax_amt_c',
                 'ebm_taxbl_amt_d', 'ebm_tax_amt_d',

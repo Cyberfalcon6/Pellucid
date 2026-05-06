@@ -85,6 +85,7 @@ class EbmQueue(models.Model):
             ('proforma',      'Proforma Invoice'),
             ('purchase',      'Purchase / Vendor Bill'),
             ('stock_io',      'Stock Movement'),
+            ('stock_master',  'Stock Master Update'),
             ('pos_sale',      'POS Sale'),
         ],
         required=True,
@@ -297,6 +298,13 @@ class EbmQueue(models.Model):
                 result = client.confirm_purchase(payload)
             elif self.operation == 'stock_io':
                 result = client.save_stock_io(payload)
+            elif self.operation == 'stock_master':
+                result = client.save_stock_master(
+                    item_cd=payload['itemCd'],
+                    rsd_qty=payload['rsdQty'],
+                    user_id=payload.get('regrId', 'system'),
+                    user_name=payload.get('regrNm', 'System'),
+                )
             else:
                 raise ValueError(f'Unknown operation: {self.operation}')
         except Exception as e:
@@ -389,12 +397,16 @@ class EbmQueue(models.Model):
             'ebm_rcpt_sign':     rcpt.get('rcptSign', ''),
         }
         if self.move_id:
-            self.move_id.sudo().write({
+            move_vals = {
                 **vals,
                 'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
                 'ebm_sdc_id':         rcpt.get('sdcId', ''),
                 'ebm_mrc_no':         rcpt.get('mrcNo', ''),
-            })
+            }
+            # Write-once duplicate-send guard: stamp the Odoo invoice name on first send.
+            if not self.move_id.ebm_first_sent_ref:
+                move_vals['ebm_first_sent_ref'] = self.move_id.name
+            self.move_id.sudo().write(move_vals)
             # Persist to company for future loads
             if rcpt.get('sdcId') or rcpt.get('mrcNo'):
                 co = self.move_id.company_id.sudo()
@@ -406,10 +418,13 @@ class EbmQueue(models.Model):
                 if update:
                     co.write(update)
         elif self.picking_id:
-            self.picking_id.sudo().write({
-                'ebm_status':  'sent',
-                'ebm_sar_no':  rcpt.get('sarNo', self.ref),
-            })
+            if self.operation == 'stock_io':
+                self.picking_id.sudo().write({
+                    'ebm_status':  'sent',
+                    'ebm_sar_no':  rcpt.get('sarNo', self.ref),
+                })
+                self._enqueue_stock_master_for_picking(self.picking_id)
+            # stock_master: picking already marked sent by its parent stock_io — nothing to write
         elif self.pos_order_id:
             self.pos_order_id.sudo().write({
                 **vals,
@@ -432,6 +447,32 @@ class EbmQueue(models.Model):
                 'ebm_status': 'sent',
                 'ebm_sar_no': rcpt.get('sarNo', self.ref),
             })
+
+    def _enqueue_stock_master_for_picking(self, picking):
+        """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent."""
+        user = self.env.user
+        user_id = str(user.login or 'system')[:20]
+        user_name = str(user.name or 'System')[:20]
+        seen = set()
+        for move in picking.move_ids.filtered(lambda m: m.state == 'done' and m.product_id):
+            product = move.product_id
+            if product.id in seen:
+                continue
+            seen.add(product.id)
+            tmpl = product.product_tmpl_id
+            item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+            self.env['ebm.queue'].sudo().enqueue(
+                operation='stock_master',
+                ref=f'StockMaster:{item_cd}@{picking.name}',
+                payload={
+                    'itemCd':  item_cd,
+                    'rsdQty':  round(product.qty_available, 2),
+                    'regrId':  user_id,
+                    'regrNm':  user_name,
+                },
+                picking=picking,
+                company=picking.company_id,
+            )
 
     def _write_status_to_source(self, status):
         if self.move_id:

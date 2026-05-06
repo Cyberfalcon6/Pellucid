@@ -30,10 +30,46 @@ class StockPicking(models.Model):
     )
     ebm_sar_no   = fields.Char(string='EBM SAR No.', readonly=True, copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
+    ebm_delivery_blocked = fields.Boolean(
+        compute='_compute_ebm_delivery_blocked', store=False,
+    )
+
+    @api.depends(
+        'picking_type_code',
+        'sale_id.invoice_ids.move_type',
+        'sale_id.invoice_ids.ebm_status',
+        'company_id.ebm_enabled', 'company_id.ebm_initialized',
+    )
+    def _compute_ebm_delivery_blocked(self):
+        for picking in self:
+            if (picking.picking_type_code == 'outgoing'
+                    and picking.sale_id
+                    and picking.company_id.ebm_enabled
+                    and picking.company_id.ebm_initialized):
+                sent = picking.sale_id.invoice_ids.filtered(
+                    lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+                )
+                picking.ebm_delivery_blocked = not bool(sent)
+            else:
+                picking.ebm_delivery_blocked = False
 
     def _action_done(self):
         """Hook into the core backend validation instead of the UI button_validate.
         This ensures we capture programmatically validated stock movements (like POS orders)."""
+        for picking in self:
+            if (picking.picking_type_code == 'outgoing'
+                    and picking.sale_id
+                    and picking.company_id.ebm_enabled
+                    and picking.company_id.ebm_initialized):
+                sent = picking.sale_id.invoice_ids.filtered(
+                    lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+                )
+                if not sent:
+                    raise UserError(
+                        f'Cannot validate delivery for "{picking.sale_id.name}": '
+                        'the sales order has no EBM-confirmed invoice. '
+                        'Create an invoice, send it to EBM, and try again.'
+                    )
         res = super()._action_done()
         for picking in self:
             company = picking.company_id
@@ -90,13 +126,13 @@ class StockPicking(models.Model):
                 tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
                 taxbl_r = round(tot_r - tax_r, 2)
                 sply_r = taxbl_r
-                prc_r = round(tot_r / qty_done, 6) if qty_done else 0.0
+                prc_r = round(tot_r / qty_done, 2) if qty_done else 0.0
             else:
                 taxbl_r = round(tot_cost, 2)
                 tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
                 tot_r = round(taxbl_r + tax_r, 2)
                 sply_r = taxbl_r
-                prc_r = round(tot_r / qty_done, 6) if qty_done else 0.0
+                prc_r = round(tot_r / qty_done, 2) if qty_done else 0.0
 
             item_list.append({
                 'itemSeq': seq,

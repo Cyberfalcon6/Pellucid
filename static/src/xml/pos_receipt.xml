@@ -398,9 +398,9 @@
                     <!-- SDC Info (Signed receipt) -->
                     <div class="ebm-text-center ebm-bold">SDC INFORMATION</div>
 
-                    <div class="d-flex justify-content-between">
-                        <span>Date: <t t-esc="getReceiptDate()" /></span>
-                        <span>Time: <t t-esc="getReceiptTime()" /></span>
+                    <div class="d-flex justify-content-between" style="gap: 8px;">
+                        <span style="white-space: nowrap;">Date: <t t-esc="getReceiptDate()" /></span>
+                        <span style="white-space: nowrap;">Time: <t t-esc="getReceiptTime()" /></span>
                     </div>
 
                     <div class="d-flex justify-content-between">
@@ -416,14 +416,16 @@
                         </span>
                     </div>
 
-                    <div class="mt-2 ebm-bold ebm-text-center">Internal Data:</div>
-                    <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
-                        <t t-esc="formatEbmString(order.ebm_intrl_data) or 'PENDING'" />
-                    </div>
-                    <div class="ebm-bold ebm-text-center">Receipt Signature:</div>
-                    <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
-                        <t t-esc="formatEbmString(order.ebm_rcpt_sign) or 'PENDING'" />
-                    </div>
+                    <t t-if="pos_sale_ty !== 'T' &amp;&amp; pos_sale_ty !== 'P'">
+                        <div class="mt-2 ebm-bold ebm-text-center">Internal Data:</div>
+                        <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
+                            <t t-esc="formatEbmString(order.ebm_intrl_data) or 'PENDING'" />
+                        </div>
+                        <div class="ebm-bold ebm-text-center">Receipt Signature:</div>
+                        <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
+                            <t t-esc="formatEbmString(order.ebm_rcpt_sign) or 'PENDING'" />
+                        </div>
+                    </t>
 
                     <!-- QR -->
                     <t t-if="order.ebm_qr_url">
@@ -439,12 +441,12 @@
                     <div>
                         <div class="ebm-bold">RECEIPT NUMBER</div>
                         <div class="ebm-bold" style="text-align: right; white-space: nowrap; overflow: hidden;">
-                            <t t-esc="order.name" />
+                            <t t-esc="order.ebm_invoice_no || order.name" />
                         </div>
                     </div>
-                    <div class="d-flex justify-content-between">
-                        <span>DATE: <t t-esc="getReceiptDate()" /></span>
-                        <span>TIME: <t t-esc="getReceiptTime()" /></span>
+                    <div class="d-flex justify-content-between" style="gap: 8px;">
+                        <span style="white-space: nowrap;">DATE: <t t-esc="getReceiptDate()" /></span>
+                        <span style="white-space: nowrap;">TIME: <t t-esc="getReceiptTime()" /></span>
                     </div>
                     <div class="d-flex justify-content-between">
                         <span>MRC</span>

@@ -15,7 +15,7 @@
     - Cleaned up hardcoded compliance metadata from public reports
     """,
     'author': 'iConsult Ltd',
-    'depends': ['base', 'account', 'stock', 'point_of_sale', 'purchase', 'web'],
+    'depends': ['base', 'account', 'stock', 'sale_stock', 'point_of_sale', 'purchase', 'web'],
     'data': [
         'security/ir.model.access.csv',
         'security/ebm_security.xml',

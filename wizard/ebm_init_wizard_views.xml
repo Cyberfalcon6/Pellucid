@@ -30,6 +30,7 @@
                         <group>
                             <field name="vsdc_url" placeholder="http://localhost:8080"/>
                             <field name="environment"/>
+                            <field name="mrc_no" placeholder="Leave blank — received from RRA"/>
                             <field name="sync_products"/>
                         </group>
                     </group>

@@ -99,7 +99,7 @@ class ResCompany(models.Model):
         help='Reason the last code sync failed. Cleared on next successful sync.',
     )
     ebm_sdc_id = fields.Char(string='SDC ID', readonly=True)
-    ebm_mrc_no = fields.Char(string='MRC No', readonly=True)
+    ebm_mrc_no = fields.Char(string='MRC No')
     ebm_intrl_key = fields.Char(string='Internal Key', readonly=True)
     ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
     ebm_cmc_key = fields.Char(string='Communication Key', readonly=True)
@@ -119,6 +119,11 @@ class ResCompany(models.Model):
     ebm_mgr_tel_no = fields.Char(string='Manager Tel', readonly=True)
     ebm_mgr_email = fields.Char(string='Manager Email', readonly=True)
 
+    ebm_vat_registered = fields.Boolean(
+        string='VAT Registered',
+        default=True,
+        help='If disabled, all invoice lines are sent to RRA with Tax Type D (non-VAT registered seller).',
+    )
     ebm_training_mode = fields.Boolean(
         string='EBM Training Mode',
         help='If enabled, all new sales will be submitted with status Training (salesTyCd: T).',
@@ -165,8 +170,7 @@ class ResCompany(models.Model):
 
     ebm_cis_version = fields.Char(
         string='CIS Software Version',
-        default='3.0.0',
-        readonly=True,
+        default='3.0.3',
         help='Software version identifier printed on every receipt (Art. 7.7 of CIS spec).',
     )
     ebm_opening_deposit = fields.Float(
@@ -485,10 +489,10 @@ class ResCompany(models.Model):
             'last_copy_invc_no':   _counter(info.get('lastCopyInvcNo'),   self.last_copy_invc_no),
         })
 
-    def ebm_do_initialize(self, tin, branch_id, device_serial, vsdc_url, environment):
+    def ebm_do_initialize(self, tin, branch_id, device_serial, vsdc_url, environment, mrc_no=None):
         """Called by wizard to perform the actual handshake."""
         self.ensure_one()
-        self.write({
+        init_vals = {
             'ebm_tin': tin,
             'ebm_branch_id': branch_id,
             'ebm_device_serial': device_serial,
@@ -496,7 +500,10 @@ class ResCompany(models.Model):
             'ebm_environment': environment,
             'ebm_enabled': True,
             'ebm_initialized': False,
-        })
+        }
+        if mrc_no:
+            init_vals['ebm_mrc_no'] = mrc_no
+        self.write(init_vals)
         client = self._get_vsdc_client()
         try:
             result = client.initialize()

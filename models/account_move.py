@@ -85,6 +85,11 @@ class AccountMove(models.Model):
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
     ebm_print_count = fields.Integer(string='EBM Print Count', default=0, copy=False, readonly=True)
+    ebm_first_sent_ref = fields.Char(
+        string='First EBM Send', readonly=True, copy=False,
+        help='Odoo invoice name recorded at the moment this document was first successfully sent to EBM. '
+             'Write-once — never cleared — used to prevent duplicate submissions.',
+    )
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
 
     @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_vsdc_rcpt_date', 'ebm_rcpt_no', 'company_id.ebm_sdc_id')
@@ -147,10 +152,35 @@ class AccountMove(models.Model):
                         f"({product.qty_available} available, {qty} required). [RRA §7.30]"
                     )
 
+    def _check_vsdc_reachable(self):
+        """Raise UserError if the VSDC is not reachable for this company."""
+        company = self.env.company
+        if not company.ebm_enabled or not company.ebm_initialized:
+            return
+        client = company._get_vsdc_client(timeout=10)
+        try:
+            res = client.check_health()
+            if res.get('resultCd') != '000':
+                raise UserError(
+                    f"VSDC is not functioning correctly (response: {res.get('resultCd')} — {res.get('resultMsg', 'Unknown error')}).\n"
+                    "Cannot issue a receipt until the VSDC unit is restored."
+                )
+            company.write({'ebm_vsdc_status': 'online', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+        except UserError:
+            raise
+        except Exception as e:
+            company.write({'ebm_vsdc_status': 'offline', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            raise UserError(
+                f"Cannot reach the VSDC unit: {e}\n"
+                "The receipt cannot be issued until the VSDC connection is restored."
+            )
+
     def action_post(self):
         # Check B2B purchase code requirement before posting
         for move in self:
             company = move.company_id
+            if company.ebm_enabled and company.ebm_initialized and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund'):
+                move._check_vsdc_reachable()
             if company.ebm_enabled and company.ebm_enforce_purchase_code and move.move_type in ('out_invoice', 'out_receipt'):
                 if move._is_ebm_b2b_customer() and not move.ebm_purchase_code:
                     return {
@@ -205,10 +235,26 @@ class AccountMove(models.Model):
                 }
             if not move.company_id.ebm_initialized:
                 raise UserError('EBM is not initialized for this company.')
+            move._check_vsdc_reachable()
+            # Type D (Non-Taxable) cannot be mixed with other tax types on the same invoice
+            tax_types = set()
+            for line in move.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
+                tax_types.add(line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B')
+            if 'D' in tax_types and len(tax_types) > 1:
+                raise UserError(
+                    "Type D (Non-Taxable) items cannot be mixed with other tax types (A, B, C) "
+                    "on the same invoice. Please create a separate invoice for Type D items."
+                )
             move._enqueue_to_ebm(force=True)
 
     def _enqueue_to_ebm(self, force=False, proforma=False):
         self.ensure_one()
+        if self.ebm_first_sent_ref:
+            raise UserError(
+                f"Invoice {self.name} was already sent to EBM "
+                f"(first recorded as '{self.ebm_first_sent_ref}'). "
+                "A duplicate submission is not allowed. Contact your system administrator if a re-submission is truly required."
+            )
         if not force and self.ebm_status in ('queued', 'sent'):
             return
         company = self.company_id
@@ -322,10 +368,12 @@ class AccountMove(models.Model):
         for seq, line in enumerate(self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
             tmpl = line.product_id.product_tmpl_id
-            tax_ty = tmpl.ebm_tax_ty_cd or 'B'
+            tax_ty = 'D' if not self.company_id.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
             # RRA Official Pattern: In Inclusive mode, Total = Taxable Base = Supply Amount
             tot_r = round(line.price_total, 2)
-            qty = line.quantity or 1.0
+            if not line.quantity:
+                raise UserError(f"Product {line.product_id.name} has 0 quantity. Cannot send to EBM. You can reset the invoice to draft and set quantity")
+            qty = line.quantity
             tax_rate = sum(t.amount for t in line.tax_ids)
             
             if self.company_id.ebm_price_type == 'inclusive':
@@ -333,14 +381,14 @@ class AccountMove(models.Model):
                 taxbl_r = tot_r
                 tax_r = round(tot_r * (tax_rate / (100.0 + tax_rate)), 2)
                 sply_r = tot_r
-                prc_r = round(tot_r / qty, 6)
+                prc_r = round(tot_r / qty, 2)
                 dc_r = 0.0 # Handled by the fact that tot_r is already discounted
             else:
                 # Official RRA Exclusive logic
                 taxbl_r = round(line.price_subtotal, 2)
                 tax_r = round(taxbl_r * (tax_rate / 100.0), 2)
                 sply_r = taxbl_r
-                prc_r = round(sply_r / qty, 6)
+                prc_r = round(sply_r / qty, 2)
                 tot_r = round(taxbl_r + tax_r, 2)
                 dc_r = 0.0
 
@@ -370,10 +418,10 @@ class AccountMove(models.Model):
             tax_totals[tax_ty] += tax_r
             taxable_totals[tax_ty] += taxbl_r
 
-        # Fix H-9: For refunds, use reversed_entry_id as orgInvcNo
+        # orgInvcNo must be the CIS invoice number of the original invoice, not the Odoo DB id
         org_invc_no = 0
         if is_refund and self.reversed_entry_id:
-            org_invc_no = self.reversed_entry_id.id
+            org_invc_no = self.reversed_entry_id.ebm_invoice_no or 0
         elif self.ref and self.ref.isdigit():
             org_invc_no = int(self.ref)
 
@@ -393,7 +441,8 @@ class AccountMove(models.Model):
         status_cd = '02'
 
         if is_refund:
-            sales_ty = 'N'
+            original = self.reversed_entry_id
+            sales_ty = (original.ebm_sales_ty_cd if original else None) or self.ebm_sales_ty_cd or 'N'
             rcpt_ty = 'R'
             status_cd = '05'
         elif proforma:
@@ -419,6 +468,7 @@ class AccountMove(models.Model):
         prc_ord_cd = (self.ebm_purchase_code or self.name or '').replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
 
         payload = {
+            'taxprNm': self.company_id.name or '',
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': org_invc_no,
             'cfmDt': VSDCClient.now_dt(),
@@ -453,6 +503,37 @@ class AccountMove(models.Model):
         if (is_refund or sales_ty == 'C') and self.ebm_refund_reason:
             payload['rfdRsnCd'] = self.ebm_refund_reason
         return payload
+
+    def _get_ebm_receipt_totals(self):
+        """
+        Returns per-tax-type taxable and tax amounts using the same per-line rounding
+        as _build_sale_payload, so receipt display matches exactly what was sent to the VSDC.
+        """
+        self.ensure_one()
+        tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+        taxable_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+
+        for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
+            tmpl = line.product_id.product_tmpl_id
+            tax_ty = tmpl.ebm_tax_ty_cd or 'B'
+            tot_r = round(line.price_total, 2)
+            tax_rate = sum(t.amount for t in line.tax_ids)
+
+            if self.company_id.ebm_price_type == 'inclusive':
+                taxbl_r = tot_r
+                tax_r = round(tot_r * (tax_rate / (100.0 + tax_rate)), 2) if tax_rate else 0.0
+            else:
+                taxbl_r = round(line.price_subtotal, 2)
+                tax_r = round(taxbl_r * (tax_rate / 100.0), 2) if tax_rate else 0.0
+
+            tax_totals[tax_ty] += tax_r
+            taxable_totals[tax_ty] += taxbl_r
+
+        return {
+            'taxable': taxable_totals,
+            'tax': tax_totals,
+            'total_tax': round(sum(tax_totals.values()), 2),
+        }
 
     def action_confirm_ebm_purchase(self):
         self.ensure_one()

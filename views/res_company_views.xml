@@ -55,6 +55,18 @@
                                    decoration-success="ebm_status == 'active'"
                                    decoration-warning="ebm_status == 'configured'"
                                    decoration-danger="ebm_status == 'not_configured'"/>
+                            <field name="ebm_vsdc_status" widget="badge"
+                                   decoration-success="ebm_vsdc_status == 'online'"
+                                   decoration-danger="ebm_vsdc_status == 'offline'"
+                                   decoration-warning="ebm_vsdc_status == 'unknown'"/>
+                            <field name="ebm_vsdc_last_ping" string="Last Heartbeat"/>
+                            <button name="action_vsdc_heartbeat" type="object"
+                                    string="Test VSDC Connection"
+                                    class="btn-primary"
+                                    icon="fa-plug"
+                                    invisible="not ebm_enabled"
+                                    help="Ping the VSDC to confirm it is reachable before starting a sales session."/>
+                            <field name="ebm_vat_registered" widget="boolean_toggle"/>
                             <field name="ebm_training_mode" widget="boolean_toggle"/>
                             <field name="ebm_cis_version"/>
                             <field name="ebm_opening_deposit"/>

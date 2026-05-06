@@ -25,6 +25,11 @@ class EbmInitWizard(models.TransientModel):
         default='sandbox',
         required=True,
     )
+    mrc_no = fields.Char(
+        string='MRC No (optional)',
+        help='Machine Reference Code. Leave blank to receive it from RRA during initialization. '
+             'Set this only if RRA has pre-assigned an MRC for your device.',
+    )
     sync_products = fields.Boolean(
         string='Sync Products from EBM',
         default=False,
@@ -46,6 +51,7 @@ class EbmInitWizard(models.TransientModel):
                 device_serial=self.device_serial,
                 vsdc_url=self.vsdc_url,
                 environment=self.environment,
+                mrc_no=self.mrc_no or None,
             )
         except UserError as e:
             self.result_message = str(e)

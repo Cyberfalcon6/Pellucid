@@ -27,8 +27,26 @@ class ProductTemplate(models.Model):
     # ─── EBM Fields ──────────────────────────────────────────────────────────
 
     ebm_company_initialized = fields.Boolean(
-        related='company_id.ebm_initialized', store=False,
+        compute='_compute_ebm_company_initialized', store=False,
     )
+
+    ebm_vat_registered = fields.Boolean(
+        compute='_compute_ebm_vat_registered', store=False,
+    )
+
+    @api.depends_context('company')
+    def _compute_ebm_company_initialized(self):
+        company = self.env.company
+        initialized = company.ebm_enabled and company.ebm_initialized
+        for rec in self:
+            rec.ebm_company_initialized = initialized
+
+    @api.depends_context('company')
+    def _compute_ebm_vat_registered(self):
+        vat_registered = self.env.company.ebm_vat_registered
+        for rec in self:
+            rec.ebm_vat_registered = vat_registered
+
     ebm_item_cls_id = fields.Many2one(
         comodel_name='ebm.item.class',
         string='EBM Item Class',

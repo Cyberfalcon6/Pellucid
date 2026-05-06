@@ -176,6 +176,14 @@ patch(OrderPaymentValidation.prototype, {
                 return result;
             }
 
+            // Persist the receipt type selected in the UI before signing.
+            // orm.write in openReceiptTypeDialog is skipped when the order hasn't
+            // been synced yet (UUID id), so we always write it here where the
+            // integer id is guaranteed.
+            await this.pos.orm.write('pos.order', [order.id], {
+                ebm_sales_ty_cd: order.ebm_sales_ty_cd || 'N',
+            });
+
             console.log("[EBM] afterOrderValidation — triggering immediate VSDC sync for server order", order.id);
 
             const data = await this.pos.orm.call("pos.order", "process_ebm_sync", [[order.id]]);
