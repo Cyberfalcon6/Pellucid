@@ -599,6 +599,17 @@
                         </tr>
                     </table>
 
+                    <!-- ===== DOCUMENT TYPE TITLE (PROFORMA / TRAINING / COPY) ===== -->
+                    <t t-if="orig_sales_ty == 'P'">
+                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">PROFORMA INVOICE</div>
+                    </t>
+                    <t t-elif="orig_sales_ty == 'T'">
+                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">TRAINING</div>
+                    </t>
+                    <t t-elif="is_ebm_copy">
+                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">COPY</div>
+                    </t>
+
                     <!-- ===== INVOICE TO + INVOICE NO ===== -->
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
                         <tr>
@@ -619,17 +630,6 @@
                             </td>
                         </tr>
                     </table>
-
-                    <!-- ===== DOCUMENT TYPE TITLE (PROFORMA / TRAINING / COPY) ===== -->
-                    <t t-if="orig_sales_ty == 'P'">
-                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 10px 0;">PROFORMA INVOICE</div>
-                    </t>
-                    <t t-elif="orig_sales_ty == 'T'">
-                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 10px 0;">TRAINING</div>
-                    </t>
-                    <t t-elif="is_ebm_copy">
-                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 10px 0;">COPY</div>
-                    </t>
 
                     <!-- ===== ITEMS TABLE ===== -->
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; border-bottom: 1px solid black;">
@@ -702,7 +702,7 @@
 
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 
-                                <div>RECEIPT NUMBER : <t t-esc="o.ebm_rcpt_no"/></div>
+                                <div>RECEIPT NUMBER : <t t-esc="o.ebm_invoice_no or o.name"/></div>
                                 <div>Date : <t t-esc="formatted_date"/>  time: <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/></div>
                                 <div t-if="o.ebm_mrc_no or o.company_id.ebm_mrc_no">MRC:<t t-esc="o.ebm_mrc_no or o.company_id.ebm_mrc_no"/></div>
                                 

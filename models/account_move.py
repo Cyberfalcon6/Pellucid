@@ -372,19 +372,20 @@ class AccountMove(models.Model):
             if not line.quantity:
                 raise UserError(f"Product {line.product_id.name} has 0 quantity. Cannot send to EBM. You can reset the invoice to draft and set quantity")
             qty = line.quantity
-            tax_rate = sum(t.amount for t in line.tax_ids)
-            
+            # Use EBM tax rate, not the Odoo line tax — A/C/D are always 0%, B is 18%
+            ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
+
             if self.company_id.ebm_price_type == 'inclusive':
                 # Official RRA Inclusive logic
                 taxbl_r = tot_r
-                tax_r = round(tot_r * (tax_rate / (100.0 + tax_rate)), 2)
+                tax_r = round(tot_r * (ebm_rate / (100.0 + ebm_rate)), 2) if ebm_rate else 0.0
                 sply_r = tot_r
                 prc_r = round(tot_r / qty, 2)
-                dc_r = 0.0 # Handled by the fact that tot_r is already discounted
+                dc_r = 0.0
             else:
                 # Official RRA Exclusive logic
                 taxbl_r = round(line.price_subtotal, 2)
-                tax_r = round(taxbl_r * (tax_rate / 100.0), 2)
+                tax_r = round(taxbl_r * (ebm_rate / 100.0), 2)
                 sply_r = taxbl_r
                 prc_r = round(sply_r / qty, 2)
                 tot_r = round(taxbl_r + tax_r, 2)
@@ -515,14 +516,14 @@ class AccountMove(models.Model):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or 'B'
             tot_r = round(line.price_total, 2)
-            tax_rate = sum(t.amount for t in line.tax_ids)
+            ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
 
             if self.company_id.ebm_price_type == 'inclusive':
                 taxbl_r = tot_r
-                tax_r = round(tot_r * (tax_rate / (100.0 + tax_rate)), 2) if tax_rate else 0.0
+                tax_r = round(tot_r * (ebm_rate / (100.0 + ebm_rate)), 2) if ebm_rate else 0.0
             else:
                 taxbl_r = round(line.price_subtotal, 2)
-                tax_r = round(taxbl_r * (tax_rate / 100.0), 2) if tax_rate else 0.0
+                tax_r = round(taxbl_r * (ebm_rate / 100.0), 2) if ebm_rate else 0.0
 
             tax_totals[tax_ty] += tax_r
             taxable_totals[tax_ty] += taxbl_r
