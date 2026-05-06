@@ -44,23 +44,57 @@ class ResPartner(models.Model):
     )
 
     def action_validate_tin_ebm(self):
-        """Validate partner TIN against RRA TIN list."""
+        """Look up partner TIN(s) in the RRA customer list.
+
+        Calls /customers/selectCustomer, finds the matching record, updates
+        the TIN validity status, and shows the name as registered with RRA.
+        This is the primary way the CIS consumes the Customer API.
+        """
+        self.ensure_one()
         company = self.env.company
         if not company.ebm_initialized:
             raise UserError('EBM is not initialized for this company.')
+        if not self.vat:
+            raise UserError('Please set a TIN on this contact first.')
         client = company._get_vsdc_client()
         try:
             result = client.get_tin_list()
         except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(f'Could not fetch TIN list from EBM: {e}')
+            raise UserError(f'Could not fetch customer list from RRA: {e}')
 
-        tin_list = []
+        tin_records = []
         if result and result.get('data'):
-            tin_list = [t.get('tin') for t in result['data'].get('tinList', [])]
+            tin_records = result['data'].get('tinList', [])
 
-        for partner in self:
-            if not partner.vat:
-                partner.ebm_tin_valid = 'not_checked'
-                continue
-            partner.ebm_tin_valid = 'valid' if partner.vat in tin_list else 'invalid'
+        tin = (self.vat or '').strip()
+        match = next((t for t in tin_records if (t.get('tin') or '').strip() == tin), None)
+
+        if match:
+            self.ebm_tin_valid = 'valid'
+            rra_name = match.get('taxprNm') or match.get('custNm') or match.get('name') or ''
+            msg = f'TIN {tin} is registered with RRA.'
+            if rra_name:
+                msg += f'\nRegistered name: {rra_name}'
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': 'RRA Customer Found',
+                    'message': msg,
+                    'type': 'success',
+                    'sticky': False,
+                }
+            }
+        else:
+            self.ebm_tin_valid = 'invalid'
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': 'TIN Not Found',
+                    'message': f'TIN {tin} is not found in the RRA customer database.',
+                    'type': 'danger',
+                    'sticky': False,
+                }
+            }
 

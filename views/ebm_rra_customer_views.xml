@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_ebm_rra_customer_tree" model="ir.ui.view">
+        <field name="name">ebm.rra.customer.list</field>
+        <field name="model">ebm.rra.customer</field>
+        <field name="arch" type="xml">
+            <list string="RRA Customers" decoration-muted="use_yn == 'N'">
+                <header>
+                    <button name="action_fetch_from_rra" type="object"
+                            string="Fetch from RRA" class="btn-primary"/>
+                </header>
+                <field name="tin"/>
+                <field name="taxpr_nm" string="Registered Name"/>
+                <field name="bhf_id" string="Branch"/>
+                <field name="adrs" string="Address"/>
+                <field name="use_yn" string="Active" widget="badge"
+                       decoration-success="use_yn == 'Y'"
+                       decoration-danger="use_yn == 'N'"/>
+                <field name="partner_id" string="Odoo Contact" optional="show"/>
+                <field name="last_fetched" string="Last Fetched" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ebm_rra_customer_search" model="ir.ui.view">
+        <field name="name">ebm.rra.customer.search</field>
+        <field name="model">ebm.rra.customer</field>
+        <field name="arch" type="xml">
+            <search string="Search RRA Customers">
+                <field name="tin" string="TIN"/>
+                <field name="taxpr_nm" string="Name"/>
+                <field name="partner_id" string="Odoo Contact"/>
+                <filter string="Active" name="active" domain="[('use_yn','=','Y')]"/>
+                <filter string="No Odoo Contact" name="no_partner" domain="[('partner_id','=',False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_ebm_rra_customers" model="ir.actions.act_window">
+        <field name="name">RRA Customers</field>
+        <field name="res_model">ebm.rra.customer</field>
+        <field name="view_mode">list</field>
+        <field name="context">{'search_default_active': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No RRA customers loaded yet.
+            </p>
+            <p>
+                Click <strong>Fetch from RRA</strong> to pull the registered customer list from the VSDC.
+            </p>
+        </field>
+    </record>
+
+
+</odoo>

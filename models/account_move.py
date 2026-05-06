@@ -92,19 +92,17 @@ class AccountMove(models.Model):
     )
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
 
-    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_vsdc_rcpt_date', 'ebm_rcpt_no', 'company_id.ebm_sdc_id')
+    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_rcpt_no', 'company_id.ebm_sdc_id', 'create_date')
     def _compute_ebm_qr(self):
+        import pytz
+        rw_tz = pytz.timezone('Africa/Kigali')
         for rec in self:
             if not rec.ebm_rcpt_sign:
                 rec.ebm_qr_url = ''
                 continue
-            date_str = rec.ebm_vsdc_rcpt_date or '00000000000000'
-            if len(date_str) >= 14:
-                ddmmyyyy = date_str[6:8] + date_str[4:6] + date_str[0:4]
-                hhmmss = date_str[8:14]
-            else:
-                ddmmyyyy = ''
-                hhmmss = ''
+            local_dt = (rec.create_date or fields.Datetime.now()).astimezone(rw_tz)
+            ddmmyyyy = local_dt.strftime('%d%m%Y')
+            hhmmss = local_dt.strftime('%H%M%S')
             sdc_no = rec.company_id.ebm_sdc_id or ''
             rcpt_no = rec.ebm_rcpt_no or ''
             intrl = (rec.ebm_intrl_data or '').replace('-', '')

@@ -18,8 +18,13 @@ All calls are JSON REST.
 
 import json
 import logging
+import socket
 import requests
+import pytz
 from datetime import datetime
+from urllib.parse import urlparse
+
+_RW_TZ = pytz.timezone('Africa/Kigali')
 
 _logger = logging.getLogger(__name__)
 
@@ -95,12 +100,17 @@ class VSDCClient:
 
     def check_health(self):
         """
-        Ping the VSDC bridge by calling selectCodes with the current timestamp.
-        This is a local bridge call — it does not forward to RRA — and requires
-        no dvcSrlNo.  An empty code list response (000) confirms the bridge is up.
+        Test VSDC bridge availability by opening a raw TCP connection to its
+        host:port. This is purely local — no HTTP endpoint, no RRA forwarding.
+        If the port accepts a connection the bridge process is running.
         """
         try:
-            return self.get_codes(last_req_dt=self.now_dt())
+            parsed = urlparse(self.vsdc_url)
+            host = parsed.hostname
+            port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+            with socket.create_connection((host, port), timeout=5):
+                pass
+            return {'resultCd': '000', 'resultMsg': 'VSDC reachable'}
         except Exception as e:
             _logger.error("VSDC Heartbeat failed: %s", e)
             return {'resultCd': '999', 'resultMsg': str(e)}
@@ -406,7 +416,7 @@ class VSDCClient:
 
     @staticmethod
     def now_dt():
-        return datetime.now().strftime('%Y%m%d%H%M%S')
+        return datetime.now(_RW_TZ).strftime('%Y%m%d%H%M%S')
 
     @staticmethod
     def format_date(d):

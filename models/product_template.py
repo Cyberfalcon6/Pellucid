@@ -155,6 +155,46 @@ class ProductTemplate(models.Model):
         for rec in self:
             rec.ebm_qty_unit_cd = rec.ebm_qty_unit_id.code if rec.ebm_qty_unit_id else ''
 
+    # ─── Auto-generate item code ─────────────────────────────────────────────
+
+    def _auto_assign_ebm_item_cd(self):
+        """
+        Generate and store ebm_item_cd from the chosen EBM attributes.
+        Called automatically on create/write so the code exists before
+        the user ever clicks 'Register with EBM'.
+
+        Format (per RRA VSDC API spec):
+            {orgnNatCd}{itemTyCd}{pkgUnitCd}{qtyUnitCd}{seq:0>7}
+        Example: RW2NTU0000001
+        """
+        for rec in self:
+            if rec.ebm_item_cd:
+                continue  # already assigned — never regenerate
+            type_cd = (rec.ebm_item_ty_cd or '').strip()
+            pkg_cd  = (rec.ebm_pkg_unit_cd or '').strip()
+            qty_cd  = (rec.ebm_qty_unit_cd or '').strip()
+            if not (type_cd and pkg_cd and qty_cd):
+                continue  # not enough info yet — skip silently
+            origin = (rec.ebm_orign_nat_cd or 'RW').strip()
+            seq = rec.env['ir.sequence'].next_by_code('ebm.item.code')
+            if not seq:
+                _logger.warning('EBM item code sequence (ebm.item.code) not found — skipping auto-assign for "%s"', rec.name)
+                continue
+            rec.ebm_item_cd = f"{origin}{type_cd}{pkg_cd}{qty_cd}{seq}"[:20]
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        records._auto_assign_ebm_item_cd()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        trigger = {'ebm_item_ty_id', 'ebm_pkg_unit_id', 'ebm_qty_unit_id', 'ebm_orign_nat_cd'}
+        if trigger & set(vals.keys()):
+            self._auto_assign_ebm_item_cd()
+        return res
+
     # ─── Register item with EBM ───────────────────────────────────────────────
 
     def action_register_ebm_item(self):

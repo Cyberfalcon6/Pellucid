@@ -9,9 +9,10 @@
             <xpath expr="//field[@name='vat']" position="after">
                 <button name="action_validate_tin_ebm"
                         type="object"
-                        string="Validate TIN (EBM)"
+                        string="Lookup in RRA"
                         class="btn-secondary btn-sm"
-                        icon="fa-check-circle"
+                        icon="fa-search"
+                        help="Fetch this TIN from the RRA customer database and verify the registered name."
                         invisible="not vat"/>
                 <field name="ebm_tin_valid" widget="badge"
                        decoration-success="ebm_tin_valid == 'valid'"

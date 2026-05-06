@@ -41,6 +41,7 @@
         'views/ebm_import_inbox_views.xml',
         'views/ebm_vsdc_item_views.xml',
         'views/ebm_code_views.xml',
+        'views/ebm_rra_customer_views.xml',
         'wizard/ebm_init_wizard_views.xml',
         'wizard/ebm_sync_codes_wizard_views.xml',
         'wizard/ebm_sales_type_wizard_views.xml',
