@@ -99,11 +99,24 @@ class ProductTemplate(models.Model):
         compute='_compute_ebm_qty_unit_cd',
         store=False,
     )
+    ebm_orign_nat_id = fields.Many2one(
+        'ebm.code',
+        string='Country of Origin',
+        domain=[('code_class', '=', '05')],
+        default=lambda self: self.env['ebm.code'].search(
+            [('code_class', '=', '05'), ('code', '=', 'RW')], limit=1
+        ),
+    )
     ebm_orign_nat_cd = fields.Char(
         string='Country of Origin Code',
-        help='ISO alpha-2 country code for origin. e.g. RW, CN, US',
-        default='RW',
+        compute='_compute_ebm_orign_nat_cd',
+        store=True,
     )
+
+    @api.depends('ebm_orign_nat_id')
+    def _compute_ebm_orign_nat_cd(self):
+        for rec in self:
+            rec.ebm_orign_nat_cd = rec.ebm_orign_nat_id.code or 'RW'
     ebm_item_cd = fields.Char(
         string='EBM Item Code',
         readonly=True,

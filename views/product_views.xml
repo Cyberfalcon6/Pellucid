@@ -40,7 +40,7 @@
                             <div invisible="ebm_vat_registered" class="alert alert-warning" role="alert">
                                 Tax type is fixed to D — company is not VAT registered.
                             </div>
-                            <field name="ebm_orign_nat_cd"/>
+                            <field name="ebm_orign_nat_id" options="{'no_create': True}" domain="[('code_class', '=', '05')]"/>
                         </group>
                         <group>
                             <field name="ebm_pkg_unit_id" options="{'no_create': True}" domain="[('code_class', '=', '17')]"/>

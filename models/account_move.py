@@ -136,7 +136,7 @@ class AccountMove(models.Model):
 
     def _check_ebm_stock_availability(self):
         for move in self:
-            if move.move_type != 'out_invoice':
+            if move.move_type != 'out_invoice' or move.company_id.ebm_training_mode or move.ebm_sales_ty_cd == 'T':
                 continue
             required_qty = {}
             for line in move.invoice_line_ids.filtered(
@@ -147,7 +147,7 @@ class AccountMove(models.Model):
                 if qty > product.qty_available:
                     raise UserError(
                         f"Cannot post invoice because '{product.display_name}' has insufficient stock "
-                        f"({product.qty_available} available, {qty} required). [RRA §7.30]"
+                        f"({product.qty_available} available, {qty} required)."
                     )
 
     def _check_vsdc_reachable(self):
@@ -281,7 +281,7 @@ class AccountMove(models.Model):
                 if qty > product.qty_available:
                     raise UserError(
                         f"Cannot issue EBM receipt: '{product.display_name}' has insufficient stock "
-                        f"({product.qty_available} available, {qty} required). [RRA §7.30]"
+                        f"({product.qty_available} available, {qty} required)."
                     )
 
         # Validate that all products have EBM classification codes before queuing.
@@ -367,29 +367,28 @@ class AccountMove(models.Model):
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = 'D' if not self.company_id.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
-            # RRA Official Pattern: In Inclusive mode, Total = Taxable Base = Supply Amount
-            tot_r = round(line.price_total, 2)
             if not line.quantity:
                 raise UserError(f"Product {line.product_id.name} has 0 quantity. Cannot send to EBM. You can reset the invoice to draft and set quantity")
             qty = line.quantity
             # Use EBM tax rate, not the Odoo line tax — A/C/D are always 0%, B is 18%
             ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
+            discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
+
+            # EBM invariant: splyAmt (gross) - dcAmt (discount) = taxblAmt
+            # So splyAmt must always be the pre-discount gross amount.
+            sply_r = round(line.price_unit * qty, 2)
+            prc_r = round(line.price_unit, 2)
+            dc_r = round(sply_r * discount_pct / 100.0, 2)
+            taxbl_r = round(sply_r - dc_r, 2)  # equals line.price_total for inclusive
 
             if self.company_id.ebm_price_type == 'inclusive':
-                # Official RRA Inclusive logic
-                taxbl_r = tot_r
-                tax_r = round(tot_r * (ebm_rate / (100.0 + ebm_rate)), 2) if ebm_rate else 0.0
-                sply_r = tot_r
-                prc_r = round(tot_r / qty, 2)
-                dc_r = 0.0
+                tax_r = round(taxbl_r * (ebm_rate / (100.0 + ebm_rate)), 2) if ebm_rate else 0.0
+                tot_r = taxbl_r  # inclusive: tax is embedded in taxblAmt
             else:
-                # Official RRA Exclusive logic
-                taxbl_r = round(line.price_subtotal, 2)
+                taxbl_r = round(line.price_subtotal, 2)  # Odoo already nets the discount
+                dc_r = round(sply_r - taxbl_r, 2)        # recompute to stay consistent
                 tax_r = round(taxbl_r * (ebm_rate / 100.0), 2)
-                sply_r = taxbl_r
-                prc_r = round(sply_r / qty, 2)
                 tot_r = round(taxbl_r + tax_r, 2)
-                dc_r = 0.0
 
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
 
@@ -402,14 +401,14 @@ class AccountMove(models.Model):
                 'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT',
                 'pkg': 1,
                 'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
-                'qty': line.quantity, 
+                'qty': line.quantity,
                 'prc': prc_r,
                 'splyAmt': sply_r,
-                'dcRt': line.discount if hasattr(line, 'discount') else 0,
+                'dcRt': discount_pct,
                 'dcAmt': dc_r,
-                'taxblAmt': taxbl_r, 
+                'taxblAmt': taxbl_r,
                 'taxTyCd': tax_ty,
-                'taxAmt': tax_r, 
+                'taxAmt': tax_r,
                 'totAmt': tot_r,
                 'itemExprDt': '',
             })
@@ -497,8 +496,10 @@ class AccountMove(models.Model):
         }
 
         cust_tin = (self.partner_id.vat or '').strip()
-        if cust_tin:
-            payload['custTin'] = cust_tin
+        cust_phone = (self.partner_id.phone or self.partner_id.mobile or '').strip()
+        payload['custTin'] = cust_tin if cust_tin else None
+        if cust_phone:
+            payload['custMblNo'] = cust_phone
         if (is_refund or sales_ty == 'C') and self.ebm_refund_reason:
             payload['rfdRsnCd'] = self.ebm_refund_reason
         return payload

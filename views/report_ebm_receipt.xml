@@ -152,12 +152,18 @@
                         <t t-if="doc.move_type in ('out_refund', 'in_refund')">
                             <div style="text-align: center; margin-top: 4px; font-weight: bold;">REFUND IS APPROVED ONLY FOR</div>
                             <div style="text-align: center; font-weight: bold;">ORIGINAL SALES RECEIPT</div>
+                            <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         </t>
                         <t t-else="">
                             <div style="text-align: center; margin-top: 4px; font-weight: bold;">Welcome to <t t-esc="doc.company_id.name"/></div>
                         </t>
                         <div style="text-align: center;">Client: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
-                        <div style="text-align: center;">Client TIN: <t t-esc="doc.partner_id.vat or doc.partner_id.phone or doc.partner_id.mobile or '999999999'"/></div>
+                        <t t-if="doc.partner_id.vat and doc.partner_id.vat.strip().isdigit() and len(doc.partner_id.vat.strip()) == 9">
+                            <div style="text-align: center;">Client TIN: <t t-esc="doc.partner_id.vat.strip()"/></div>
+                        </t>
+                        <t t-if="doc.partner_id.phone or doc.partner_id.mobile">
+                            <div style="text-align: center;">Client Tel: <t t-esc="doc.partner_id.phone or doc.partner_id.mobile"/></div>
+                        </t>
 
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         <!-- Items -->
@@ -385,12 +391,18 @@
                         <t t-if="doc.move_type in ('out_refund', 'in_refund')">
                             <div style="text-align: center; margin-top: 2px; font-weight: bold;">REFUND IS APPROVED ONLY FOR</div>
                             <div style="text-align: center; font-weight: bold;">ORIGINAL SALES RECEIPT</div>
+                            <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         </t>
                         <t t-else="">
                             <div style="text-align: center; margin-top: 2px; font-weight: bold;">Welcome to <t t-esc="doc.company_id.name"/></div>
                         </t>
                         <div style="text-align: center;">Client: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
-                        <div style="text-align: center;">Client TIN: <t t-esc="doc.partner_id.vat or doc.partner_id.phone or doc.partner_id.mobile or '999999999'"/></div>
+                        <t t-if="doc.partner_id.vat and doc.partner_id.vat.strip().isdigit() and len(doc.partner_id.vat.strip()) == 9">
+                            <div style="text-align: center;">Client TIN: <t t-esc="doc.partner_id.vat.strip()"/></div>
+                        </t>
+                        <t t-if="doc.partner_id.phone or doc.partner_id.mobile">
+                            <div style="text-align: center;">Client Tel: <t t-esc="doc.partner_id.phone or doc.partner_id.mobile"/></div>
+                        </t>
 
                           <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
                         <!-- Items -->
@@ -599,8 +611,12 @@
                         </tr>
                     </table>
 
-                    <!-- ===== DOCUMENT TYPE TITLE (PROFORMA / TRAINING / COPY) ===== -->
-                    <t t-if="orig_sales_ty == 'P'">
+                    <!-- ===== DOCUMENT TYPE TITLE ===== -->
+                    <t t-if="o.move_type in ('out_refund', 'in_refund')">
+            
+                        <div style="text-align: center; font-weight: bold; margin-bottom: 6px;">REFUND IS APPROVED ONLY FOR ORIGINAL SALES RECEIPT</div>
+                    </t>
+                    <t t-elif="orig_sales_ty == 'P'">
                         <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">PROFORMA INVOICE</div>
                     </t>
                     <t t-elif="orig_sales_ty == 'T'">
@@ -611,27 +627,46 @@
                     </t>
 
                     <!-- ===== INVOICE TO + INVOICE NO ===== -->
+                    <t t-set="is_refund_doc" t-value="o.move_type in ('out_refund', 'in_refund')"/>
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
                         <tr>
                             <td style="width: 48%; border: 1px solid black; padding: 8px; vertical-align: top;">
                                 <div style="font-weight: bold; margin-bottom: 4px;">INVOICE TO</div>
                                 <div>Name : <t t-esc="o.partner_id.name"/></div>
-                                <!-- GP-2: TIN or Mobile fallback -->
-                                <div>TIN : <t t-esc="o.partner_id.vat or o.partner_id.phone or o.partner_id.mobile or 'N/A'"/></div>
+                                <t t-if="o.partner_id.vat and o.partner_id.vat.strip().isdigit() and len(o.partner_id.vat.strip()) == 9">
+                                    <div>TIN : <t t-esc="o.partner_id.vat.strip()"/></div>
+                                </t>
+                                <t t-if="o.partner_id.phone or o.partner_id.mobile">
+                                    <div>Tel : <t t-esc="o.partner_id.phone or o.partner_id.mobile"/></div>
+                                </t>
                             </td>
                             <td style="width: 4%;"></td>
                             <td style="width: 48%; vertical-align: top;">
-                                <div style="font-size: 17px; font-weight: bold; border: 1px solid black; padding: 8px; margin-bottom: 6px;">
-                                    INVOICE NO : <t t-esc="o.ebm_invoice_no or o.name"/>
-                                </div>
-                                <div style="border: 1px solid black; padding: 8px;">
-                                    Date : <t t-esc="formatted_date"/>
-                                </div>
+                                <t t-if="is_refund_doc">
+                                    <div style="font-size: 15px; font-weight: bold; border: 1px solid black; padding: 8px; margin-bottom: 6px;">
+                                        INVOICE NO : <t t-esc="o.ebm_invoice_no or o.name"/>
+                                    </div>
+                                    <div style="border: 1px solid black; padding: 8px; margin-bottom: 6px;">
+                                        ORIGINAL INV NO : <t t-esc="o.reversed_entry_id.ebm_invoice_no or o.reversed_entry_id.name or o.ref or ''"/>
+                                    </div>
+                                    <div style="border: 1px solid black; padding: 8px;">
+                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/>
+                                    </div>
+                                </t>
+                                <t t-else="">
+                                    <div style="font-size: 17px; font-weight: bold; border: 1px solid black; padding: 8px; margin-bottom: 6px;">
+                                        INVOICE NO : <t t-esc="o.ebm_invoice_no or o.name"/>
+                                    </div>
+                                    <div style="border: 1px solid black; padding: 8px;">
+                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/>
+                                    </div>
+                                </t>
                             </td>
                         </tr>
                     </table>
 
                     <!-- ===== ITEMS TABLE ===== -->
+                    <t t-set="a4_sign" t-value="-1 if is_refund_doc else 1"/>
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; border-bottom: 1px solid black;">
                         <thead>
                             <tr>
@@ -659,10 +694,10 @@
                                         <t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 8px; text-align: right; vertical-align: top;">
-                                        <t t-esc="'{:,.0f}'.format(line.price_unit)"/>
+                                        <t t-esc="'{:,.0f}'.format(a4_sign * line.price_unit)"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 8px; text-align: right; vertical-align: top;">
-                                        <t t-esc="'{:,.0f}'.format(line.price_total)"/>
+                                        <t t-esc="'{:,.0f}'.format(a4_sign * line.price_total)"/>
                                     </td>
                                 </tr>
                             </t>
@@ -720,11 +755,11 @@
                             <td style="width: 40%; vertical-align: top;">
                                 <!-- Taxes and Totals Table -->
                                 <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(o.amount_total)"/></td></tr>
-                                    <tr t-if="total_a"><td style="border: 1px solid black; padding: 8px;">Total A-Ex</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_a)"/></td></tr>
-                                    <tr t-if="total_b"><td style="border: 1px solid black; padding: 8px;">Total B-18.00%</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_b)"/></td></tr>
-                                    <tr t-if="tax_b"><td style="border: 1px solid black; padding: 8px;">TOTAL TAX B:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(tax_b)"/></td></tr>
-                                    <tr><td style="border: 1px solid black; padding: 8px;">TOTAL TAX:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(total_tax)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * o.amount_total)"/></td></tr>
+                                    <tr t-if="total_a"><td style="border: 1px solid black; padding: 8px;">Total A-Ex</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * total_a)"/></td></tr>
+                                    <tr t-if="total_b"><td style="border: 1px solid black; padding: 8px;">Total B-18.00%</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * total_b)"/></td></tr>
+                                    <tr t-if="tax_b"><td style="border: 1px solid black; padding: 8px;">TOTAL TAX B:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * tax_b)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">TOTAL TAX:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * total_tax)"/></td></tr>
                                 </table>
 
                                 <!-- Payment Method and Items Table -->
