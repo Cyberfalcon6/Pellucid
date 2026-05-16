@@ -176,6 +176,8 @@ class AccountMove(models.Model):
     def action_post(self):
         # Check B2B purchase code requirement before posting
         for move in self:
+            if move.move_type == 'entry':
+                continue
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund'):
                 move._check_vsdc_reachable()
@@ -194,6 +196,8 @@ class AccountMove(models.Model):
 
         res = super().action_post()
         for move in self:
+            if move.move_type == 'entry':
+                continue
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized:
                 if move.move_type in ('out_invoice', 'out_refund') and company.ebm_auto_submit_sales:
@@ -220,6 +224,8 @@ class AccountMove(models.Model):
 
     def action_send_to_ebm(self):
         for move in self:
+            if move.move_type == 'entry':
+                raise UserError('EBM does not apply to journal entries.')
             if move.ebm_status == 'sent':
                 return {
                     'type': 'ir.actions.client',
@@ -247,6 +253,8 @@ class AccountMove(models.Model):
 
     def _enqueue_to_ebm(self, force=False, proforma=False):
         self.ensure_one()
+        if self.move_type == 'entry':
+            return
         if self.ebm_first_sent_ref:
             raise UserError(
                 f"Invoice {self.name} was already sent to EBM "
@@ -605,22 +613,26 @@ class AccountMove(models.Model):
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
             
             item_list.append({
-                'itemSeq': seq, 
+                'itemSeq': seq,
                 'itemCd': item_cd_val[:20],
                 'itemClsCd': tmpl.ebm_item_cls_cd or '',
                 'itemNm': line.product_id.name,
                 'bcd': (tmpl.ebm_bcd or line.product_id.barcode or '')[:20],
+                'spplrItemClsCd': None,
+                'spplrItemCd': None,
+                'spplrItemNm': None,
                 'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
-                'qty': line.quantity, 
-                'prc': prc_r, 
+                'qty': line.quantity,
+                'prc': prc_r,
                 'splyAmt': sply_r,
                 'dcRt': line.discount if hasattr(line, 'discount') else 0,
                 'dcAmt': dc_r,
                 'taxblAmt': taxbl_r,
-                'taxTyCd': tax_ty, 
-                'taxAmt': tax_r, 
+                'taxTyCd': tax_ty,
+                'taxAmt': tax_r,
                 'totAmt': tot_r,
+                'itemExprDt': None,
             })
             taxable_totals += taxbl_r
             tax_totals += tax_r
@@ -639,13 +651,17 @@ class AccountMove(models.Model):
         payload = {
             'invcNo': self.ebm_invoice_no, 
             'orgInvcNo': int(self.ref) if self.ref and self.ref.isdigit() else 0,
-            'spplrTin': self.partner_id.vat or '999999999', 
+            'spplrTin': self.partner_id.vat or '999999999',
+            'spplrBhfId': '00',
             'spplrNm': self.partner_id.name or '',
-            'spplrBhfId': '00', 'regTyCd': 'M', 'pchsTyCd': 'N', 'rcptTyCd': 'P',
+            'spplrInvcNo': None,
+            'spplrSdcId': None,
+            'regTyCd': 'M', 'pchsTyCd': 'N', 'rcptTyCd': 'P',
             'pmtTyCd': PAYMENT_METHODS.get(self.ebm_payment_method or 'cash', '01'),
-            'pchsSttsCd': '02', # Validated/Confirmed
+            'pchsSttsCd': '02',
             'cfmDt': VSDCClient.now_dt(),
             'pchsDt': VSDCClient.format_date(self.invoice_date or self.date),
+            'wrhsDt': '', 'cnclReqDt': '', 'cnclDt': '', 'rfdDt': '',
             'totItemCnt': len(item_list),
             'taxblAmtA': round(tax_breakdown['A']['taxbl'], 2),
             'taxblAmtB': round(tax_breakdown['B']['taxbl'], 2),

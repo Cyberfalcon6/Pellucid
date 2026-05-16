@@ -450,9 +450,11 @@ class EbmQueue(models.Model):
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent."""
-        user = self.env.user
-        user_id = str(user.login or 'system')[:20]
-        user_name = str(user.name or 'System')[:20]
+        # Read user from the parent stock_io payload — this was captured when the user
+        # validated the picking, so it reflects the real user rather than the cron runner.
+        parent_payload = json.loads(self.payload_json or '{}')
+        user_id = parent_payload.get('regrId') or (self.env.user.login or 'system')[:20]
+        user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
         seen = set()
         for move in picking.move_ids.filtered(lambda m: m.state == 'done' and m.product_id):
             product = move.product_id

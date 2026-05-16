@@ -667,7 +667,7 @@
 
                     <!-- ===== ITEMS TABLE ===== -->
                     <t t-set="a4_sign" t-value="-1 if is_refund_doc else 1"/>
-                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; border-bottom: 1px solid black;">
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 6px; border-bottom: 1px solid black;">
                         <thead>
                             <tr>
                                 <th style="border: 1px solid black; padding: 8px; text-align: left; background: #f5f5f5;">Item Code</th>
@@ -694,15 +694,14 @@
                                         <t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 8px; text-align: right; vertical-align: top;">
-                                        <t t-esc="'{:,.0f}'.format(a4_sign * line.price_unit)"/>
+                                        <t t-esc="'{:,.0f}'.format(abs(line.price_unit))"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 8px; text-align: right; vertical-align: top;">
                                         <t t-esc="'{:,.0f}'.format(a4_sign * line.price_total)"/>
                                     </td>
                                 </tr>
                             </t>
-                            <!-- Pad with empty rows so the table has visual depth like the reference -->
-                            <t t-set="pad_count" t-value="max(0, 15 - len(product_lines))"/>
+                            <t t-set="pad_count" t-value="max(0, 13 - len(product_lines))"/>
                             <t t-foreach="range(pad_count)" t-as="i">
                                 <tr>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 8px; height: 26px;"></td>
@@ -715,7 +714,6 @@
                             </t>
                         </tbody>
                     </table>
-                    
 
                     <!-- ===== NOT AN OFFICIAL RECEIPT notice for PROFORMA, TRAINING, and COPY ===== -->
                     <t t-if="orig_sales_ty in ('P', 'T') or is_ebm_copy">
@@ -770,7 +768,6 @@
                             </td>
                         </tr>
                     </table>
-                             
 
                 </div>
             </t>

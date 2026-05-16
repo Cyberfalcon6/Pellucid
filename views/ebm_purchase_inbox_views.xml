@@ -87,6 +87,17 @@
         </field>
     </record>
 
+    <!-- ── Server Action: Fetch (always visible in ⚙ Action menu) ────────── -->
+
+    <record id="action_ebm_fetch_purchases" model="ir.actions.server">
+        <field name="name">Fetch from RRA</field>
+        <field name="model_id" ref="model_ebm_purchase_inbox"/>
+        <field name="binding_model_id" ref="model_ebm_purchase_inbox"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">model.action_fetch_from_rra()</field>
+    </record>
+
     <!-- ── Window Action ─────────────────────────────────────────────────── -->
 
     <record id="action_ebm_purchase_inbox" model="ir.actions.act_window">

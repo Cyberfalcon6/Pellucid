@@ -26,7 +26,7 @@ class EbmInitWizard(models.TransientModel):
         required=True,
     )
     mrc_no = fields.Char(
-        string='MRC No (optional)',
+        string='MRC No ',
         help='Machine Reference Code. Leave blank to receive it from RRA during initialization. '
              'Set this only if RRA has pre-assigned an MRC for your device.',
     )

@@ -275,8 +275,8 @@ class ResCompany(models.Model):
         """
         self.ensure_one()
         all_counters = (
-            'last_sale_invc_no', 'last_train_invc_no', 'last_profrm_invc_no',
-            'last_copy_invc_no', 'last_pchs_invc_no',
+            'last_sale_invc_no', 'last_sale_rcpt_no', 'last_train_invc_no',
+            'last_profrm_invc_no', 'last_copy_invc_no', 'last_pchs_invc_no',
         )
         greatest = 'GREATEST(' + ', '.join(all_counters) + ')'
         self.env.cr.execute(

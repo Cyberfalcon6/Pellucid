@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import logging
 from odoo import api, fields, models
 from odoo.exceptions import UserError
@@ -124,6 +125,13 @@ class PosOrder(models.Model):
                         queue_item = order.ebm_queue_id
                         err_msg = queue_item.last_error if queue_item else "Unknown Error"
                         payload_dump = queue_item.payload_json if queue_item else "{}"
+                        if 'itemClsCd' in (err_msg or ''):
+                            raise UserError(
+                                "One or more products in this order are not registered for EBM.\n\n"
+                                "Please open each product, set its Item Class Code and ensure it is "
+                                "registered before processing this sale.\n\n"
+                                f"Error Details: {err_msg}"
+                            )
                         raise UserError(
                             f"VSDC is disconnected or malfunctioning.\n\n"
                             f"Error Details: {err_msg}\n\n"
@@ -389,6 +397,26 @@ class PosOrder(models.Model):
 
         if not queue_item:
             return self._get_ebm_receipt_data(order)
+
+        # ── Sales-type race correction ────────────────────────────────────────
+        # The JS writes ebm_sales_ty_cd AFTER the order is created on the server
+        # (afterOrderValidation runs after sync_from_ui). This means the queue
+        # item payload was built with the default 'N' type. If the user changed
+        # the receipt type, cancel the stale item and re-enqueue with the correct
+        # type and the correct invoice counter.
+        queued_sales_ty = json.loads(queue_item.payload_json or '{}').get('salesTyCd', 'N')
+        current_sales_ty = order.ebm_sales_ty_cd or 'N'
+        if queued_sales_ty != current_sales_ty:
+            queue_item.write({'status': 'cancelled'})
+            # Reset invoice number so _next_ebm_counter uses the correct counter
+            order.with_context(_bypass_ebm_counter_validation=True).write({'ebm_invoice_no': 0})
+            order._enqueue_pos_to_ebm(force=True)
+            queue_item = self.env['ebm.queue'].sudo().search([
+                ('pos_order_id', '=', order.id),
+                ('status', 'in', ['pending', 'retry']),
+            ], limit=1, order='create_date desc')
+            if not queue_item:
+                return self._get_ebm_receipt_data(order)
 
         # Row-level lock: SKIP LOCKED means we back off gracefully if the cron
         # already holds the row, rather than blocking or throwing an error.
