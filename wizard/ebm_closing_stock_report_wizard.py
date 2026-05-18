@@ -41,7 +41,6 @@ class EbmClosingStockReport(models.TransientModel):
         # Include products that are either company-specific or shared (company_id=False).
         # Filtering company_id = X alone excludes all shared products, returning nothing.
         product_domain = [
-            ('product_tmpl_id.ebm_item_cd', 'not in', [False, '']),
             ('type', '=', 'product'),  # storable only — services have no stock
             '|',
             ('product_tmpl_id.company_id', '=', self.company_id.id),
