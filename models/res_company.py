@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from ..vsdc_client import VSDCClient, EBMConnectionError, EBMAPIError
 
 _logger = logging.getLogger(__name__)
@@ -99,7 +99,7 @@ class ResCompany(models.Model):
         help='Reason the last code sync failed. Cleared on next successful sync.',
     )
     ebm_sdc_id = fields.Char(string='SDC ID', readonly=True)
-    ebm_mrc_no = fields.Char(string='MRC No')
+    ebm_mrc_no = fields.Char(string='MRC No', size=11)
     ebm_intrl_key = fields.Char(string='Internal Key', readonly=True)
     ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
     ebm_cmc_key = fields.Char(string='Communication Key', readonly=True)
@@ -236,6 +236,14 @@ class ResCompany(models.Model):
         string='EBM Status',
         compute='_compute_ebm_status',
     )
+
+    @api.constrains('ebm_mrc_no')
+    def _check_ebm_mrc_no(self):
+        for rec in self:
+            if rec.ebm_mrc_no and len(rec.ebm_mrc_no.strip()) != 11:
+                raise ValidationError(
+                    f"MRC No must be exactly 11 characters (got {len(rec.ebm_mrc_no.strip())})."
+                )
 
     @api.depends('ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_vsdc_url')
     def _compute_ebm_status(self):
@@ -425,15 +433,24 @@ class ResCompany(models.Model):
     # ─── Initialization ──────────────────────────────────────────────────────
 
     def action_ebm_initialize(self):
-        """Launch the EBM initialization wizard."""
+        """Launch the EBM initialization wizard pre-filled from existing company config."""
         self.ensure_one()
+        ctx = {
+            'default_company_id':    self.id,
+            'default_tin':           self.ebm_tin or '',
+            'default_branch_id':     self.ebm_branch_id or '00',
+            'default_device_serial': self.ebm_device_serial or '',
+            'default_vsdc_url':      self.ebm_vsdc_url or 'http://localhost:8080',
+            'default_environment':   self.ebm_environment or 'sandbox',
+            'default_mrc_no':        self.ebm_mrc_no or '',
+        }
         return {
             'type': 'ir.actions.act_window',
             'name': 'Connect to RRA / EBM',
             'res_model': 'ebm.init.wizard',
             'view_mode': 'form',
             'target': 'new',
-            'context': {'default_company_id': self.id},
+            'context': ctx,
         }
 
     def _parse_init_response(self, result):
@@ -549,7 +566,7 @@ class ResCompany(models.Model):
                 self.env['ebm.log'].sudo().create_log(
                     company=self,
                     operation='initialization',
-                    status='success' if result.get('resultCd') == '000' else 'warning',
+                    status='success' if result.get('resultCd') == '000' else 'error',
                     message=f"RRA [rc={result.get('resultCd')}]: {result.get('resultMsg', 'Success')}",
                     response=str(result),
                 )
@@ -570,6 +587,30 @@ class ResCompany(models.Model):
         except Exception as e:
             raise UserError(f"Could not connect to VSDC Bridge: {str(e)}")
 
+    def action_force_mark_initialized(self):
+        """Force-mark this company as EBM initialized without calling VSDC.
+
+        Use only when the device is confirmed registered on RRA but Odoo's
+        ebm_initialized flag was not saved (e.g. due to a rolled-back transaction).
+        """
+        self.ensure_one()
+        self.write({'ebm_initialized': True})
+        self.env['ebm.log'].sudo().create_log(
+            company=self,
+            operation='initialization',
+            status='success',
+            message='Manually force-marked as initialized by user.',
+        )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'EBM Marked Initialized',
+                'message': f'{self.name} is now marked as initialized.',
+                'type': 'success',
+                'sticky': False,
+            }
+        }
 
     # ─── EBM Invoice Counter Reset ───────────────────────────────────────────
 

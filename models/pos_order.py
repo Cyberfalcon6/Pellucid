@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+from decimal import Decimal, ROUND_HALF_UP
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 from ..vsdc_client import VSDCClient
@@ -8,6 +9,12 @@ from ..vsdc_client import VSDCClient
 _logger = logging.getLogger(__name__)
 
 EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
+
+_CENTS = Decimal('0.01')
+
+def _q(value):
+    """Round to 2 decimal places with ROUND_HALF_UP; return float for JSON serialisation."""
+    return float(Decimal(str(value)).quantize(_CENTS, rounding=ROUND_HALF_UP))
 
 
 class PosOrder(models.Model):
@@ -85,6 +92,9 @@ class PosOrder(models.Model):
     def _check_ebm_stock_availability(self):
         for order in self:
             if order.amount_total < 0:
+                continue
+            is_training = order.company_id.ebm_training_mode or (order.ebm_sales_ty_cd or '') == 'T'
+            if is_training:
                 continue
             required_qty = {}
             for line in order.lines.filtered(
@@ -210,36 +220,39 @@ class PosOrder(models.Model):
             sales_ty = 'T'
             rcpt_ty = 'S'
         item_list = []
-        tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
-        taxable_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+        tax_totals     = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
+        taxable_totals = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
         # incl_totals: always price_subtotal_incl — used for receipt display.
         # Separate from taxable_totals which drives the VSDC payload.
-        incl_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+        incl_totals    = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
 
         for seq, line in enumerate(self.lines, start=1):
             product = line.product_id.product_tmpl_id
             tax_ty = product.ebm_tax_ty_cd or 'B'
-            
-            # RRA Official Pattern: In Inclusive mode, Total = Taxable Base = Supply Amount
-            tot_r = round(line.price_subtotal_incl, 2)
-            qty = line.qty or 1.0
+
+            qty = abs(line.qty or 1.0)
+            qty_d = Decimal(str(qty))
+            price_unit_d = Decimal(str(line.price_unit))
             tax_rt = self._get_pos_line_tax_rate(line, tax_ty)
-            
+            tax_rt_d = Decimal(str(tax_rt))
+
+            # splyAmt = gross (price × qty, before discount)
+            prc_r  = _q(price_unit_d)
+            sply_r = _q(price_unit_d * qty_d)
+
             if self.company_id.ebm_price_type == 'inclusive':
-                # Official RRA Inclusive logic (Matches working Invoice logic)
-                taxbl_r = tot_r
-                tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
-                sply_r = tot_r
-                prc_r = round(tot_r / qty, 2)
-                dc_r = 0.0
+                # taxblAmt = net total including tax, after discount (Odoo already applies discount)
+                taxbl_r = _q(abs(line.price_subtotal_incl))
+                tax_r   = _q(Decimal(str(taxbl_r)) * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
+                tot_r   = taxbl_r
             else:
-                # Official RRA Exclusive logic
-                taxbl_r = round(line.price_subtotal, 2)
-                tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
-                sply_r = taxbl_r
-                prc_r = round(sply_r / qty, 2)
-                tot_r = round(taxbl_r + tax_r, 2)
-                dc_r = 0.0
+                # taxblAmt = net subtotal excluding tax, after discount
+                taxbl_r = _q(abs(line.price_subtotal))
+                tax_r   = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
+                tot_r   = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
+
+            # dcAmt derived from gross − net; guards against float noise producing negatives
+            dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
 
             item_list.append({
                 'itemSeq': seq,
@@ -249,17 +262,17 @@ class PosOrder(models.Model):
                 'bcd': (product.ebm_bcd or line.product_id.barcode or '')[:20],
                 'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
                 'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
-                'qty': abs(qty), 
-                'prc': abs(prc_r), 
-                'splyAmt': abs(sply_r),
+                'qty': qty,
+                'prc': prc_r,
+                'splyAmt': sply_r,
                 'dcRt': line.discount or 0,
-                'dcAmt': abs(dc_r),
-                'taxblAmt': abs(taxbl_r), 'taxTyCd': tax_ty,
+                'dcAmt': dc_r,
+                'taxblAmt': taxbl_r, 'taxTyCd': tax_ty,
                 'taxAmt': abs(tax_r), 'totAmt': abs(tot_r), 'itemExprDt': '',
             })
-            tax_totals[tax_ty]     += abs(tax_r)
-            taxable_totals[tax_ty] += abs(taxbl_r)
-            incl_totals[tax_ty]    += abs(line.price_subtotal_incl)  # always inclusive
+            tax_totals[tax_ty]     += Decimal(str(abs(tax_r)))
+            taxable_totals[tax_ty] += Decimal(str(abs(taxbl_r)))
+            incl_totals[tax_ty]    += Decimal(str(abs(line.price_subtotal_incl)))
 
         pmt_cd = '01'
         if self.payment_ids:
@@ -282,9 +295,9 @@ class PosOrder(models.Model):
             self.ebm_invoice_no = company._next_ebm_counter(counter)
 
         # Use sums from the actual item list to ensure 100% header/line consistency
-        h_taxable = sum(i['taxblAmt'] for i in item_list)
-        h_tax = sum(i['taxAmt'] for i in item_list)
-        h_tot = sum(i['totAmt'] for i in item_list)
+        h_taxable = sum(Decimal(str(i['taxblAmt'])) for i in item_list)
+        h_tax     = sum(Decimal(str(i['taxAmt']))    for i in item_list)
+        h_tot     = sum(Decimal(str(i['totAmt']))    for i in item_list)
 
         # Resolve original invoice number for refunds
         orig_invc_no = 0
@@ -307,7 +320,8 @@ class PosOrder(models.Model):
         prc_code = (self.ebm_purchase_code or self.pos_reference or self.name or '').replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
 
         payload = {
-            'invcNo': self.ebm_invoice_no, 
+            'taxprNm': self.company_id.name or '',
+            'invcNo': self.ebm_invoice_no,
             'orgInvcNo': orig_invc_no,
             'cfmDt': VSDCClient.now_dt(),
             'salesDt': VSDCClient.format_date(self.date_order),
@@ -320,13 +334,13 @@ class PosOrder(models.Model):
             'custNm': (self.partner_id.name if self.partner_id else 'Walk-in') or 'Walk-in',
             'custBhfId': '00', 'prchrAcptcYn': 'Y',
             'totItemCnt': len(item_list),
-            'taxblAmtA': round(taxable_totals['A'], 2), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': round(tax_totals['A'], 2),
-            'taxblAmtB': round(taxable_totals['B'], 2), 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': round(tax_totals['B'], 2),
-            'taxblAmtC': round(taxable_totals['C'], 2), 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': round(tax_totals['C'], 2),
-            'taxblAmtD': round(taxable_totals['D'], 2), 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': round(tax_totals['D'], 2),
-            'totTaxblAmt': round(h_taxable, 2),
-            'totTaxAmt': round(h_tax, 2),
-            'totAmt': round(h_tot, 2), 
+            'taxblAmtA': _q(taxable_totals['A']), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': _q(tax_totals['A']),
+            'taxblAmtB': _q(taxable_totals['B']), 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': _q(tax_totals['B']),
+            'taxblAmtC': _q(taxable_totals['C']), 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': _q(tax_totals['C']),
+            'taxblAmtD': _q(taxable_totals['D']), 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': _q(tax_totals['D']),
+            'totTaxblAmt': _q(h_taxable),
+            'totTaxAmt': _q(h_tax),
+            'totAmt': _q(h_tot),
             'remark': '',
             'regrId': (self.env.user.login or 'system')[:20],
             'regrNm': (self.env.user.name or 'System')[:20],
@@ -335,14 +349,41 @@ class PosOrder(models.Model):
             'itemList': item_list,
         }
 
-        cust_tin = (self.partner_id.vat if self.partner_id else '').strip()
+        cust_tin   = (self.partner_id.vat   if self.partner_id else '').strip()
+        cust_phone = (self.partner_id.phone or (self.partner_id.mobile if self.partner_id else '') or '').strip()
+
+        # Top-level custTin: TIN if present, else last 9 digits of phone (drop leading zero)
         if cust_tin:
-            payload['custTin'] = cust_tin
+            top_cust_tin = cust_tin
+        elif cust_phone:
+            digits = ''.join(c for c in cust_phone if c.isdigit())
+            top_cust_tin = digits.lstrip('0')[-9:] if digits else None
+        else:
+            top_cust_tin = None
+
+        payload['custTin'] = top_cust_tin
+        if cust_phone:
+            payload['custMblNo'] = cust_phone
 
         if is_refund:
             # RRA Requires a Refund Reason Code (01: Missing, 02: Spoiled, 03: Return, 04: Other)
             # Default to 04 (Other) for POS refunds since standard Odoo POS doesn't capture reasons.
             payload['rfdRsnCd'] = '04'
+
+        # receipt sub-object: company display info + customer identifiers.
+        # receipt.custTin must be a valid TIN — null if customer has none.
+        co = self.company_id
+        adrs_parts = [p for p in [co.street, co.city, co.zip] if p]
+        payload['receipt'] = {
+            'rptNo': self.ebm_invoice_no,
+            'trdeNm': co.name or '',
+            'adrs': ', '.join(adrs_parts),
+            'topMsg': '',
+            'btmMsg': '',
+            'prchrAcptcYn': 'Y',
+            'custTin': cust_tin if cust_tin else None,
+            'custMblNo': cust_phone if cust_phone else None,
+        }
 
         old = self.env['ebm.queue'].sudo().search([
             ('pos_order_id', '=', self.id), ('status', 'in', ['dead', 'retry', 'pending'])
@@ -361,14 +402,14 @@ class PosOrder(models.Model):
             'ebm_status': 'queued',
             'ebm_queue_id': queue_item.id,
             'ebm_orig_rcpt_no': orig_rcpt_no,
-            'ebm_taxbl_amt_a': sign * round(incl_totals['A'], 2),
-            'ebm_tax_amt_a':   sign * round(tax_totals['A'], 2),
-            'ebm_taxbl_amt_b': sign * round(incl_totals['B'], 2),
-            'ebm_tax_amt_b':   sign * round(tax_totals['B'], 2),
-            'ebm_taxbl_amt_c': sign * round(incl_totals['C'], 2),
-            'ebm_tax_amt_c':   sign * round(tax_totals['C'], 2),
-            'ebm_taxbl_amt_d': sign * round(incl_totals['D'], 2),
-            'ebm_tax_amt_d':   sign * round(tax_totals['D'], 2),
+            'ebm_taxbl_amt_a': sign * _q(incl_totals['A']),
+            'ebm_tax_amt_a':   sign * _q(tax_totals['A']),
+            'ebm_taxbl_amt_b': sign * _q(incl_totals['B']),
+            'ebm_tax_amt_b':   sign * _q(tax_totals['B']),
+            'ebm_taxbl_amt_c': sign * _q(incl_totals['C']),
+            'ebm_tax_amt_c':   sign * _q(tax_totals['C']),
+            'ebm_taxbl_amt_d': sign * _q(incl_totals['D']),
+            'ebm_tax_amt_d':   sign * _q(tax_totals['D']),
         })
 
     @api.model

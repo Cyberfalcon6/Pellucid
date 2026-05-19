@@ -24,14 +24,23 @@
                     <group string="EBM Connection">
                         <group>
                             <div class="o_row" colspan="2">
-                                <button name="action_ebm_manual_initialize" 
-                                        type="object" 
-                                        invisible="ebm_initialized == True" 
-                                        class="btn-primary" 
-                                        icon="fa-circle" 
+                                <button name="action_ebm_manual_initialize"
+                                        type="object"
+                                        invisible="ebm_initialized == True"
+                                        class="btn-primary"
+                                        icon="fa-circle"
                                         title="Initialize EBM Manually"
                                         help="Run the EBM synchronization handshake manually."
                                         string="Initialize EBM Manually"/>
+                                <button name="action_force_mark_initialized"
+                                        type="object"
+                                        invisible="ebm_initialized == True"
+                                        class="btn-warning"
+                                        icon="fa-check-circle"
+                                        title="Force Mark as Initialized"
+                                        help="Use only when the device is confirmed registered on RRA but Odoo did not save the initialized state (e.g. due to a rolled-back transaction)."
+                                        string="Force Mark Initialized"
+                                        confirm="This will mark the company as EBM initialized without contacting VSDC. Only use if the device is already registered on RRA."/>
                                 <button name="action_ebm_manual_initialize" 
                                         type="object" 
                                         invisible="ebm_initialized == False" 
@@ -89,7 +98,7 @@
                         <field name="ebm_initialized" readonly="1"/>
                         <field name="ebm_last_sync_dt" readonly="1"/>
                         <field name="ebm_sdc_id" readonly="1"/>
-                        <field name="ebm_mrc_no" readonly="1"/>
+                        <field name="ebm_mrc_no"/>
                         <field name="ebm_dvc_id" readonly="1"/>
                         <field name="ebm_taxpr_nm" readonly="1"/>
                         <field name="ebm_bsns_actv" readonly="1"/>

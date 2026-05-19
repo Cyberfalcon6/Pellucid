@@ -1,9 +1,16 @@
 # -*- coding: utf-8 -*-
 import logging
+from decimal import Decimal, ROUND_HALF_UP
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import html2plaintext
 from ..vsdc_client import VSDCClient
+
+_CENTS = Decimal('0.01')
+
+def _q(value):
+    """Round to 2 decimal places with ROUND_HALF_UP; return float for JSON serialisation."""
+    return float(Decimal(str(value)).quantize(_CENTS, rounding=ROUND_HALF_UP))
 
 _logger = logging.getLogger(__name__)
 
@@ -279,7 +286,9 @@ class AccountMove(models.Model):
             self.ebm_invoice_no = company._next_ebm_counter(counter)
 
         # RRA §7.30: Block receipt if stock is insufficient for inventory-tracked products
-        if self.move_type == 'out_invoice':
+        # Training mode / training-type invoices are test transactions — skip the stock gate.
+        is_training = self.company_id.ebm_training_mode or (self.ebm_sales_ty_cd or '') == 'T'
+        if self.move_type == 'out_invoice' and not is_training:
             required_qty = {}
             for line in self.invoice_line_ids.filtered(
                     lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable):
@@ -368,8 +377,8 @@ class AccountMove(models.Model):
     def _build_sale_payload(self, is_refund=False, proforma=False):
         is_refund = self.move_type in ('out_refund', 'in_refund')
         item_list = []
-        tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
-        taxable_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+        tax_totals = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
+        taxable_totals = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
 
         for seq, line in enumerate(self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
@@ -377,26 +386,29 @@ class AccountMove(models.Model):
             tax_ty = 'D' if not self.company_id.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
             if not line.quantity:
                 raise UserError(f"Product {line.product_id.name} has 0 quantity. Cannot send to EBM. You can reset the invoice to draft and set quantity")
-            qty = line.quantity
+            qty = Decimal(str(line.quantity))
             # Use EBM tax rate, not the Odoo line tax — A/C/D are always 0%, B is 18%
             ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
+            ebm_rate_d = Decimal(str(ebm_rate))
             discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
+            discount_pct_d = Decimal(str(discount_pct))
+            price_unit_d = Decimal(str(line.price_unit))
 
-            # EBM invariant: splyAmt (gross) - dcAmt (discount) = taxblAmt
-            # So splyAmt must always be the pre-discount gross amount.
-            sply_r = round(line.price_unit * qty, 2)
-            prc_r = round(line.price_unit, 2)
-            dc_r = round(sply_r * discount_pct / 100.0, 2)
-            taxbl_r = round(sply_r - dc_r, 2)  # equals line.price_total for inclusive
+            # splyAmt = gross (price × qty); dcAmt = discount; taxblAmt = splyAmt - dcAmt.
+            # This satisfies the EBM invariant and gives RRA the full discount breakdown.
+            prc_r   = _q(price_unit_d)
+            sply_r  = _q(price_unit_d * qty)
+            dc_r    = _q(Decimal(str(sply_r)) * discount_pct_d / Decimal('100'))
+            taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
 
             if self.company_id.ebm_price_type == 'inclusive':
-                tax_r = round(taxbl_r * (ebm_rate / (100.0 + ebm_rate)), 2) if ebm_rate else 0.0
-                tot_r = taxbl_r  # inclusive: tax is embedded in taxblAmt
+                tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if ebm_rate else 0.0
+                tot_r = taxbl_r
             else:
-                taxbl_r = round(line.price_subtotal, 2)  # Odoo already nets the discount
-                dc_r = round(sply_r - taxbl_r, 2)        # recompute to stay consistent
-                tax_r = round(taxbl_r * (ebm_rate / 100.0), 2)
-                tot_r = round(taxbl_r + tax_r, 2)
+                taxbl_r = _q(line.price_subtotal)  # Odoo already nets the discount
+                dc_r    = _q(Decimal(str(sply_r)) - Decimal(str(taxbl_r)))
+                tax_r   = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
+                tot_r   = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
 
@@ -421,8 +433,8 @@ class AccountMove(models.Model):
                 'itemExprDt': '',
             })
             # Header totals must be sums of rounded item values
-            tax_totals[tax_ty] += tax_r
-            taxable_totals[tax_ty] += taxbl_r
+            tax_totals[tax_ty] += Decimal(str(tax_r))
+            taxable_totals[tax_ty] += Decimal(str(taxbl_r))
 
         # orgInvcNo must be the CIS invoice number of the original invoice, not the Odoo DB id
         org_invc_no = 0
@@ -435,9 +447,9 @@ class AccountMove(models.Model):
         remark = html2plaintext(self.narration or '') if self.narration else ''
 
         # RRA Pattern: Header totAmt is the sum of item totAmts
-        h_tot_amt = sum(i['totAmt'] for i in item_list)
-        h_taxable = sum(i['taxblAmt'] for i in item_list)
-        h_tax = sum(i['taxAmt'] for i in item_list)
+        h_tot_amt = sum(Decimal(str(i['totAmt']))   for i in item_list)
+        h_taxable = sum(Decimal(str(i['taxblAmt'])) for i in item_list)
+        h_tax     = sum(Decimal(str(i['taxAmt']))   for i in item_list)
 
         # Transaction type logic
         # Valid rcptTyCd values: 'S' (Sale) and 'R' (Refund) only.
@@ -488,13 +500,13 @@ class AccountMove(models.Model):
             'custNm': self.partner_id.name or 'Walk-in',
             'custBhfId': '00', 'prchrAcptcYn': 'Y',
             'totItemCnt': len(item_list),
-            'taxblAmtA': round(taxable_totals['A'], 2), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': round(tax_totals['A'], 2),
-            'taxblAmtB': round(taxable_totals['B'], 2), 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': round(tax_totals['B'], 2),
-            'taxblAmtC': round(taxable_totals['C'], 2), 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': round(tax_totals['C'], 2),
-            'taxblAmtD': round(taxable_totals['D'], 2), 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': round(tax_totals['D'], 2),
-            'totTaxblAmt': round(h_taxable, 2),
-            'totTaxAmt': round(h_tax, 2),
-            'totAmt': round(h_tot_amt, 2),
+            'taxblAmtA': _q(taxable_totals['A']), 'taxRtA': EBM_TAX_RATES['A'], 'taxAmtA': _q(tax_totals['A']),
+            'taxblAmtB': _q(taxable_totals['B']), 'taxRtB': EBM_TAX_RATES['B'], 'taxAmtB': _q(tax_totals['B']),
+            'taxblAmtC': _q(taxable_totals['C']), 'taxRtC': EBM_TAX_RATES['C'], 'taxAmtC': _q(tax_totals['C']),
+            'taxblAmtD': _q(taxable_totals['D']), 'taxRtD': EBM_TAX_RATES['D'], 'taxAmtD': _q(tax_totals['D']),
+            'totTaxblAmt': _q(h_taxable),
+            'totTaxAmt': _q(h_tax),
+            'totAmt': _q(h_tot_amt),
             'remark': remark,
             'regrId': (self.env.user.login or 'system')[:20], 
             'regrNm': (self.env.user.name or 'System')[:20],
@@ -505,11 +517,38 @@ class AccountMove(models.Model):
 
         cust_tin = (self.partner_id.vat or '').strip()
         cust_phone = (self.partner_id.phone or self.partner_id.mobile or '').strip()
-        payload['custTin'] = cust_tin if cust_tin else None
+
+        # Top-level custTin accepts any 9-digit identifier:
+        # use TIN if present, otherwise fall back to last 9 digits of phone (drop leading zero).
+        if cust_tin:
+            top_cust_tin = cust_tin
+        elif cust_phone:
+            digits = ''.join(c for c in cust_phone if c.isdigit())
+            top_cust_tin = digits.lstrip('0')[-9:] if digits else None
+        else:
+            top_cust_tin = None
+
+        payload['custTin'] = top_cust_tin
         if cust_phone:
             payload['custMblNo'] = cust_phone
         if (is_refund or sales_ty == 'C') and self.ebm_refund_reason:
             payload['rfdRsnCd'] = self.ebm_refund_reason
+
+        # receipt sub-object: company display info + customer identifiers for the VSDC receipt.
+        # receipt.custTin must be a valid TIN — null if customer has none.
+        co = self.company_id
+        adrs_parts = [p for p in [co.street, co.city, co.zip] if p]
+        payload['receipt'] = {
+            'rptNo': self.ebm_invoice_no,
+            'trdeNm': co.name or '',
+            'adrs': ', '.join(adrs_parts),
+            'topMsg': '',
+            'btmMsg': '',
+            'prchrAcptcYn': 'Y',
+            'custTin': cust_tin if cust_tin else None,
+            'custMblNo': cust_phone if cust_phone else None,
+        }
+
         return payload
 
     def _get_ebm_receipt_totals(self):
@@ -518,29 +557,29 @@ class AccountMove(models.Model):
         as _build_sale_payload, so receipt display matches exactly what was sent to the VSDC.
         """
         self.ensure_one()
-        tax_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
-        taxable_totals = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+        tax_totals = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
+        taxable_totals = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
 
         for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or 'B'
-            tot_r = round(line.price_total, 2)
             ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
+            ebm_rate_d = Decimal(str(ebm_rate))
 
             if self.company_id.ebm_price_type == 'inclusive':
-                taxbl_r = tot_r
-                tax_r = round(tot_r * (ebm_rate / (100.0 + ebm_rate)), 2) if ebm_rate else 0.0
+                taxbl_r = _q(line.price_total)
+                tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if ebm_rate else 0.0
             else:
-                taxbl_r = round(line.price_subtotal, 2)
-                tax_r = round(taxbl_r * (ebm_rate / 100.0), 2) if ebm_rate else 0.0
+                taxbl_r = _q(line.price_subtotal)
+                tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100')) if ebm_rate else 0.0
 
-            tax_totals[tax_ty] += tax_r
-            taxable_totals[tax_ty] += taxbl_r
+            tax_totals[tax_ty] += Decimal(str(tax_r))
+            taxable_totals[tax_ty] += Decimal(str(taxbl_r))
 
         return {
-            'taxable': taxable_totals,
-            'tax': tax_totals,
-            'total_tax': round(sum(tax_totals.values()), 2),
+            'taxable': {k: float(v) for k, v in taxable_totals.items()},
+            'tax': {k: float(v) for k, v in tax_totals.items()},
+            'total_tax': _q(sum(tax_totals.values())),
         }
 
     def action_confirm_ebm_purchase(self):
@@ -574,42 +613,41 @@ class AccountMove(models.Model):
             self.ebm_invoice_no = self.company_id._next_ebm_counter('last_pchs_invc_no')
 
         item_list = []
-        tax_totals = 0.0
-        taxable_totals = 0.0
-        
+        tax_totals = Decimal('0')
+        taxable_totals = Decimal('0')
+
         # Header-level Tax Breakdown required for EBM 2.0 savePurchases
         tax_breakdown = {
-            'A': {'taxbl': 0.0, 'tax': 0.0, 'rate': 0.0}, # Exempt
-            'B': {'taxbl': 0.0, 'tax': 0.0, 'rate': 18.0}, # 18% Standard
-            'C': {'taxbl': 0.0, 'tax': 0.0, 'rate': 0.0}, # 0%
-            'D': {'taxbl': 0.0, 'tax': 0.0, 'rate': 0.0}, # Non-Taxable
+            'A': {'taxbl': Decimal('0'), 'tax': Decimal('0'), 'rate': Decimal('0')},
+            'B': {'taxbl': Decimal('0'), 'tax': Decimal('0'), 'rate': Decimal('18')},
+            'C': {'taxbl': Decimal('0'), 'tax': Decimal('0'), 'rate': Decimal('0')},
+            'D': {'taxbl': Decimal('0'), 'tax': Decimal('0'), 'rate': Decimal('0')},
         }
 
         for seq, line in enumerate(self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or 'B'
-            
+
             # Purchase Math Consistency
-            taxbl_r = round(line.price_subtotal, 2)
-            tot_r = round(line.price_total, 2)
-            tax_r = round(tot_r - taxbl_r, 2)
+            taxbl_r = _q(line.price_subtotal)
+            tot_r   = _q(line.price_total)
+            tax_r   = _q(Decimal(str(tot_r)) - Decimal(str(taxbl_r)))
 
             is_incl = any(tax.price_include for tax in line.tax_ids)
             if self.company_id.ebm_price_type == 'inclusive':
-                scaled_prc = line.price_unit
+                scaled_prc = Decimal(str(line.price_unit))
                 if not is_incl:
-                    tax_rate = sum(t.amount for t in line.tax_ids)
-                    scaled_prc *= (1 + (tax_rate / 100.0))
-                sply_r = round(scaled_prc * line.quantity, 2)
-                prc_r = round(scaled_prc, 2)
+                    tax_rate = Decimal(str(sum(t.amount for t in line.tax_ids)))
+                    scaled_prc *= (Decimal('1') + tax_rate / Decimal('100'))
+                sply_r = _q(scaled_prc * Decimal(str(line.quantity)))
+                prc_r  = _q(scaled_prc)
             else:
-                sply_r = round(line.price_unit * line.quantity, 2)
-                prc_r = round(line.price_unit, 2)
+                sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(line.quantity)))
+                prc_r  = _q(line.price_unit)
 
-            # Correct Discount Calculation: Must be positive absolute value
             # Standard: splyAmt (Gross) - dcAmt (Discount) = taxblAmt (Subtotal)
-            dc_r = round(max(0, sply_r - taxbl_r), 2)
+            dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
             
             item_list.append({
@@ -634,17 +672,16 @@ class AccountMove(models.Model):
                 'totAmt': tot_r,
                 'itemExprDt': None,
             })
-            taxable_totals += taxbl_r
-            tax_totals += tax_r
+            taxable_totals += Decimal(str(taxbl_r))
+            tax_totals     += Decimal(str(tax_r))
 
             # Accumulate in breakdown
             if tax_ty in tax_breakdown:
-                tax_breakdown[tax_ty]['taxbl'] += taxbl_r
-                tax_breakdown[tax_ty]['tax'] += tax_r
-                # Update rate if seen on line
+                tax_breakdown[tax_ty]['taxbl'] += Decimal(str(taxbl_r))
+                tax_breakdown[tax_ty]['tax']   += Decimal(str(tax_r))
                 real_rate = sum(t.amount for t in line.tax_ids)
                 if real_rate:
-                    tax_breakdown[tax_ty]['rate'] = real_rate
+                    tax_breakdown[tax_ty]['rate'] = Decimal(str(real_rate))
 
         remark = html2plaintext(self.narration or '') if self.narration else ''
 
@@ -663,21 +700,13 @@ class AccountMove(models.Model):
             'pchsDt': VSDCClient.format_date(self.invoice_date or self.date),
             'wrhsDt': '', 'cnclReqDt': '', 'cnclDt': '', 'rfdDt': '',
             'totItemCnt': len(item_list),
-            'taxblAmtA': round(tax_breakdown['A']['taxbl'], 2),
-            'taxblAmtB': round(tax_breakdown['B']['taxbl'], 2),
-            'taxblAmtC': round(tax_breakdown['C']['taxbl'], 2),
-            'taxblAmtD': round(tax_breakdown['D']['taxbl'], 2),
-            'taxRtA': round(tax_breakdown['A']['rate'], 2),
-            'taxRtB': round(tax_breakdown['B']['rate'], 2),
-            'taxRtC': round(tax_breakdown['C']['rate'], 2),
-            'taxRtD': round(tax_breakdown['D']['rate'], 2),
-            'taxAmtA': round(tax_breakdown['A']['tax'], 2),
-            'taxAmtB': round(tax_breakdown['B']['tax'], 2),
-            'taxAmtC': round(tax_breakdown['C']['tax'], 2),
-            'taxAmtD': round(tax_breakdown['D']['tax'], 2),
-            'totTaxblAmt': round(taxable_totals, 2), 
-            'totTaxAmt': round(tax_totals, 2),
-            'totAmt': round(taxable_totals + tax_totals, 2), 
+            'taxblAmtA': _q(tax_breakdown['A']['taxbl']), 'taxRtA': _q(tax_breakdown['A']['rate']), 'taxAmtA': _q(tax_breakdown['A']['tax']),
+            'taxblAmtB': _q(tax_breakdown['B']['taxbl']), 'taxRtB': _q(tax_breakdown['B']['rate']), 'taxAmtB': _q(tax_breakdown['B']['tax']),
+            'taxblAmtC': _q(tax_breakdown['C']['taxbl']), 'taxRtC': _q(tax_breakdown['C']['rate']), 'taxAmtC': _q(tax_breakdown['C']['tax']),
+            'taxblAmtD': _q(tax_breakdown['D']['taxbl']), 'taxRtD': _q(tax_breakdown['D']['rate']), 'taxAmtD': _q(tax_breakdown['D']['tax']),
+            'totTaxblAmt': _q(taxable_totals),
+            'totTaxAmt':   _q(tax_totals),
+            'totAmt':      _q(taxable_totals + tax_totals), 
             'remark': remark,
             'regrId': (self.env.user.login or 'system')[:20], 
             'regrNm': (self.env.user.name or 'System')[:20],

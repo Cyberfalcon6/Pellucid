@@ -451,7 +451,7 @@
                     <div class="d-flex justify-content-between">
                         <span>MRC</span>
                         <span>
-                            <t t-esc="order.ebm_mrc_no or order.company.ebm_mrc_no or ''" />
+                            <t t-esc="order.company.ebm_mrc_no or order.ebm_mrc_no or ''" />
                         </span>
                     </div>
                 </t>
