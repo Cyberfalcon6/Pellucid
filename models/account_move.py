@@ -542,7 +542,7 @@ class AccountMove(models.Model):
             'rptNo': self.ebm_invoice_no,
             'trdeNm': co.name or '',
             'adrs': ', '.join(adrs_parts),
-            'topMsg': '',
+            'topMsg': "\n".join(filter(None, [co.name,', '.join(adrs_parts), self.partner_id.vat,])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,
