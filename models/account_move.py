@@ -143,7 +143,7 @@ class AccountMove(models.Model):
 
     def _check_ebm_stock_availability(self):
         for move in self:
-            if move.move_type != 'out_invoice' or move.company_id.ebm_training_mode or move.ebm_sales_ty_cd == 'T':
+            if move.move_type != 'out_invoice' or move.company_id.ebm_training_mode or move.ebm_sales_ty_cd in ('T', 'P'):
                 continue
             required_qty = {}
             for line in move.invoice_line_ids.filtered(
@@ -287,7 +287,7 @@ class AccountMove(models.Model):
 
         # RRA §7.30: Block receipt if stock is insufficient for inventory-tracked products
         # Training mode / training-type invoices are test transactions — skip the stock gate.
-        is_training = self.company_id.ebm_training_mode or (self.ebm_sales_ty_cd or '') == 'T'
+        is_training = self.company_id.ebm_training_mode or (self.ebm_sales_ty_cd or '') in ('T', 'P')
         if self.move_type == 'out_invoice' and not is_training:
             required_qty = {}
             for line in self.invoice_line_ids.filtered(
@@ -542,7 +542,7 @@ class AccountMove(models.Model):
             'rptNo': self.ebm_invoice_no,
             'trdeNm': co.name or '',
             'adrs': ', '.join(adrs_parts),
-            'topMsg': "\n".join(filter(None, [co.name,', '.join(adrs_parts), self.partner_id.vat,])),
+            'topMsg': "\n".join(filter(None, [co.name, ', '.join(adrs_parts) or None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None, ('Tel: ' + co.phone) if co.phone else None])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,
@@ -576,10 +576,12 @@ class AccountMove(models.Model):
             tax_totals[tax_ty] += Decimal(str(tax_r))
             taxable_totals[tax_ty] += Decimal(str(taxbl_r))
 
+        total_amount = _q(sum(taxable_totals.values()) + sum(tax_totals.values()))
         return {
             'taxable': {k: float(v) for k, v in taxable_totals.items()},
             'tax': {k: float(v) for k, v in tax_totals.items()},
             'total_tax': _q(sum(tax_totals.values())),
+            'total_amount': total_amount,
         }
 
     def action_confirm_ebm_purchase(self):

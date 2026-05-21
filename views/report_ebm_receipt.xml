@@ -211,11 +211,12 @@
                         <t t-set="total_c" t-value="ebm_t['taxable']['C']"/>
                         <t t-set="total_d" t-value="ebm_t['taxable']['D']"/>
                         <t t-set="total_tax" t-value="ebm_t['total_tax']"/>
+                        <t t-set="total_amount" t-value="ebm_t['total_amount']"/>
 
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left; font-weight: bold; font-size: 14px;">TOTAL</td>
-                                <td style="text-align: right; font-weight: bold; font-size: 14px;"><t t-esc="'{0:,.2f}'.format(sign * doc.amount_total)" /></td>
+                                <td style="text-align: right; font-weight: bold; font-size: 14px;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
                             <tr t-if="total_a != 0">
                                 <td style="text-align: left;">TOTAL A-EX</td>
@@ -248,7 +249,7 @@
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;"><t t-esc="(doc.ebm_payment_method_id.name or 'CASH').split('-')[-1].strip().upper()" /></td>
-                                <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * doc.amount_total)" /></td>
+                                <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left; padding-top: 3px;">ITEMS NUMBER</td>
@@ -460,11 +461,12 @@
                         <t t-set="total_c" t-value="ebm_t['taxable']['C']"/>
                         <t t-set="total_d" t-value="ebm_t['taxable']['D']"/>
                         <t t-set="total_tax" t-value="ebm_t['total_tax']"/>
+                        <t t-set="total_amount" t-value="ebm_t['total_amount']"/>
 
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left; font-weight: bold; font-size: 10px;">TOTAL</td>
-                                <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="'{0:,.2f}'.format(sign * doc.amount_total)" /></td>
+                                <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
                             <tr t-if="total_a != 0">
                                 <td style="text-align: left;">TOTAL A-EX</td>
@@ -497,7 +499,7 @@
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;"><t t-esc="(doc.ebm_payment_method_id.name or 'CASH').split('-')[-1].strip().upper()" /></td>
-                                <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * doc.amount_total)" /></td>
+                                <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left; padding-top: 2px;">ITEMS NUMBER</td>
@@ -603,6 +605,7 @@
                 <t t-set="total_c" t-value="ebm_t['taxable']['C']"/>
                 <t t-set="total_d" t-value="ebm_t['taxable']['D']"/>
                 <t t-set="total_tax" t-value="ebm_t['total_tax']"/>
+                <t t-set="total_amount" t-value="ebm_t['total_amount']"/>
                 <t t-set="product_lines" t-value="o.invoice_line_ids.filtered(lambda l: l.display_type == 'product')"/>
                 <t t-set="orig_sales_ty" t-value="o.reversed_entry_id.ebm_sales_ty_cd if o.move_type in ('out_refund', 'in_refund') and o.reversed_entry_id else o.ebm_sales_ty_cd"/>
                 <t t-set="is_ebm_copy" t-value="orig_sales_ty == 'C' or (orig_sales_ty in ('N', False, '') and o.ebm_print_count &gt; 0)"/>
@@ -792,7 +795,7 @@
                             <td style="width: 40%; vertical-align: top;">
                                 <!-- Taxes and Totals Table -->
                                 <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * o.amount_total)"/></td></tr>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">Total Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * total_amount)"/></td></tr>
                                     <tr t-if="total_a"><td style="border: 1px solid black; padding: 8px;">Total A-Ex</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * total_a)"/></td></tr>
                                     <tr t-if="total_b"><td style="border: 1px solid black; padding: 8px;">Total B-18.00%</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * total_b)"/></td></tr>
                                     <tr t-if="tax_b"><td style="border: 1px solid black; padding: 8px;">TOTAL TAX B:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(a4_sign * tax_b)"/></td></tr>
