@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_ebm_receive_wizard_form" model="ir.ui.view">
+        <field name="name">ebm.receive.wizard.form</field>
+        <field name="model">ebm.receive.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Receive &amp; Match into Stock">
+                <sheet>
+                    <group>
+                        <group string="Vendor">
+                            <field name="partner_id"
+                                   invisible="source == 'import'"
+                                   placeholder="Matched from supplier TIN…"/>
+                            <field name="source" invisible="1"/>
+                            <field name="use_po_flow" invisible="1"/>
+                        </group>
+                        <group string="Flow">
+                            <field name="use_po_flow" readonly="1"
+                                   widget="boolean_toggle"
+                                   string="Purchase Order Flow"/>
+                        </group>
+                    </group>
+
+                    <!-- Import-only: optional vendor bill -->
+                    <group invisible="source != 'import'">
+                        <group string="Optional Vendor Bill">
+                            <field name="create_bill" string="Also Create Vendor Bill"/>
+                            <field name="bill_partner_id"
+                                   invisible="not create_bill"
+                                   string="Bill Vendor"
+                                   required="create_bill and source == 'import'"/>
+                        </group>
+                    </group>
+
+                    <separator string="Item Mapping"/>
+                    <field name="line_ids" nolabel="1">
+                        <list editable="bottom"
+                              decoration-warning="not product_id">
+                            <field name="item_seq" string="#" width="40"/>
+                            <field name="rra_item_cd" string="RRA Code" readonly="1"/>
+                            <field name="rra_item_nm" string="RRA Item Name" readonly="1"/>
+                            <field name="product_id" string="Odoo Product"
+                                   options="{'no_create': True}"
+                                   placeholder="Select product…"/>
+                            <field name="qty" string="Qty"/>
+                            <field name="price_unit" string="Unit Price"/>
+                            <field name="tax_ty_cd" string="Tax" readonly="1" width="50"/>
+                        </list>
+                    </field>
+                    <div class="text-muted small mt8" invisible="not line_ids">
+                        Rows highlighted in orange have no matching product and will be skipped.
+                    </div>
+                </sheet>
+                <footer>
+                    <button name="action_receive" type="object"
+                            string="Receive into Stock" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+</odoo>

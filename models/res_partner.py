@@ -63,6 +63,7 @@ class ResPartner(models.Model):
             raise UserError(f'Could not fetch customer list from RRA: {e}')
 
         tin_records = []
+        
         if result and result.get('data'):
             tin_records = result['data'].get('tinList', [])
 
@@ -87,7 +88,7 @@ class ResPartner(models.Model):
             }
         else:
             self.ebm_tin_valid = 'invalid'
-            return {
+            return {  
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
                 'params': {

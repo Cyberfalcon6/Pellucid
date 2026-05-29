@@ -1,20 +1,27 @@
 # -*- coding: utf-8 -*-
-"""
-RRA EBM Purchase Inbox
-======================
-Fetches and stores incoming purchases (sales directed to this company as buyer)
-from the RRA server. Records are persistent for audit trail purposes.
-
-Future: The 'Create Bill' feature will be added after product-matching
-strategy is confirmed with the user.
-"""
-
 import json
 import logging
+import pytz
+from datetime import datetime
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
+_RW_TZ = pytz.timezone('Africa/Kigali')
 _logger = logging.getLogger(__name__)
+
+
+def _dt_to_rra(dt_utc):
+    """Convert a naive UTC datetime to RRA YYYYMMDDHHMMSS in Rwanda local time."""
+    if not dt_utc:
+        return '20000101000000'
+    return pytz.utc.localize(dt_utc).astimezone(_RW_TZ).strftime('%Y%m%d%H%M%S')
+
+
+def _cfm_dt_to_rra(raw):
+    """Normalise cfmDt from SELECT response (YYYY-MM-DD HH:MM:SS) to YYYYMMDDHHMMSS."""
+    if not raw:
+        return ''
+    return raw.replace('-', '').replace(' ', '').replace(':', '')[:14]
 
 
 class EbmPurchaseInbox(models.Model):
@@ -26,8 +33,8 @@ class EbmPurchaseInbox(models.Model):
     # ─── RRA Data Fields ─────────────────────────────────────────────────────
 
     rra_invc_no = fields.Char(
-        string='RRA Invoice No.', readonly=True, index=True,
-        help='Invoice number as reported by RRA (from the seller).',
+        string='Supplier Invoice No.', readonly=True, index=True,
+        help='spplrInvcNo — the invoice number assigned by the seller on RRA.',
     )
     spplr_tin = fields.Char(string='Supplier TIN', readonly=True)
     spplr_nm = fields.Char(string='Supplier Name', readonly=True)
@@ -41,10 +48,10 @@ class EbmPurchaseInbox(models.Model):
     tot_tax_amt = fields.Float(string='Tax Amount', readonly=True, digits=(16, 2))
     tot_amt = fields.Float(string='Total Amount', readonly=True, digits=(16, 2))
 
-    # Stored raw line data as JSON for future bill-creation use
-    item_list_json = fields.Text(
-        string='Items (Raw JSON)', readonly=True,
-        help='Raw item lines as received from RRA. Used when creating a vendor bill.',
+    item_list_json = fields.Text(string='Items (Raw JSON)', readonly=True)
+    raw_json = fields.Text(
+        string='Full Raw Record', readonly=True,
+        help='Complete SELECT response record stored for savePurchases reconstruction.',
     )
 
     company_id = fields.Many2one(
@@ -56,31 +63,34 @@ class EbmPurchaseInbox(models.Model):
 
     status = fields.Selection([
         ('new', 'New'),
+        ('received', 'Stock Received'),
         ('converted', 'Bill Created'),
         ('ignored', 'Ignored'),
     ], string='Status', default='new', required=True)
 
-    move_id = fields.Many2one(
-        'account.move', string='Vendor Bill',
-        readonly=True, copy=False,
-        help='The Odoo Vendor Bill created from this RRA purchase record.',
+    rra_confirmed = fields.Boolean(
+        string='Confirmed with RRA', default=False, readonly=True, copy=False,
+        help='True once savePurchases has been successfully called for this record.',
     )
 
-    # ─── RRA Fetch ────────────────────────────────────────────────────────────
+    move_id = fields.Many2one('account.move', string='Vendor Bill', readonly=True, copy=False)
+    picking_id = fields.Many2one('stock.picking', string='Stock Receipt', readonly=True, copy=False)
+    po_id = fields.Many2one('purchase.order', string='Purchase Order', readonly=True, copy=False)
+
+    last_req_dt = fields.Datetime(string='Last Fetched', compute='_compute_last_req_dt')
+
+    @api.depends('company_id.ebm_last_purchase_req_dt')
+    def _compute_last_req_dt(self):
+        for rec in self:
+            rec.last_req_dt = rec.company_id.ebm_last_purchase_req_dt
+
+    # ─── Fetch ────────────────────────────────────────────────────────────────
 
     @api.model
     def action_fetch_from_rra(self):
-        """
-        Pull the list of incoming purchases from the RRA server for the current
-        company and store new records persistently.
-        Returns an action to refresh the current view.
-        """
         company = self.env.company
         if not company.ebm_enabled or not company.ebm_initialized:
-            raise UserError(
-                'EBM is not initialized for this company. '
-                'Please complete the EBM setup first.'
-            )
+            raise UserError('EBM is not initialized for this company. Please complete the EBM setup first.')
 
         from ..vsdc_client import VSDCClient, EBMConnectionError, EBMAPIError
         client = VSDCClient(
@@ -91,24 +101,22 @@ class EbmPurchaseInbox(models.Model):
         )
 
         try:
-            result = client.get_purchases()
+            result = client.get_purchases(last_req_dt=_dt_to_rra(company.ebm_last_purchase_req_dt))
         except (EBMConnectionError, EBMAPIError) as e:
             raise UserError(f'RRA Sync Error: {e}') from e
 
         rc = str(result.get('resultCd', ''))
         if rc not in ('000', '001'):
-            msg = result.get('resultMsg', 'Unknown error')
-            raise UserError(f'RRA returned an error [{rc}]: {msg}')
+            raise UserError(f'RRA returned an error [{rc}]: {result.get("resultMsg", "Unknown error")}')
 
-        data = result.get('data', {})
-        purchase_list = data.get('saleList', []) if isinstance(data, dict) else []
+        purchase_list = (result.get('data') or {}).get('saleList', [])
 
         new_count = 0
         for rec in purchase_list:
-            invc_no = str(rec.get('invcNo', ''))
+            # spplrInvcNo is the seller's invoice number — use it as our dedup key
+            invc_no = str(rec.get('spplrInvcNo', ''))
             spplr_tin = rec.get('spplrTin', '')
 
-            # Avoid duplicates: unique per (company, supplier TIN, invoice no)
             existing = self.search([
                 ('company_id', '=', company.id),
                 ('spplr_tin', '=', spplr_tin),
@@ -117,11 +125,10 @@ class EbmPurchaseInbox(models.Model):
             if existing:
                 continue
 
-            pch_dt_raw = rec.get('salesDt') or rec.get('pchsDt') or ''
             pch_dt = None
+            pch_dt_raw = rec.get('salesDt') or ''
             if pch_dt_raw and len(pch_dt_raw) >= 8:
                 try:
-                    from datetime import datetime
                     pch_dt = datetime.strptime(pch_dt_raw[:8], '%Y%m%d').date()
                 except ValueError:
                     pass
@@ -138,92 +145,224 @@ class EbmPurchaseInbox(models.Model):
                 'tot_tax_amt': rec.get('totTaxAmt', 0.0),
                 'tot_amt': rec.get('totAmt', 0.0),
                 'item_list_json': json.dumps(rec.get('itemList', []), indent=2),
+                'raw_json': json.dumps(rec),
                 'company_id': company.id,
                 'status': 'new',
             })
             new_count += 1
 
+        company.sudo().write({'ebm_last_purchase_req_dt': fields.Datetime.now()})
+
         message = (
-            f'Fetched successfully. {new_count} new purchase(s) added to the inbox.'
-            if new_count > 0
-            else 'No new purchases found. Inbox is up to date.'
+            f'Fetched successfully. {new_count} new purchase(s) added.'
+            if new_count > 0 else 'No new purchases found. Inbox is up to date.'
         )
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {
-                'title': 'RRA Purchase Sync',
-                'message': message,
-                'type': 'success' if new_count > 0 else 'info',
-                'sticky': False,
-            },
+            'params': {'title': 'RRA Purchase Sync', 'message': message,
+                       'type': 'success' if new_count > 0 else 'info', 'sticky': False},
+        }
+
+    # ─── RRA Confirmation ─────────────────────────────────────────────────────
+
+    def action_confirm_with_rra(self):
+        """Call /trnsPurchase/savePurchases to register this purchase on our branch."""
+        self.ensure_one()
+        if self.rra_confirmed:
+            raise UserError('This purchase has already been confirmed with RRA.')
+
+        from ..vsdc_client import EBMConnectionError, EBMAPIError
+        company = self.company_id
+        client = company._get_vsdc_client()
+        user = self.env.user
+
+        raw = json.loads(self.raw_json or '{}')
+        items = json.loads(self.item_list_json or '[]')
+
+        our_invc_no = company.with_context(_bypass_ebm_counter_validation=True)._next_ebm_counter('last_pchs_invc_no')
+
+        item_list = []
+        for item in items:
+            item_list.append({
+                'itemSeq': item.get('itemSeq', 0),
+                'itemCd': item.get('itemCd', '') or '',
+                'itemClsCd': item.get('itemClsCd', '') or '',
+                'itemNm': item.get('itemNm', '') or '',
+                'bcd': item.get('bcd', '') or '',
+                'spplrItemClsCd': None,
+                'spplrItemCd': None,
+                'spplrItemNm': None,
+                'pkgUnitCd': item.get('pkgUnitCd', '') or '',
+                'pkg': item.get('pkg', 0),
+                'qtyUnitCd': item.get('qtyUnitCd', '') or '',
+                'qty': item.get('qty', 0),
+                'prc': item.get('prc', 0),
+                'splyAmt': item.get('splyAmt', 0),
+                'dcRt': item.get('dcRt', 0),
+                'dcAmt': item.get('dcAmt', 0),
+                'taxblAmt': item.get('taxblAmt', 0),
+                'taxTyCd': item.get('taxTyCd', 'B') or 'B',
+                'taxAmt': item.get('taxAmt', 0),
+                'totAmt': item.get('totAmt', 0),
+                'itemExprDt': item.get('itemExprDt', '') or '',
+            })
+
+        pchs_dt = raw.get('salesDt', '')
+        if not pchs_dt and self.pch_dt:
+            pchs_dt = self.pch_dt.strftime('%Y%m%d')
+
+        payload = {
+            'invcNo': our_invc_no,
+            'orgInvcNo': 0,
+            'spplrTin': raw.get('spplrTin') or self.spplr_tin or None,
+            'spplrBhfId': raw.get('spplrBhfId') or self.spplr_bhf_id or None,
+            'spplrNm': raw.get('spplrNm') or self.spplr_nm or None,
+            'spplrInvcNo': raw.get('spplrInvcNo') or None,
+            'spplrSdcId': raw.get('spplrSdcId') or None,
+            'regTyCd': 'M',
+            'pchsTyCd': 'N',
+            'rcptTyCd': raw.get('rcptTyCd', 'P') or 'P',
+            'pmtTyCd': raw.get('pmtTyCd', '01') or '01',
+            'pchsSttsCd': '02',
+            'cfmDt': _cfm_dt_to_rra(raw.get('cfmDt', '')),
+            'pchsDt': pchs_dt,
+            'wrhsDt': '',
+            'cnclReqDt': '',
+            'cnclDt': '',
+            'rfdDt': '',
+            'totItemCnt': raw.get('totItemCnt', len(items)),
+            'taxblAmtA': raw.get('taxblAmtA', 0),
+            'taxblAmtB': raw.get('taxblAmtB', 0),
+            'taxblAmtC': raw.get('taxblAmtC', 0),
+            'taxblAmtD': raw.get('taxblAmtD', 0),
+            'taxRtA': raw.get('taxRtA', 0),
+            'taxRtB': raw.get('taxRtB', 18),
+            'taxRtC': raw.get('taxRtC', 0),
+            'taxRtD': raw.get('taxRtD', 0),
+            'taxAmtA': raw.get('taxAmtA', 0),
+            'taxAmtB': raw.get('taxAmtB', 0),
+            'taxAmtC': raw.get('taxAmtC', 0),
+            'taxAmtD': raw.get('taxAmtD', 0),
+            'totTaxblAmt': raw.get('totTaxblAmt', self.tot_taxbl_amt),
+            'totTaxAmt': raw.get('totTaxAmt', self.tot_tax_amt),
+            'totAmt': raw.get('totAmt', self.tot_amt),
+            'remark': raw.get('remark', '') or '',
+            'regrNm': user.name[:60],
+            'regrId': user.login[:20],
+            'modrNm': user.name[:60],
+            'modrId': user.login[:20],
+            'itemList': item_list,
+        }
+
+        try:
+            client.confirm_purchase(payload)
+        except (EBMConnectionError, EBMAPIError) as e:
+            raise UserError(f'RRA Confirmation failed: {e}') from e
+
+        self.write({'rra_confirmed': True})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'title': 'RRA Confirmed', 'message': 'Purchase registered with RRA.',
+                       'type': 'success', 'sticky': False},
+        }
+
+    @api.model
+    def action_confirm_all(self):
+        """Batch-confirm selected purchases with RRA (list action)."""
+        records = self.browse(self.env.context.get('active_ids', []))
+        to_confirm = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
+        if not to_confirm:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {'title': 'Nothing to confirm',
+                           'message': 'All selected purchases are already confirmed or ignored.',
+                           'type': 'info', 'sticky': False},
+            }
+
+        confirmed, errors = 0, []
+        for rec in to_confirm:
+            try:
+                rec.action_confirm_with_rra()
+                confirmed += 1
+            except Exception as e:
+                errors.append(f'[{rec.rra_invc_no}] {e}')
+
+        msg = f'{confirmed} purchase(s) confirmed with RRA.'
+        if errors:
+            msg += '\nFailed: ' + ' | '.join(errors[:5])
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'title': 'RRA Confirmation', 'message': msg,
+                       'type': 'success' if not errors else 'warning', 'sticky': bool(errors)},
+        }
+
+    # ─── Actions ──────────────────────────────────────────────────────────────
+
+    def action_open_receive_wizard(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'ebm.receive.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'active_model': self._name, 'active_id': self.id},
         }
 
     def action_mark_ignored(self):
-        """Mark selected records as ignored (no bill will be created)."""
         self.filtered(lambda r: r.status == 'new').write({'status': 'ignored'})
 
     def action_convert_to_bill(self):
-        """
-        Create a Draft Vendor Bill from this RRA purchase record.
-        Attempts to match the supplier TIN to an existing Odoo partner.
-        """
         self.ensure_one()
         if self.move_id:
-            raise UserError("A vendor bill already exists for this record.")
-            
-        # 1. Match Partner
-        partner = self.env['res.partner'].search([
-            ('vat', '=', self.spplr_tin),
-            ('parent_id', '=', False)
-        ], limit=1).exists() or self.env['res.partner'].search([
-            ('vat', '=', self.spplr_tin)
-        ], limit=1)
-        
+            raise UserError('A vendor bill already exists for this record.')
+
+        # Match / create partner
+        partner = self.env['res.partner'].search(
+            [('vat', '=', self.spplr_tin), ('parent_id', '=', False)], limit=1
+        )
         if not partner:
-            # Create a placeholder partner if not found? 
-            # Better to ask user to create/link first, but for now we fallback to name match or create.
+            partner = self.env['res.partner'].search([('vat', '=', self.spplr_tin)], limit=1)
+        if not partner:
             partner = self.env['res.partner'].create({
-                'name': self.spplr_nm,
-                'vat': self.spplr_tin,
-                'is_company': True,
+                'name': self.spplr_nm, 'vat': self.spplr_tin, 'is_company': True,
             })
 
-        # 2. Parse Items
+        # Build invoice lines
         items = json.loads(self.item_list_json or '[]')
         invoice_lines = []
-        
         for item in items:
-            product = self.env['product.product'].search([
-                ('ebm_item_cd', '=', item.get('itemCd'))
-            ], limit=1)
-            
-            # Note: tax mapping depends on taxTyCd (A, B, C, D)
-            # For simplicity, we use a generic logic; a full implementation might need a mapping table.
+            product = self.env['product.product'].search(
+                [('ebm_item_cd', '=', item.get('itemCd'))], limit=1
+            ) if item.get('itemCd') else self.env['product.product']
             invoice_lines.append((0, 0, {
                 'name': item.get('itemNm'),
                 'product_id': product.id if product else False,
                 'quantity': item.get('qty', 1.0),
                 'price_unit': item.get('prc', 0.0),
-                # link to ebm fields if needed
             }))
 
-        # 3. Create Move
         move = self.env['account.move'].create({
             'move_type': 'in_invoice',
             'partner_id': partner.id,
             'invoice_date': self.pch_dt,
             'ref': self.rra_invc_no,
             'invoice_line_ids': invoice_lines,
-            'ebm_status': 'sent', # It's already sent on the RRA side
+            'ebm_status': 'sent',
             'ebm_invoice_no': self.rra_invc_no,
         })
-        
-        self.write({
-            'move_id': move.id,
-            'status': 'converted'
-        })
-        
+        self.write({'move_id': move.id, 'status': 'converted'})
+
+        # Auto-confirm with RRA if the setting is on and not yet confirmed
+        if self.company_id.ebm_auto_confirm_purchases and not self.rra_confirmed:
+            try:
+                self.action_confirm_with_rra()
+            except Exception as e:
+                _logger.warning('Auto-confirm purchase with RRA failed: %s', e)
+
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'account.move',

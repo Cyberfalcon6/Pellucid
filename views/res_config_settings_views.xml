@@ -33,6 +33,12 @@
                         <setting string="Enforce Purchase Code (B2B)" help="Require a valid EBM Purchase Code when confirming an invoice or POS order for a business customer.">
                             <field name="ebm_enforce_purchase_code"/>
                         </setting>
+                        <setting string="Use PO Flow for RRA Receipts" help="Creates a Purchase Order + Receipt when receiving RRA purchases, instead of a direct incoming shipment.">
+                            <field name="ebm_use_po_flow"/>
+                        </setting>
+                        <setting string="Auto-Confirm Purchases with RRA on Bill" help="Automatically calls savePurchases to notify RRA when a vendor bill is created from the purchase inbox.">
+                            <field name="ebm_auto_confirm_purchases"/>
+                        </setting>
                         <setting string="Default Receipt Type" help="Choose the default EBM receipt type for newly created sales invoices.">
                             <field name="ebm_default_sales_ty_cd"/>
                         </setting>

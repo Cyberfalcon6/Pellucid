@@ -1,10 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+
+    <!-- ── List View ─────────────────────────────────────────────────────── -->
+
     <record id="view_ebm_import_inbox_tree" model="ir.ui.view">
         <field name="name">ebm.import.inbox.tree</field>
         <field name="model">ebm.import.inbox</field>
         <field name="arch" type="xml">
-            <list string="RRA Import Inbox" create="false" decoration-info="status == 'new'" decoration-success="status == 'confirmed'">
+            <list string="RRA Import Inbox" create="false"
+                  decoration-info="status == 'new'"
+                  decoration-success="status in ('confirmed', 'received')"
+                  decoration-muted="status == 'ignored'">
+
+                <header>
+                    <button name="action_fetch_from_rra" type="object"
+                            string="Fetch from RRA" class="btn-primary"
+                            icon="fa-cloud-download"
+                            help="Pull latest import items from the RRA server"/>
+                    <button name="action_mark_ignored" type="object"
+                            string="Mark as Ignored"/>
+                </header>
+
                 <field name="declaration_no"/>
                 <field name="declaration_dt"/>
                 <field name="item_nm"/>
@@ -13,10 +29,19 @@
                 <field name="qty_unit_cd"/>
                 <field name="tot_amt"/>
                 <field name="impt_item_stts_name"/>
-                <field name="status" widget="badge" decoration-info="status == 'new'" decoration-success="status in ('confirmed', 'product_created')"/>
+                <field name="product_id" string="Odoo Product" optional="show"/>
+                <field name="rra_confirmed" string="RRA" optional="show"
+                       widget="boolean" readonly="1"/>
+                <field name="status" widget="badge"
+                       decoration-info="status == 'new'"
+                       decoration-success="status in ('confirmed', 'received', 'product_created')"/>
+                <field name="picking_id" string="Receipt" optional="show"/>
+                <field name="last_req_dt" string="Last Fetched" optional="show"/>
             </list>
         </field>
     </record>
+
+    <!-- ── Form View ─────────────────────────────────────────────────────── -->
 
     <record id="view_ebm_import_inbox_form" model="ir.ui.view">
         <field name="name">ebm.import.inbox.form</field>
@@ -24,11 +49,27 @@
         <field name="arch" type="xml">
             <form string="Import Details" create="false">
                 <header>
-                    <button name="action_confirm_import" string="Confirm with RRA" type="object" class="btn-primary" invisible="status != 'new'"/>
-                    <button name="action_create_product" string="Create Product" type="object" invisible="status not in ('new', 'confirmed')"/>
-                    <field name="status" widget="statusbar"/>
+                    <button name="action_open_receive_wizard" string="Receive into Stock" type="object"
+                            class="btn-primary" invisible="status != 'new'"/>
+                    <button name="action_confirm_import" string="Confirm with RRA" type="object"
+                            class="btn-secondary" invisible="rra_confirmed"/>
+                    <button name="action_create_product" string="Create Product" type="object"
+                            invisible="status not in ('new', 'confirmed', 'received')"/>
+                    <button name="action_mark_ignored" string="Mark Ignored" type="object"
+                            invisible="status != 'new'"/>
+                    <field name="status" widget="statusbar"
+                           statusbar_visible="new,received,confirmed,product_created,ignored"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <div class="oe_stat_button" invisible="not rra_confirmed"
+                             style="color: #28a745;">
+                            <i class="fa fa-check-circle fa-2x" style="color: #28a745; margin: 4px 8px;"/>
+                            <div class="o_field_widget o_stat_info">
+                                <span class="o_stat_text" style="color: #28a745;">RRA Confirmed</span>
+                            </div>
+                        </div>
+                    </div>
                     <div class="oe_title">
                         <h1><field name="declaration_no"/></h1>
                     </div>
@@ -41,7 +82,11 @@
                         <group string="Status">
                             <field name="impt_item_stts_cd"/>
                             <field name="impt_item_stts_name"/>
+                            <field name="rra_confirmed" readonly="1"/>
+                            <field name="product_id" readonly="1"/>
                             <field name="company_id"/>
+                            <field name="picking_id" readonly="1"/>
+                            <field name="po_id" readonly="1" invisible="not po_id"/>
                         </group>
                     </group>
                     <group string="Item Details">
@@ -68,17 +113,41 @@
         </field>
     </record>
 
+    <!-- ── Server Actions ───────────────────────────────────────────────── -->
+
+    <record id="action_ebm_fetch_imports" model="ir.actions.server">
+        <field name="name">Fetch from RRA</field>
+        <field name="model_id" ref="model_ebm_import_inbox"/>
+        <field name="binding_model_id" ref="model_ebm_import_inbox"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">model.action_fetch_from_rra()</field>
+    </record>
+
+    <record id="action_ebm_confirm_all_imports" model="ir.actions.server">
+        <field name="name">Confirm All with RRA</field>
+        <field name="model_id" ref="model_ebm_import_inbox"/>
+        <field name="binding_model_id" ref="model_ebm_import_inbox"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">model.action_confirm_all()</field>
+    </record>
+
+    <!-- ── Window Action ─────────────────────────────────────────────────── -->
+
     <record id="action_ebm_import_inbox" model="ir.actions.act_window">
         <field name="name">Import Items Inbox</field>
         <field name="res_model">ebm.import.inbox</field>
         <field name="view_mode">list,form</field>
         <field name="help" type="html">
-          <p class="o_view_nocontent_smiling_face">
-            Inbox is empty.
-          </p><p>
-            This inbox stores unconfirmed import items from RRA Customs.
-            Use the "Sync" button in the dashboard or Configuration to fetch new items.
-          </p>
+            <p class="o_view_nocontent_smiling_face">
+                Inbox is empty.
+            </p>
+            <p>
+                This inbox stores unconfirmed import items from RRA Customs.
+                Click <strong>Fetch from RRA</strong> to pull the latest items.
+            </p>
         </field>
     </record>
+
 </odoo>

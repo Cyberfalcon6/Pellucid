@@ -1,10 +1,22 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import pytz
+from datetime import datetime
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
+_RW_TZ = pytz.timezone('Africa/Kigali')
 _logger = logging.getLogger(__name__)
+
+
+def _dt_to_rra(dt_utc):
+    #This should be changed from this defaulting behaviour to a dynamic one
+    """Convert a naive UTC datetime to RRA YYYYMMDDHHMMSS in Rwanda local time."""
+    if not dt_utc:
+        return '20000101000000'
+    return pytz.utc.localize(dt_utc).astimezone(_RW_TZ).strftime('%Y%m%d%H%M%S')
+
 
 class EbmImportInbox(models.Model):
     _name = 'ebm.import.inbox'
@@ -12,45 +24,71 @@ class EbmImportInbox(models.Model):
     _order = 'declaration_dt desc, id desc'
     _rec_name = 'declaration_no'
 
+    # ─── RRA Data Fields ─────────────────────────────────────────────────────
+
     declaration_no = fields.Char(string='Declaration No.', readonly=True, index=True)
     declaration_dt = fields.Date(string='Declaration Date', readonly=True)
-    
+
     item_nm = fields.Char(string='Item Name', readonly=True)
     hscode = fields.Char(string='HS Code', readonly=True)
-    
+
     qty = fields.Float(string='Quantity', readonly=True)
     qty_unit_cd = fields.Char(string='Qty Unit', readonly=True)
     pkg = fields.Float(string='Package Count', readonly=True)
     pkg_unit_cd = fields.Char(string='Pkg Unit', readonly=True)
-    
+
     prc = fields.Float(string='Price', readonly=True)
     sply_amt = fields.Float(string='Supply Amount', readonly=True)
     tot_amt = fields.Float(string='Total Amount', readonly=True)
-    
+
     impt_item_stts_cd = fields.Char(string='RRA Status Code', readonly=True)
     impt_item_stts_name = fields.Char(string='RRA Status', compute='_compute_stts_name')
-    
+
+    task_cd = fields.Char(string='Task Code', readonly=True)
+    item_seq = fields.Integer(string='Item Seq', readonly=True)
+
     company_id = fields.Many2one(
         'res.company', string='Company', required=True,
         default=lambda self: self.env.company, readonly=True,
     )
-    
+
+    # ─── Status ───────────────────────────────────────────────────────────────
+
     status = fields.Selection([
         ('new', 'New'),
+        ('received', 'Stock Received'),
         ('confirmed', 'Confirmed with RRA'),
         ('product_created', 'Product Created'),
         ('ignored', 'Ignored'),
     ], string='Status', default='new', required=True)
 
-    task_cd = fields.Char(string='Task Code', readonly=True) # Required for confirmation
-    item_seq = fields.Integer(string='Item Seq', readonly=True)
+    rra_confirmed = fields.Boolean(
+        string='Confirmed with RRA', default=False, readonly=True, copy=False,
+        help='True once updateImportItems has been successfully called for this record.',
+    )
+
+    product_id = fields.Many2one(
+        'product.product', string='Odoo Product',
+        readonly=True, copy=False,
+        help='Mapped Odoo product — required before confirming with RRA.',
+    )
+    picking_id = fields.Many2one('stock.picking', string='Stock Receipt', readonly=True, copy=False)
+    po_id = fields.Many2one('purchase.order', string='Purchase Order', readonly=True, copy=False)
+
+    last_req_dt = fields.Datetime(string='Last Fetched', compute='_compute_last_req_dt')
+
+    @api.depends('company_id.ebm_last_import_req_dt')
+    def _compute_last_req_dt(self):
+        for rec in self:
+            rec.last_req_dt = rec.company_id.ebm_last_import_req_dt
 
     @api.depends('impt_item_stts_cd')
     def _compute_stts_name(self):
-        # cdCls 26: 1=Unsent, 2=Waiting, 3=Approved, 4=Cancelled
         mapping = {'1': 'Unsent', '2': 'Waiting', '3': 'Approved', '4': 'Cancelled'}
         for rec in self:
-            rec.impt_item_stts_name = mapping.get(rec.impt_item_stts_cd, 'Unknown')
+            rec.impt_item_stts_name = mapping.get(rec.impt_item_stts_cd or '', 'Unknown')
+
+    # ─── Fetch ────────────────────────────────────────────────────────────────
 
     @api.model
     def action_fetch_from_rra(self):
@@ -58,28 +96,27 @@ class EbmImportInbox(models.Model):
         if not company.ebm_enabled or not company.ebm_initialized:
             raise UserError('EBM is not initialized.')
 
-        from ..vsdc_client import VSDCClient, EBMConnectionError, EBMAPIError
+        from ..vsdc_client import EBMConnectionError, EBMAPIError
         client = company._get_vsdc_client()
 
         try:
-            # Spec says selectImportItems
             payload = client._base_payload()
-            payload['lastReqDt'] = '20000101000000'
+            payload['lastReqDt'] = _dt_to_rra(company.ebm_last_import_req_dt)
             result = client._post('/imports/selectImportItems', payload)
         except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(f'RRA Sync Error: {e}')
+            raise UserError(f'RRA Sync Error: {e}') from e
 
         rc = str(result.get('resultCd', ''))
         if rc not in ('000', '001'):
-            msg = result.get('resultMsg', 'Unknown error')
-            raise UserError(f'RRA error [{rc}]: {msg}')
+            raise UserError(f'RRA error [{rc}]: {result.get("resultMsg", "Unknown error")}')
 
         import_list = (result.get('data') or {}).get('importItemList', [])
         new_count = 0
         for rec in import_list:
-            d_no = rec.get('declarationNo')
+            # Correct field names from RRA spec: dclNo, dclDe, imptItemsttsCd
+            d_no = rec.get('dclNo', '')
             item_seq = rec.get('itemSeq')
-            
+
             existing = self.search([
                 ('company_id', '=', company.id),
                 ('declaration_no', '=', d_no),
@@ -88,72 +125,155 @@ class EbmImportInbox(models.Model):
             if existing:
                 continue
 
-            d_dt_raw = rec.get('declarationDt') or ''
+            d_dt_raw = rec.get('dclDe') or ''
             d_dt = None
             if len(d_dt_raw) >= 8:
                 try:
-                    from datetime import datetime
                     d_dt = datetime.strptime(d_dt_raw[:8], '%Y%m%d').date()
-                except: pass
+                except ValueError:
+                    pass
 
             self.create({
                 'declaration_no': d_no,
                 'declaration_dt': d_dt,
-                'item_nm': rec.get('itemNm'),
-                'hscode': rec.get('hscode'),
+                'item_nm': rec.get('itemNm', ''),
+                'hscode': rec.get('hsCd', ''),
                 'qty': rec.get('qty', 0.0),
-                'qty_unit_cd': rec.get('qtyUnitCd'),
+                'qty_unit_cd': rec.get('qtyUnitCd', ''),
                 'pkg': rec.get('pkg', 0.0),
-                'pkg_unit_cd': rec.get('pkgUnitCd'),
+                'pkg_unit_cd': rec.get('pkgUnitCd', ''),
                 'prc': rec.get('prc', 0.0),
                 'sply_amt': rec.get('splyAmt', 0.0),
                 'tot_amt': rec.get('totAmt', 0.0),
-                'impt_item_stts_cd': rec.get('imptItemSttsCd'),
-                'task_cd': rec.get('taskCd'),
-                'item_seq': item_seq,
+                'impt_item_stts_cd': rec.get('imptItemsttsCd', ''),
+                'task_cd': rec.get('taskCd', ''),
+                'item_seq': item_seq or 0,
                 'company_id': company.id,
             })
             new_count += 1
-        return new_count
+
+        company.sudo().write({'ebm_last_import_req_dt': fields.Datetime.now()})
+
+        message = (
+            f'Fetched successfully. {new_count} new import item(s) added.'
+            if new_count > 0 else 'No new import items found. Inbox is up to date.'
+        )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'title': 'RRA Import Sync', 'message': message,
+                       'type': 'success' if new_count > 0 else 'info', 'sticky': False},
+        }
+
+    # ─── RRA Confirmation ─────────────────────────────────────────────────────
 
     def action_confirm_import(self):
-        """
-        Call /imports/saveImportItems to acknowledge this item.
-        Required fields per spec: tin, bhfId, declarationNo, taskCd, itemSeq ...
-        """
+        """Call /imports/updateImportItems to register this import item with our branch."""
         self.ensure_one()
+        if self.rra_confirmed:
+            raise UserError('This import has already been confirmed with RRA.')
+        if not self.product_id:
+            raise UserError(
+                'Please map this import item to an Odoo product before confirming with RRA. '
+                'Use "Receive into Stock" to assign a product first.'
+            )
+
+        from ..vsdc_client import EBMConnectionError, EBMAPIError
         client = self.company_id._get_vsdc_client()
-        
+        user = self.env.user
+
+        product = self.product_id
+        item_cd = product.ebm_item_cd or ''
+        item_cls_cd = product.ebm_item_cls_cd or ''
+
+        dcl_de = self.declaration_dt.strftime('%Y%m%d') if self.declaration_dt else ''
+
         payload = {
-            'declarationNo': self.declaration_no,
-            'taskCd': self.task_cd,
+            'taskCd': self.task_cd or '',
+            'dclNo': self.declaration_no or '',
+            'dclDe': dcl_de,
             'itemSeq': self.item_seq,
-            # Spec requires some additional fields for confirmation usually
-            'regrId': self.env.user.login[:20],
-            'regrNm': self.env.user.name[:20],
-            'modrId': self.env.user.login[:20],
-            'modrNm': self.env.user.name[:20],
+            'hsCd': self.hscode or '',
+            'itemClCd': item_cls_cd,
+            'itemCd': item_cd,
+            'imptItemSttsCd': '3',  # 3 = Approved
+            'modrNm': user.name[:60],
+            'modrId': user.login[:20],
         }
+
         try:
-            client.save_import_item(payload)
-            self.write({'status': 'confirmed'})
-        except Exception as e:
-            raise UserError(f"Confirmation failed: {e}")
+            client.update_import_item(payload)
+        except (EBMConnectionError, EBMAPIError) as e:
+            raise UserError(f'RRA Confirmation failed: {e}') from e
+
+        self.write({'rra_confirmed': True, 'status': 'confirmed'})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'title': 'RRA Confirmed', 'message': 'Import item registered with RRA.',
+                       'type': 'success', 'sticky': False},
+        }
+
+    @api.model
+    def action_confirm_all(self):
+        """Batch-confirm selected imports with RRA (list action)."""
+        records = self.browse(self.env.context.get('active_ids', []))
+        to_confirm = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
+        if not to_confirm:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {'title': 'Nothing to confirm',
+                           'message': 'All selected imports are already confirmed or ignored.',
+                           'type': 'info', 'sticky': False},
+            }
+
+        confirmed, errors = 0, []
+        for rec in to_confirm:
+            try:
+                rec.action_confirm_import()
+                confirmed += 1
+            except Exception as e:
+                errors.append(f'[{rec.declaration_no}] {e}')
+
+        msg = f'{confirmed} import(s) confirmed with RRA.'
+        if errors:
+            msg += '\nFailed: ' + ' | '.join(errors[:5])
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'title': 'RRA Confirmation', 'message': msg,
+                       'type': 'success' if not errors else 'warning', 'sticky': bool(errors)},
+        }
+
+    # ─── Actions ──────────────────────────────────────────────────────────────
+
+    def action_open_receive_wizard(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'ebm.receive.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'active_model': self._name, 'active_id': self.id},
+        }
+
+    def action_mark_ignored(self):
+        self.filtered(lambda r: r.status == 'new').write({'status': 'ignored'})
 
     def action_create_product(self):
         self.ensure_one()
-        # Find item class by hscode or similar if possible
         item_cls = self.env['ebm.item.class'].search([('code', 'ilike', self.hscode[:6])], limit=1)
-        
-        # Create draft product
         product = self.env['product.template'].create({
             'name': f"[IMPORT] {self.item_nm}",
             'type': 'product',
             'list_price': self.prc,
             'standard_price': self.prc,
             'ebm_item_cls_id': item_cls.id if item_cls else False,
-            'ebm_qty_unit_id': self.env['ebm.code'].search([('code_class','=','10'),('code','=',self.qty_unit_cd)], limit=1).id,
-            'ebm_pkg_unit_id': self.env['ebm.code'].search([('code_class','=','11'),('code','=',self.pkg_unit_cd)], limit=1).id,
+            'ebm_qty_unit_id': self.env['ebm.code'].search(
+                [('code_class', '=', '10'), ('code', '=', self.qty_unit_cd)], limit=1).id,
+            'ebm_pkg_unit_id': self.env['ebm.code'].search(
+                [('code_class', '=', '11'), ('code', '=', self.pkg_unit_cd)], limit=1).id,
         })
         self.write({'status': 'product_created'})
         return {

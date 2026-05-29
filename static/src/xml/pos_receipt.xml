@@ -2,9 +2,10 @@
 <templates id="template" xml:space="preserve">
     <t t-name="rra_ebm_connector.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
 
-        <!-- ── 1. Inject CSS ── -->
+        <!-- ── 1. Inject CSS — only when EBM is enabled ── -->
         <xpath expr="//div[hasclass('pos-receipt')]" position="inside">
-            <style>
+            <t t-if="order.company.ebm_enabled">
+                <style>
                 .pos-receipt .pos-receipt-taxes,
                 .pos-receipt .receipt-total,
                 .pos-receipt .receipt-rounding,
@@ -30,33 +31,14 @@
                     color: black;
                 }
 
-                .ebm-header-block {
-                    order: -1;
-                }
+                .ebm-header-block { order: -1; }
+                .ebm-items-block  { order: 5; }
+                .ebm-totals-block { order: 10; }
+                .ebm-footer-block { order: 30; }
 
-                .ebm-items-block {
-                    order: 5;
-                }
-
-                .ebm-totals-block {
-                    order: 10;
-                }
-
-                .ebm-footer-block {
-                    order: 30;
-                }
-
-                .ebm-text-center {
-                    text-align: center;
-                }
-
-                .ebm-text-left {
-                    text-align: left;
-                }
-
-                .ebm-bold {
-                    font-weight: bold;
-                }
+                .ebm-text-center { text-align: center; }
+                .ebm-text-left   { text-align: left; }
+                .ebm-bold        { font-weight: bold; }
 
                 .ebm-dashed {
                     display: block;
@@ -76,49 +58,18 @@
                     white-space: nowrap;
                 }
 
-                /* Robust Fix: Hide ALL default Odoo elements that are NOT our custom EBM blocks */
+                /* Hide ALL default Odoo receipt elements that are not our EBM blocks */
                 .pos-receipt>div:not(.ebm-receipt-block) {
                     display: none !important;
                 }
 
-                /* Item Line Formatting */
-                .ebm-item-line {
-                    margin-bottom: 6px;
-                    text-align: left;
-                }
+                .ebm-item-line    { margin-bottom: 6px; text-align: left; }
+                .ebm-item-name    { text-align: left; white-space: pre-wrap; word-wrap: break-word; margin-bottom: 2px; font-weight: normal; }
+                .ebm-item-details { display: flex; justify-content: space-between; align-items: flex-start; font-size: 11px; gap: 5px; }
+                .ebm-item-qty-price { flex: 1; text-align: left; white-space: nowrap; }
+                .ebm-item-total   { flex: 0 0 auto; text-align: right; min-width: 100px; white-space: nowrap; }
 
-                .ebm-item-name {
-                    text-align: left;
-                    white-space: pre-wrap;
-                    word-wrap: break-word;
-                    margin-bottom: 2px;
-                    font-weight: normal;
-                }
-
-                .ebm-item-details {
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: flex-start;
-                    font-size: 11px;
-                    gap: 5px;
-                }
-
-                .ebm-item-qty-price {
-                    flex: 1;
-                    text-align: left;
-                    white-space: nowrap;
-                }
-
-                .ebm-item-total {
-                    flex: 0 0 auto;
-                    text-align: right;
-                    min-width: 100px;
-                    white-space: nowrap;
-                }
-
-                img#posqrcode {
-                    display: none !important;
-                }
+                img#posqrcode { display: none !important; }
 
                 .pos-receipt-logo,
                 .pos-receipt-contact,
@@ -126,371 +77,311 @@
                     display: none !important;
                 }
 
-                .pos-receipt>div.gap-2.d-flex.flex-row.pt-3 {
-                    display: none !important;
-                }
+                .pos-receipt>div.gap-2.d-flex.flex-row.pt-3 { display: none !important; }
 
-                .company-info {
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                    gap: 4px;
-                }
-
-                .company-info .ebm-logo {
-                    flex: 0 0 auto;
-                    width: 36px;
-                }
-
-                .company-info .ebm-logo img {
-                    height: 36px;
-                    width: auto;
-                    max-width: 36px;
-                    display: block;
-                }
-
-                .company-details {
-                    flex: 1;
-                    text-align: center;
-                    min-width: 0;
-                    word-break: break-word;
-                    overflow-wrap: break-word;
-                }
-
-                .company-details>div {
-                    line-height: 1.5;
-                    margin-bottom: 1px;
-                }
-            </style>
+                .company-info { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+                .company-info .ebm-logo { flex: 0 0 auto; width: 36px; }
+                .company-info .ebm-logo img { height: 36px; width: auto; max-width: 36px; display: block; }
+                .company-details { flex: 1; text-align: center; min-width: 0; word-break: break-word; overflow-wrap: break-word; }
+                .company-details>div { line-height: 1.5; margin-bottom: 1px; }
+                </style>
+            </t>
         </xpath>
 
-        <!-- ── 2. Replace ReceiptHeader ── -->
-        <xpath expr="//ReceiptHeader" position="replace">
-            <div class="ebm-receipt-block ebm-header-block">
-                <t t-set="receipt_type_label" t-value="order.company.ebm_training_mode &amp;&amp; order.ebm_sales_ty_cd !== 'P' ? 'TRAINING MODE' : order.ebm_sales_ty_cd === 'T' ? 'TRAINING MODE' : order.ebm_sales_ty_cd === 'P' ? 'PROFORMA' : (order.state !== 'draft' &amp;&amp; !order.company.ebm_training_mode &amp;&amp; order.nb_print > 0) ? 'COPY' : ''"/>
-                <t t-set="is_pos_copy" t-value="!order.company.ebm_training_mode &amp;&amp; order.state !== 'draft' &amp;&amp; order.nb_print > 0"/>
-                <t t-set="pos_sale_ty" t-value="is_pos_copy ? 'C' : (order.ebm_sales_ty_cd === 'T' ? 'T' : order.ebm_sales_ty_cd === 'P' ? 'P' : order.company.ebm_training_mode ? 'T' : 'N')"/>
-                <t t-set="pos_rcpt_ty" t-value="order.amount_total &lt; 0 ? 'R' : (order.ebm_sales_ty_cd === 'P' ? 'P' : 'S')"/>
-                <t t-set="pos_type_combo" t-value="pos_sale_ty + pos_rcpt_ty"/>
-                <div class="company-info">
-                    <div class="ebm-logo">
-                        <img src="/rra_ebm_connector/static/description/rra_logo.png" alt="RRA Logo" />
+        <!-- ── 2. Inject EBM header BEFORE ReceiptHeader.
+                  t-set vars are at outer scope so the totals block can read them.
+                  Original <ReceiptHeader> stays in DOM; CSS hides it when EBM is on. ── -->
+        <xpath expr="//ReceiptHeader" position="before">
+            <t t-set="receipt_type_label" t-value="order.company.ebm_training_mode &amp;&amp; order.ebm_sales_ty_cd !== 'P' ? 'TRAINING MODE' : order.ebm_sales_ty_cd === 'T' ? 'TRAINING MODE' : order.ebm_sales_ty_cd === 'P' ? 'PROFORMA' : (order.state !== 'draft' &amp;&amp; !order.company.ebm_training_mode &amp;&amp; order.nb_print > 0) ? 'COPY' : ''"/>
+            <t t-set="is_pos_copy"    t-value="!order.company.ebm_training_mode &amp;&amp; order.state !== 'draft' &amp;&amp; order.nb_print > 0"/>
+            <t t-set="pos_sale_ty"   t-value="is_pos_copy ? 'C' : (order.ebm_sales_ty_cd === 'T' ? 'T' : order.ebm_sales_ty_cd === 'P' ? 'P' : order.company.ebm_training_mode ? 'T' : 'N')"/>
+            <t t-set="pos_rcpt_ty"   t-value="order.amount_total &lt; 0 ? 'R' : (order.ebm_sales_ty_cd === 'P' ? 'P' : 'S')"/>
+            <t t-set="pos_type_combo" t-value="pos_sale_ty + pos_rcpt_ty"/>
+            <t t-if="order.company.ebm_enabled">
+                <div class="ebm-receipt-block ebm-header-block">
+                    <div class="company-info">
+                        <div class="ebm-logo">
+                            <img src="/rra_ebm_connector/static/description/rra_logo.png" alt="RRA Logo" />
+                        </div>
+                        <div class="company-details">
+                            <div class="ebm-text-center ebm-bold">
+                                <t t-esc="order.company.name" />
+                            </div>
+                            <div class="ebm-text-center">
+                                <t t-esc="order.company.street or order.company.city or 'Rwanda'" />
+                                <t t-if="order.company.street and order.company.city">,
+                                    <t t-esc="order.company.city" />
+                                </t>
+                            </div>
+                            <div class="ebm-text-center">TIN:
+                                <t t-esc="order.company.vat or order.company.ebm_tin or ''" />
+                            </div>
+                            <t t-if="order.company.phone">
+                                <div class="ebm-text-center">Tel:
+                                    <t t-esc="order.company.phone" />
+                                </div>
+                            </t>
+                            <t t-if="receipt_type_label">
+                                <div class="ebm-text-center ebm-bold" style="margin-top: 4px;">
+                                    <t t-esc="receipt_type_label" />
+                                </div>
+                            </t>
+                        </div>
+                        <div class="ebm-logo">
+                            <img src="/rra_ebm_connector/static/description/rra_checkmark.png" alt="RRA Checkmark" />
+                        </div>
                     </div>
-                    <div class="company-details">
-                    <div class="ebm-text-center ebm-bold">
-                        <t t-esc="order.company.name" />
-                    </div>
-                    <div class="ebm-text-center">
-                        <t t-esc="order.company.street or order.company.city or 'Rwanda'" />
-                        <t t-if="order.company.street and order.company.city">,
-                            <t t-esc="order.company.city" />
+
+                    <div class="ebm-dashed" />
+
+                    <t t-if="order.amount_total and order.amount_total &lt; 0">
+                        <div class="ebm-text-center ebm-bold" style="font-size: 14px;">REFUND</div>
+                        <t t-if="order.ebm_orig_rcpt_no">
+                            <div class="d-flex justify-content-between">
+                                <span>REF. NORMAL RECEIPT#:</span>
+                                <span class="ebm-bold"><t t-esc="order.ebm_orig_rcpt_no" /></span>
+                            </div>
                         </t>
-                    </div>
-                    <div class="ebm-text-center">TIN:
-                        <t t-esc="order.company.vat or order.company.ebm_tin or ''" />
-                    </div>
-                    <t t-if="order.company.phone">
-                        <div class="ebm-text-center">Tel:
-                            <t t-esc="order.company.phone" />
+                        <div class="ebm-dashed" />
+                    </t>
+
+                    <t t-if="order.amount_total and order.amount_total &lt; 0">
+                        <div class="ebm-text-center ebm-bold mt-1">REFUND IS APPROVED ONLY FOR</div>
+                        <div class="ebm-text-center ebm-bold">ORIGINAL SALES RECEIPT</div>
+                    </t>
+                    <t t-else="">
+                        <div class="ebm-text-center ebm-bold mt-1">Welcome to
+                            <t t-esc="order.company.name" />
                         </div>
                     </t>
+                    <div class="ebm-text-center">Client:
+                        <t t-esc="order.partner ? order.partner.name || 'Walk-in Customer' : 'Walk-in Customer'" />
+                    </div>
+                    <div class="ebm-text-center">Client TIN:
+                        <t t-esc="order.partner ? (order.partner.vat || '999999999') : '999999999'" />
+                    </div>
+                    <t t-if="order.partner &amp;&amp; order.partner.phone">
+                        <div class="ebm-text-center">Client Tel:
+                            <t t-esc="order.partner.phone" />
+                        </div>
+                    </t>
+                    <t t-if="order.partner &amp;&amp; order.partner.email">
+                        <div class="ebm-text-center">Client Email:
+                            <t t-esc="order.partner.email" />
+                        </div>
+                    </t>
+
+                    <div class="ebm-dashed" />
+                </div>
+            </t>
+        </xpath>
+
+        <!-- ── 2.5 Inject EBM items BEFORE OrderDisplay.
+                   Original <OrderDisplay> stays in DOM; CSS hides it when EBM is on. ── -->
+        <xpath expr="//OrderDisplay" position="before">
+            <t t-if="order.company.ebm_enabled">
+                <div class="ebm-receipt-block ebm-items-block">
+                    <t t-foreach="order.lines" t-as="line" t-key="line.id">
+                        <div class="ebm-item-line">
+                            <div class="ebm-item-name">
+                                <t t-esc="line.product_id.name" />
+                            </div>
+                            <div class="ebm-item-details">
+                                <span class="ebm-item-qty-price">
+                                    <t t-esc="line.qty" />x
+                                    <t t-esc="'     '" />
+                                    <t t-esc="formatEbmAmount(line.price_unit)" />
+                                </span>
+                                <span class="ebm-item-total">
+                                    <t t-esc="formatEbmAmount(line.price_subtotal_incl)" />
+                                    <t t-if="line.product_id.ebm_tax_category">
+                                        <t t-esc="line.product_id.ebm_tax_category" />
+                                    </t>
+                                    <t t-else="">
+                                        <t t-if="line.tax_ids and line.tax_ids.length > 0">
+                                            <t t-if="line.tax_ids[0].amount == 18">B</t>
+                                            <t t-elif="line.tax_ids[0].amount == 0">
+                                                <t t-if="line.product_id.type == 'service'">A-EX</t>
+                                                <t t-else="">C</t>
+                                            </t>
+                                            <t t-else="">D</t>
+                                        </t>
+                                        <t t-else="">A-EX</t>
+                                    </t>
+                                </span>
+                            </div>
+                        </div>
+                    </t>
+                    <div class="ebm-dashed" />
+                </div>
+            </t>
+        </xpath>
+
+        <!-- ── 3. Totals & SDC & CIS Footer — only when EBM is enabled ── -->
+        <xpath expr="//div[hasclass('before-footer')]" position="before">
+            <t t-if="order.company.ebm_enabled">
+                <div class="ebm-receipt-block ebm-totals-block">
+                    <t t-set="ebm_sign" t-value="order.amount_total &lt; 0 ? -1 : 1"/>
+
+                    <t t-if="receipt_type_label and receipt_type_label !== 'COPY'">
+                        <div class="ebm-text-center ebm-bold" style="margin: 6px 0; font-size: 13px;">
+                            THIS IS NOT AN OFFICIAL RECEIPT
+                        </div>
+                        <div class="ebm-dashed" />
+                    </t>
+                    <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
+                        <span>TOTAL </span>
+                        <span><t t-esc="formatEbmAmount(order.amount_total || 0)" /></span>
+                    </div>
+                    <t t-if="order.ebm_taxbl_amt_a != 0">
+                        <div class="d-flex justify-content-between">
+                            <span>TOTAL A-EX</span>
+                            <span><t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_a || 0))" /></span>
+                        </div>
+                    </t>
+                    <div class="d-flex justify-content-between">
+                        <span>TOTAL B-18%</span>
+                        <span><t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_b || 0))" /></span>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span>TOTAL TAX B</span>
+                        <span><t t-esc="formatEbmAmount(ebm_sign * (order.ebm_tax_amt_b || 0))" /></span>
+                    </div>
+                    <t t-if="order.ebm_taxbl_amt_c != 0">
+                        <div class="d-flex justify-content-between">
+                            <span>TOTAL C-0%</span>
+                            <span><t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_c || 0))" /></span>
+                        </div>
+                    </t>
+                    <t t-if="order.ebm_taxbl_amt_d != 0">
+                        <div class="d-flex justify-content-between">
+                            <span>TOTAL D-0%</span>
+                            <span><t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_d || 0))" /></span>
+                        </div>
+                    </t>
+                    <div class="d-flex justify-content-between" style="font-size: 14px; margin-top: 4px;">
+                        <span>TOTAL TAX</span>
+                        <span><t t-esc="formatEbmAmount(ebm_sign * ((order.ebm_tax_amt_a || 0) + (order.ebm_tax_amt_b || 0) + (order.ebm_tax_amt_c || 0) + (order.ebm_tax_amt_d || 0)))" /></span>
+                    </div>
+
+                    <div class="ebm-dashed" />
+
+                    <t t-if="paymentLines">
+                        <t t-foreach="paymentLines" t-as="pline" t-key="pline.payment_method_id.id">
+                            <div class="d-flex justify-content-between">
+                                <span><t t-esc="pline.payment_method_id.name.split('-').pop().trim().toUpperCase()" /></span>
+                                <span><t t-esc="formatEbmAmount(pline.getAmount())" /></span>
+                            </div>
+                        </t>
+                    </t>
+
+                    <div class="d-flex justify-content-between mt-1">
+                        <span>ITEMS NUMBER</span>
+                        <span><t t-esc="order.lines ? order.lines.length : 0" /></span>
+                    </div>
+
                     <t t-if="receipt_type_label">
-                        <div class="ebm-text-center ebm-bold" style="margin-top: 4px;">
+                        <div class="ebm-dashed"></div>
+                        <div class="ebm-text-center ebm-bold" style="margin: 6px 0; font-size: 13px;">
                             <t t-esc="receipt_type_label" />
                         </div>
+                        <div class="ebm-dashed"></div>
                     </t>
-                    </div>
-                    <div class="ebm-logo">
-                        <img src="/rra_ebm_connector/static/description/rra_checkmark.png" alt="RRA Checkmark" />
-                    </div>
-                </div>
+                    <t t-else="">
+                        <div class="ebm-dashed"></div>
+                    </t>
 
-                <div class="ebm-dashed" />
+                    <t t-if="order.ebm_rcpt_no">
+                        <div class="ebm-text-center ebm-bold">SDC INFORMATION</div>
 
-                <!-- REFUND block: shown BEFORE welcome/client info (matching thermal receipt) -->
-                <t t-if="order.amount_total and order.amount_total &lt; 0">
-                    <div class="ebm-text-center ebm-bold" style="font-size: 14px;">REFUND</div>
-                    <t t-if="order.ebm_orig_rcpt_no">
+                        <div class="d-flex justify-content-between" style="gap: 8px;">
+                            <span style="white-space: nowrap;">Date: <t t-esc="getReceiptDate()" /></span>
+                            <span style="white-space: nowrap;">Time: <t t-esc="getReceiptTime()" /></span>
+                        </div>
                         <div class="d-flex justify-content-between">
-                            <span>REF. NORMAL RECEIPT#:</span>
+                            <span>SDC ID</span>
+                            <span><t t-esc="order.ebm_sdc_id or order.company.ebm_sdc_id or ''" /></span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span>RECEIPT NUMBER</span>
                             <span class="ebm-bold">
-                                <t t-esc="order.ebm_orig_rcpt_no" />
+                                <t t-esc="is_pos_copy &amp;&amp; order.ebm_rcpt_no ? order.ebm_rcpt_no.split(' ').slice(0, -1).join(' ') + ' ' + pos_type_combo : (order.ebm_rcpt_no || 'PENDING')" />
                             </span>
                         </div>
-                    </t>
-                    <div class="ebm-dashed" />
-                </t>
 
-                <!-- Welcome / REFUND notice -->
-                <t t-if="order.amount_total and order.amount_total &lt; 0">
-                    <div class="ebm-text-center ebm-bold mt-1">REFUND IS APPROVED ONLY FOR</div>
-                    <div class="ebm-text-center ebm-bold">ORIGINAL SALES RECEIPT</div>
-                </t>
-                <t t-else="">
-                    <div class="ebm-text-center ebm-bold mt-1">Welcome to
-                        <t t-esc="order.company.name" />
-                    </div>
-                </t>
-                <div class="ebm-text-center">Client:
-                    <t t-esc="order.partner ? order.partner.name || 'Walk-in Customer' : 'Walk-in Customer'" />
-                </div>
-                <div class="ebm-text-center">Client TIN:
-                    <t t-esc="order.partner ? (order.partner.vat || '999999999') : '999999999'" />
-                </div>
-                <t t-if="order.partner &amp;&amp; order.partner.phone">
-                    <div class="ebm-text-center">Client Tel:
-                        <t t-esc="order.partner.phone" />
-                    </div>
-                </t>
-                <t t-if="order.partner &amp;&amp; order.partner.email">
-                    <div class="ebm-text-center">Client Email:
-                        <t t-esc="order.partner.email" />
-                    </div>
-                </t>
+                        <t t-if="pos_sale_ty !== 'T' &amp;&amp; pos_sale_ty !== 'P'">
+                            <div class="mt-2 ebm-bold ebm-text-center">Internal Data:</div>
+                            <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
+                                <t t-esc="formatEbmString(order.ebm_intrl_data) or 'PENDING'" />
+                            </div>
+                            <div class="ebm-bold ebm-text-center">Receipt Signature:</div>
+                            <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
+                                <t t-esc="formatEbmString(order.ebm_rcpt_sign) or 'PENDING'" />
+                            </div>
+                        </t>
 
-                <div class="ebm-dashed" />
-            </div>
-        </xpath>
+                        <t t-if="order.ebm_qr_url">
+                            <div class="ebm-text-center mt-2">
+                                <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=' + order.ebm_qr_url + '&amp;width=140&amp;height=140'"
+                                    style="width: 140px; height: 140px; display: block; margin: 0 auto;" />
+                            </div>
+                        </t>
 
-        <!-- ── 2.5 Render Order Items with Tax Codes ── -->
-        <xpath expr="//OrderDisplay" position="replace">
-            <div class="ebm-receipt-block ebm-items-block">
+                        <div class="ebm-dashed" />
 
-                <t t-foreach="order.lines" t-as="line" t-key="line.id">
-                    <div class="ebm-item-line">
-                        <div class="ebm-item-name">
-                            <t t-esc="line.product_id.name" />
+                        <div>
+                            <div class="ebm-bold">RECEIPT NUMBER</div>
+                            <div class="ebm-bold" style="text-align: right; white-space: nowrap; overflow: hidden;">
+                                <t t-esc="order.ebm_invoice_no || order.name" />
+                            </div>
                         </div>
-                        <div class="ebm-item-details">
-                            <span class="ebm-item-qty-price">
-                                <t t-esc="line.qty" />x
-                                <t t-esc="'     '" />
-                                <t t-esc="formatEbmAmount(line.price_unit)" />
-                            </span>
-                            <span class="ebm-item-total">
-                                <t t-esc="formatEbmAmount(line.price_subtotal_incl)" />
-                                <t t-if="line.product_id.ebm_tax_category">
-                                    <t t-esc="line.product_id.ebm_tax_category" />
-                                </t>
-                                <t t-else="">
-                                    <t t-if="line.tax_ids and line.tax_ids.length > 0">
-                                        <t t-if="line.tax_ids[0].amount == 18">B</t>
-                                        <t t-elif="line.tax_ids[0].amount == 0">
-                                            <t t-if="line.product_id.type == 'service'">A-EX</t>
-                                            <t t-else="">C</t>
-                                        </t>
-                                        <t t-else="">D</t>
-                                    </t>
-                                    <t t-else="">A-EX</t>
-                                </t>
-                            </span>
+                        <div class="d-flex justify-content-between" style="gap: 8px;">
+                            <span style="white-space: nowrap;">DATE: <t t-esc="getReceiptDate()" /></span>
+                            <span style="white-space: nowrap;">TIME: <t t-esc="getReceiptTime()" /></span>
                         </div>
-                    </div>
-                </t>
-                <div class="ebm-dashed" />
-            </div>
-        </xpath>
-
-        <!-- ── 3. Totals & SDC & CIS Footer ── -->
-        <xpath expr="//div[hasclass('before-footer')]" position="before">
-            <div class="ebm-receipt-block ebm-totals-block">
-                <t t-set="ebm_sign" t-value="order.amount_total &lt; 0 ? -1 : 1"/>
-
-                <t t-if="receipt_type_label and receipt_type_label !== 'COPY'">
-                    <div class="ebm-text-center ebm-bold" style="margin: 6px 0; font-size: 13px;">
-                        THIS IS NOT AN OFFICIAL RECEIPT
-                    </div>
-                    <div class="ebm-dashed" />
-                </t>
-                <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
-                    <span>TOTAL </span>
-                    <span>
-                        <t t-esc="formatEbmAmount(order.amount_total || 0)" />
-                    </span>
-                </div>
-                <!-- Tax Breakdown — values computed server-side, stored positive; negate for refunds -->
-                <!-- Category A (Exempt) -->
-                <t t-if="order.ebm_taxbl_amt_a != 0">
-                    <div class="d-flex justify-content-between">
-                        <span>TOTAL A-EX</span>
-                        <span>
-                            <t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_a || 0))" />
-                        </span>
-                    </div>
-                </t>
-
-                <!-- Category B (18% VAT) — ALWAYS printed per RRA spec, even when 0 -->
-                <div class="d-flex justify-content-between">
-                    <span>TOTAL B-18%</span>
-                    <span>
-                        <t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_b || 0))" />
-                    </span>
-                </div>
-                <div class="d-flex justify-content-between">
-                    <span>TOTAL TAX B</span>
-                    <span>
-                        <t t-esc="formatEbmAmount(ebm_sign * (order.ebm_tax_amt_b || 0))" />
-                    </span>
-                </div>
-                <!-- Category C (0%) -->
-                <t t-if="order.ebm_taxbl_amt_c != 0">
-                    <div class="d-flex justify-content-between">
-                        <span>TOTAL C-0%</span>
-                        <span>
-                            <t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_c || 0))" />
-                        </span>
-                    </div>
-                </t>
-                <!-- Category D (0%) -->
-                <t t-if="order.ebm_taxbl_amt_d != 0">
-                    <div class="d-flex justify-content-between">
-                        <span>TOTAL D-0%</span>
-                        <span>
-                            <t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_d || 0))" />
-                        </span>
-                    </div>
-                </t>
-                <!-- Grand Total Tax -->
-                <div class="d-flex justify-content-between" style="font-size: 14px; margin-top: 4px;">
-                    <span>TOTAL TAX</span>
-                    <span>
-                        <t t-esc="formatEbmAmount(ebm_sign * ((order.ebm_tax_amt_a || 0) + (order.ebm_tax_amt_b || 0) + (order.ebm_tax_amt_c || 0) + (order.ebm_tax_amt_d || 0)))" />
-                    </span>
-                </div>
-
-                <div class="ebm-dashed" />
-
-                <!-- Payments -->
-                <t t-if="paymentLines">
-                    <t t-foreach="paymentLines" t-as="pline" t-key="pline.payment_method_id.id">
                         <div class="d-flex justify-content-between">
-                            <span>
-                                <t t-esc="pline.payment_method_id.name.split('-').pop().trim().toUpperCase()" />
-                            </span>
-                            <span>
-                                <t t-esc="formatEbmAmount(pline.getAmount())" />
-                            </span>
+                            <span>MRC</span>
+                            <span><t t-esc="order.company.ebm_mrc_no or order.ebm_mrc_no or ''" /></span>
                         </div>
                     </t>
-                </t>
+                    <t t-else="">
+                        <div class="ebm-text-center ebm-bold" style="margin: 6px 0; font-size: 14px;">
+                            PROVISIONAL RECEIPT — NOT A TAX RECEIPT
+                        </div>
+                        <div class="ebm-dashed" />
+                        <div class="d-flex justify-content-between">
+                            <span>Order Ref</span>
+                            <span><t t-esc="order.name" /></span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span>Date</span>
+                            <span><t t-esc="getReceiptDate()" /></span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span>Time</span>
+                            <span><t t-esc="getReceiptTime()" /></span>
+                        </div>
+                        <div class="ebm-text-center mt-2" style="white-space:pre-line;">
+                            This receipt is pending EBM validation. A signed copy is available on request.
+                        </div>
+                    </t>
 
-
-
-                <div class="d-flex justify-content-between mt-1">
-                    <span>ITEMS NUMBER</span>
-                    <span>
-                        <t t-esc="order.lines ? order.lines.length : 0" />
-                    </span>
+                    <div class="ebm-dashed" />
+                    <t t-if="order.config.receipt_footer">
+                        <div class="ebm-text-center" style="white-space:pre-line;">
+                            <t t-esc="order.config.receipt_footer" />
+                        </div>
+                    </t>
+                    <t t-else="">
+                        <div class="ebm-text-center ebm-bold">THANK YOU!</div>
+                        <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
+                    </t>
+                    <div class="ebm-text-center mt-1">Pellucid 3.0.3 Powered by EBM V2.1 RRA_VSDC</div>
                 </div>
-
-                <t t-if="receipt_type_label">
-                    <div class="ebm-dashed"></div>
-                    <div class="ebm-text-center ebm-bold" style="margin: 6px 0; font-size: 13px;">
-                        <t t-esc="receipt_type_label" />
-                    </div>
-                    <div class="ebm-dashed"></div>
-                </t>
-                <t t-else="">
-                    <div class="ebm-dashed"></div>
-                </t>
-
-                <t t-if="order.ebm_rcpt_no">
-                    <!-- SDC Info (Signed receipt) -->
-                    <div class="ebm-text-center ebm-bold">SDC INFORMATION</div>
-
-                    <div class="d-flex justify-content-between" style="gap: 8px;">
-                        <span style="white-space: nowrap;">Date: <t t-esc="getReceiptDate()" /></span>
-                        <span style="white-space: nowrap;">Time: <t t-esc="getReceiptTime()" /></span>
-                    </div>
-
-                    <div class="d-flex justify-content-between">
-                        <span>SDC ID</span>
-                        <span>
-                            <t t-esc="order.ebm_sdc_id or order.company.ebm_sdc_id or ''" />
-                        </span>
-                    </div>
-                    <div class="d-flex justify-content-between">
-                        <span>RECEIPT NUMBER</span>
-                        <span class="ebm-bold">
-                            <t t-esc="is_pos_copy &amp;&amp; order.ebm_rcpt_no ? order.ebm_rcpt_no.split(' ').slice(0, -1).join(' ') + ' ' + pos_type_combo : (order.ebm_rcpt_no || 'PENDING')" />
-                        </span>
-                    </div>
-
-                    <t t-if="pos_sale_ty !== 'T' &amp;&amp; pos_sale_ty !== 'P'">
-                        <div class="mt-2 ebm-bold ebm-text-center">Internal Data:</div>
-                        <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
-                            <t t-esc="formatEbmString(order.ebm_intrl_data) or 'PENDING'" />
-                        </div>
-                        <div class="ebm-bold ebm-text-center">Receipt Signature:</div>
-                        <div class="ebm-text-center" style="word-break: break-all; font-size: 10px; margin-bottom: 6px;">
-                            <t t-esc="formatEbmString(order.ebm_rcpt_sign) or 'PENDING'" />
-                        </div>
-                    </t>
-
-                    <!-- QR -->
-                    <t t-if="order.ebm_qr_url">
-                        <div class="ebm-text-center mt-2">
-                            <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=' + order.ebm_qr_url + '&amp;width=140&amp;height=140'"
-                                style="width: 140px; height: 140px; display: block; margin: 0 auto;" />
-                        </div>
-                    </t>
-
-                    <div class="ebm-dashed" />
-
-                    <!-- CIS Footer -->
-                    <div>
-                        <div class="ebm-bold">RECEIPT NUMBER</div>
-                        <div class="ebm-bold" style="text-align: right; white-space: nowrap; overflow: hidden;">
-                            <t t-esc="order.ebm_invoice_no || order.name" />
-                        </div>
-                    </div>
-                    <div class="d-flex justify-content-between" style="gap: 8px;">
-                        <span style="white-space: nowrap;">DATE: <t t-esc="getReceiptDate()" /></span>
-                        <span style="white-space: nowrap;">TIME: <t t-esc="getReceiptTime()" /></span>
-                    </div>
-                    <div class="d-flex justify-content-between">
-                        <span>MRC</span>
-                        <span>
-                            <t t-esc="order.company.ebm_mrc_no or order.ebm_mrc_no or ''" />
-                        </span>
-                    </div>
-                </t>
-                <t t-else="">
-                    <div class="ebm-text-center ebm-bold" style="margin: 6px 0; font-size: 14px;">
-                        PROVISIONAL RECEIPT — NOT A TAX RECEIPT
-                    </div>
-                    <div class="ebm-dashed" />
-                    <div class="d-flex justify-content-between">
-                        <span>Order Ref</span>
-                        <span><t t-esc="order.name" /></span>
-                    </div>
-                    <div class="d-flex justify-content-between">
-                        <span>Date</span>
-                        <span><t t-esc="getReceiptDate()" /></span>
-                    </div>
-                    <div class="d-flex justify-content-between">
-                        <span>Time</span>
-                        <span><t t-esc="getReceiptTime()" /></span>
-                    </div>
-                    <div class="ebm-text-center mt-2" style="white-space:pre-line;">
-                        This receipt is pending EBM validation. A signed copy is available on request.
-                    </div>
-                </t>
-
-                <div class="ebm-dashed" />
-                <t t-if="order.config.receipt_footer">
-                    <div class="ebm-text-center" style="white-space:pre-line;">
-                        <t t-esc="order.config.receipt_footer" />
-                    </div>
-                </t>
-                <t t-else="">
-                    <div class="ebm-text-center ebm-bold">THANK YOU!</div>
-                    <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
-                </t>
-                <div class="ebm-text-center mt-1">Pellucid 3.0.3 Powered by EBM V2.1 RRA_VSDC</div>
-            </div>
+            </t>
         </xpath>
     </t>
+
     <t t-name="rra_ebm_connector.EbmReceiptTypeDialog">
         <Dialog title="'EBM Receipt Type'" size="'sm'">
             <t t-set-slot="default">
@@ -512,15 +403,17 @@
 
     <t t-name="rra_ebm_connector.PaymentScreenButtonsExtension" t-inherit="point_of_sale.PaymentScreenButtons" t-inherit-mode="extension">
         <xpath expr="//div[@class='d-flex flex-column flex-sm-row gap-1 w-100']" position="after">
-            <button class="button btn btn-secondary btn-lg w-100 w-md-50 lh-lg"
-                t-att-class="{ 'highlight active text-action': currentOrder.ebm_sales_ty_cd !== 'N' }"
-                t-on-click="() => this.openReceiptTypeDialog()">
-                <i class="fa fa-receipt me-2" />
-                <span>Receipt Type</span>
-                <span class="ms-2">
-                    <t t-esc="currentOrder.ebm_sales_ty_cd === 'T' ? 'Training' : currentOrder.ebm_sales_ty_cd === 'P' ? 'Proforma' : 'Normal'" />
-                </span>
-            </button>
+            <t t-if="currentOrder.company.ebm_enabled">
+                <button class="button btn btn-secondary btn-lg w-100 w-md-50 lh-lg"
+                    t-att-class="{ 'highlight active text-action': currentOrder.ebm_sales_ty_cd !== 'N' }"
+                    t-on-click="() => this.openReceiptTypeDialog()">
+                    <i class="fa fa-receipt me-2" />
+                    <span>Receipt Type</span>
+                    <span class="ms-2">
+                        <t t-esc="currentOrder.ebm_sales_ty_cd === 'T' ? 'Training' : currentOrder.ebm_sales_ty_cd === 'P' ? 'Proforma' : 'Normal'" />
+                    </span>
+                </button>
+            </t>
         </xpath>
     </t>
 </templates>

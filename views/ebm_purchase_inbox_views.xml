@@ -8,8 +8,9 @@
         <field name="model">ebm.purchase.inbox</field>
         <field name="arch" type="xml">
             <list string="RRA Purchase Inbox"
+                  create="false"
                   decoration-muted="status == 'ignored'"
-                  decoration-success="status == 'converted'"
+                  decoration-success="status in ('converted', 'received')"
                   decoration-info="status == 'new'">
 
                 <header>
@@ -33,11 +34,15 @@
                        options="{'currency_field': False}"/>
                 <field name="tot_amt" string="Total" widget="monetary"
                        options="{'currency_field': False}"/>
+                <field name="rra_confirmed" string="RRA" optional="show"
+                       widget="boolean" readonly="1"/>
                 <field name="status" string="Status" widget="badge"
-                       decoration-success="status == 'converted'"
+                       decoration-success="status in ('converted', 'received')"
                        decoration-warning="status == 'ignored'"
                        decoration-info="status == 'new'"/>
                 <field name="move_id" string="Bill" optional="show"/>
+                <field name="picking_id" string="Receipt" optional="show"/>
+                <field name="last_req_dt" string="Last Fetched" optional="show"/>
             </list>
         </field>
     </record>
@@ -50,11 +55,34 @@
         <field name="arch" type="xml">
             <form string="RRA Purchase Record" create="false">
                 <header>
-                    <button name="action_convert_to_bill" string="Create Vendor Bill" type="object" class="btn-primary" invisible="status != 'new'"/>
-                    <button name="action_mark_ignored" string="Mark Ignored" type="object" invisible="status != 'new'"/>
-                    <field name="status" widget="statusbar" statusbar_visible="new,converted,ignored"/>
+                    <button name="action_open_receive_wizard" string="Receive into Stock" type="object"
+                            class="btn-primary" invisible="status != 'new'"/>
+                    <button name="action_convert_to_bill" string="Create Vendor Bill" type="object"
+                            class="btn-secondary" invisible="move_id"/>
+                    <button name="action_confirm_with_rra" string="Confirm with RRA" type="object"
+                            class="btn-secondary"
+                            invisible="rra_confirmed"/>
+                    <button name="action_mark_ignored" string="Mark Ignored" type="object"
+                            invisible="status != 'new'"/>
+                    <field name="status" widget="statusbar" statusbar_visible="new,received,converted,ignored"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" type="object" name="action_confirm_with_rra"
+                                icon="fa-check-circle"
+                                invisible="rra_confirmed">
+                            <div class="o_field_widget o_stat_info">
+                                <span class="o_stat_text">Not Confirmed</span>
+                            </div>
+                        </button>
+                        <div class="oe_stat_button" invisible="not rra_confirmed"
+                             style="color: #28a745;">
+                            <i class="fa fa-check-circle fa-2x" style="color: #28a745; margin: 4px 8px;"/>
+                            <div class="o_field_widget o_stat_info">
+                                <span class="o_stat_text" style="color: #28a745;">RRA Confirmed</span>
+                            </div>
+                        </div>
+                    </div>
                     <group col="2">
                         <group string="Supplier Information">
                             <field name="spplr_nm" readonly="1"/>
@@ -65,7 +93,10 @@
                             <field name="rra_invc_no" readonly="1"/>
                             <field name="pch_dt" readonly="1"/>
                             <field name="cfm_dt" readonly="1"/>
+                            <field name="rra_confirmed" readonly="1"/>
                             <field name="move_id" readonly="1"/>
+                            <field name="picking_id" readonly="1"/>
+                            <field name="po_id" readonly="1" invisible="not po_id"/>
                         </group>
                     </group>
                     <group string="Amounts">
@@ -87,7 +118,7 @@
         </field>
     </record>
 
-    <!-- ── Server Action: Fetch (always visible in ⚙ Action menu) ────────── -->
+    <!-- ── Server Actions ───────────────────────────────────────────────── -->
 
     <record id="action_ebm_fetch_purchases" model="ir.actions.server">
         <field name="name">Fetch from RRA</field>
@@ -96,6 +127,15 @@
         <field name="binding_view_types">list</field>
         <field name="state">code</field>
         <field name="code">model.action_fetch_from_rra()</field>
+    </record>
+
+    <record id="action_ebm_confirm_all_purchases" model="ir.actions.server">
+        <field name="name">Confirm All with RRA</field>
+        <field name="model_id" ref="model_ebm_purchase_inbox"/>
+        <field name="binding_model_id" ref="model_ebm_purchase_inbox"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">model.action_confirm_all()</field>
     </record>
 
     <!-- ── Window Action ─────────────────────────────────────────────────── -->

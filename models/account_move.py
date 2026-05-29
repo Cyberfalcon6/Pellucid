@@ -482,7 +482,7 @@ class AccountMove(models.Model):
         # Payment method logic
         pmt_ty = self.ebm_payment_method or '01'
         
-        # Use explicit EBM Purchase Code, fallback to auto-generated 6 chars to pass VSDC validation
+        # I'm using explicit EBM Purchase Code, fallback to auto-generated 6 chars to pass VSDC validation
         prc_ord_cd = (self.ebm_purchase_code or self.name or '').replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
 
         payload = {

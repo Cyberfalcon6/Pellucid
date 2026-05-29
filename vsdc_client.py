@@ -45,7 +45,7 @@ VSDC_PATHS = {
     'select_items':             '/items/selectItems',
     # 5. Import Items
     'get_imports':              '/imports/selectImportItems',
-    'save_imports':             '/imports/saveImportItems',
+    'update_imports':           '/imports/updateImportItems',
     # 6. Sales
     'save_sale_transaction':    '/trnsSales/saveSales',
     # 7. Purchases
@@ -395,11 +395,11 @@ class VSDCClient:
 
     # ─── 5. Import Item ──────────────────────────────────────────────────────
 
-    def save_import_item(self, import_data: dict):
-        """POST /imports/saveImportItems"""
+    def update_import_item(self, import_data: dict):
+        """POST /imports/updateImportItems — register/update a taxpayer's import item."""
         payload = dict(self._base_payload())
         payload.update(import_data)
-        result = self._post(VSDC_PATHS['save_imports'], payload)
+        result = self._post(VSDC_PATHS['update_imports'], payload)
         self._check_result(result)
         return result
 

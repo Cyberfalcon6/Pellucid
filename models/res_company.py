@@ -32,6 +32,16 @@ class ResCompany(models.Model):
         default=True,
         help='Require a valid EBM Purchase Code when confirming an invoice or POS order for a business customer.',
     )
+    ebm_use_po_flow = fields.Boolean(
+        string='Use Purchase Order Flow for RRA Receipts',
+        default=False,
+        help='When enabled, receiving RRA purchases/imports creates a Purchase Order + Receipt instead of a direct incoming shipment.',
+    )
+    ebm_auto_confirm_purchases = fields.Boolean(
+        string='Auto-Confirm Purchases with RRA on Bill',
+        default=True,
+        help='When enabled, creating a vendor bill from an RRA purchase automatically calls savePurchases to notify RRA.',
+    )
     ebm_auto_submit_stock = fields.Boolean(
         string='Auto-Submit Stock Moves',
         default=True,
@@ -81,6 +91,16 @@ class ResCompany(models.Model):
         string='Last Code Sync',
         readonly=True,
         help='Last datetime codes were pulled from EBM server.',
+    )
+    ebm_last_purchase_req_dt = fields.Datetime(
+        string='Last Purchase Fetch',
+        readonly=True,
+        help='Last time purchases were fetched from RRA.',
+    )
+    ebm_last_import_req_dt = fields.Datetime(
+        string='Last Import Fetch',
+        readonly=True,
+        help='Last time import items were fetched from RRA.',
     )
     ebm_codes_sync_state = fields.Selection(
         selection=[

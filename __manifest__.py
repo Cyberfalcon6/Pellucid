@@ -52,6 +52,7 @@
         'views/report_ebm_plu.xml',
         'views/report_ebm_closing_stock.xml',
         'wizard/ebm_closing_stock_report_wizard_views.xml',
+        'wizard/ebm_receive_wizard_views.xml',
         'views/ebm_menu_views.xml',
     ],
     'assets': {
