@@ -21,7 +21,7 @@ def _dt_to_rra(dt_utc):
 class EbmImportInbox(models.Model):
     _name = 'ebm.import.inbox'
     _description = 'RRA Import Inbox'
-    _order = 'declaration_dt desc, id desc'
+    _order = 'declaration_dt desc,  id desc'
     _rec_name = 'declaration_no'
 
     # ─── RRA Data Fields ─────────────────────────────────────────────────────
@@ -56,9 +56,9 @@ class EbmImportInbox(models.Model):
 
     status = fields.Selection([
         ('new', 'New'),
+        ('product_created', 'Product Created'),
         ('received', 'Stock Received'),
         ('confirmed', 'Confirmed with RRA'),
-        ('product_created', 'Product Created'),
         ('ignored', 'Ignored'),
     ], string='Status', default='new', required=True)
 
@@ -74,6 +74,7 @@ class EbmImportInbox(models.Model):
     )
     picking_id = fields.Many2one('stock.picking', string='Stock Receipt', readonly=True, copy=False)
     po_id = fields.Many2one('purchase.order', string='Purchase Order', readonly=True, copy=False)
+    move_id = fields.Many2one('account.move', string='Vendor Bill', readonly=True, copy=False)
 
     last_req_dt = fields.Datetime(string='Last Fetched', compute='_compute_last_req_dt')
 
@@ -110,7 +111,7 @@ class EbmImportInbox(models.Model):
         if rc not in ('000', '001'):
             raise UserError(f'RRA error [{rc}]: {result.get("resultMsg", "Unknown error")}')
 
-        import_list = (result.get('data') or {}).get('importItemList', [])
+        import_list = (result.get('data') or {}).get('itemList', [])
         new_count = 0
         for rec in import_list:
             # Correct field names from RRA spec: dclNo, dclDe, imptItemsttsCd
@@ -248,6 +249,26 @@ class EbmImportInbox(models.Model):
 
     # ─── Actions ──────────────────────────────────────────────────────────────
 
+    def action_view_product(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'product.product',
+                'res_id': self.product_id.id, 'view_mode': 'form'}
+
+    def action_view_picking(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'stock.picking',
+                'res_id': self.picking_id.id, 'view_mode': 'form'}
+
+    def action_view_po(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'purchase.order',
+                'res_id': self.po_id.id, 'view_mode': 'form'}
+
+    def action_view_bill(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'account.move',
+                'res_id': self.move_id.id, 'view_mode': 'form'}
+
     def action_open_receive_wizard(self):
         self.ensure_one()
         return {
@@ -259,14 +280,49 @@ class EbmImportInbox(models.Model):
         }
 
     def action_mark_ignored(self):
-        self.filtered(lambda r: r.status == 'new').write({'status': 'ignored'})
+        self.filtered(lambda r: r.status not in ('ignored', 'received', 'confirmed')).write({'status': 'ignored'})
+
+    def action_create_bill(self):
+        """Create a vendor bill for this import item."""
+        self.ensure_one()
+        if self.move_id:
+            return {
+                'type': 'ir.actions.act_window',
+                'res_model': 'account.move',
+                'res_id': self.move_id.id,
+                'view_mode': 'form',
+            }
+        partner = self.env['res.partner'].search([('vat', '=', '999999999')], limit=1)
+        product = self.product_id or (
+            self.env['product.product'].search([('ebm_item_cd', '=', self.hscode)], limit=1)
+        )
+        invoice_lines = [(0, 0, {
+            'name': self.item_nm or self.declaration_no,
+            'product_id': product.id if product else False,
+            'quantity': self.qty or 1.0,
+            'price_unit': self.prc or 0.0,
+        })]
+        move = self.env['account.move'].create({
+            'move_type': 'in_invoice',
+            'partner_id': partner.id if partner else False,
+            'ref': self.declaration_no,
+            'invoice_line_ids': invoice_lines,
+        })
+        self.write({'move_id': move.id})
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'res_id': move.id,
+            'view_mode': 'form',
+        }
 
     def action_create_product(self):
         self.ensure_one()
         item_cls = self.env['ebm.item.class'].search([('code', 'ilike', self.hscode[:6])], limit=1)
         product = self.env['product.template'].create({
             'name': f"[IMPORT] {self.item_nm}",
-            'type': 'product',
+            'type': 'consu',
+            'is_storable': True,
             'list_price': self.prc,
             'standard_price': self.prc,
             'ebm_item_cls_id': item_cls.id if item_cls else False,
@@ -281,4 +337,30 @@ class EbmImportInbox(models.Model):
             'res_model': 'product.template',
             'res_id': product.id,
             'view_mode': 'form',
+        }
+
+
+class ResCompanyImportFetch(models.Model):
+    _inherit = 'res.company'
+
+    import_inbox_ids = fields.One2many(
+        'ebm.import.inbox', 'company_id', string='Import Inbox',
+    )
+
+    def action_fetch_imports(self):
+        """Fetch import items from RRA for this company — callable from the company form."""
+        self.ensure_one()
+        return self.env['ebm.import.inbox'].with_company(self).action_fetch_from_rra()
+
+    def action_open_import_inbox(self):
+        self.ensure_one()
+        view_id = self.env.ref('rra_ebm_connector.view_company_import_inbox').id
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Import Inbox',
+            'res_model': 'res.company',
+            'res_id': self.id,
+            'view_mode': 'form',
+            'views': [(view_id, 'form')],
+            'target': 'current',
         }

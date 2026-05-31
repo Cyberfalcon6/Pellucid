@@ -56,32 +56,41 @@
             <form string="RRA Purchase Record" create="false">
                 <header>
                     <button name="action_open_receive_wizard" string="Receive into Stock" type="object"
-                            class="btn-primary" invisible="status != 'new'"/>
+                            class="btn-primary" invisible="picking_id or status == 'ignored'"/>
                     <button name="action_convert_to_bill" string="Create Vendor Bill" type="object"
-                            class="btn-secondary" invisible="move_id"/>
+                            class="btn-secondary" invisible="move_id or status == 'ignored'"/>
                     <button name="action_confirm_with_rra" string="Confirm with RRA" type="object"
-                            class="btn-secondary"
-                            invisible="rra_confirmed"/>
+                            class="btn-secondary" invisible="rra_confirmed or status == 'ignored'"/>
                     <button name="action_mark_ignored" string="Mark Ignored" type="object"
-                            invisible="status != 'new'"/>
+                            invisible="status == 'ignored'"/>
                     <field name="status" widget="statusbar" statusbar_visible="new,received,converted,ignored"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button class="oe_stat_button" type="object" name="action_confirm_with_rra"
-                                icon="fa-check-circle"
-                                invisible="rra_confirmed">
+                        <button class="oe_stat_button" type="object" name="action_view_picking"
+                                icon="fa-truck" invisible="not picking_id">
                             <div class="o_field_widget o_stat_info">
-                                <span class="o_stat_text">Not Confirmed</span>
+                                <span class="o_stat_text">Receipt</span>
                             </div>
                         </button>
-                        <div class="oe_stat_button" invisible="not rra_confirmed"
-                             style="color: #28a745;">
-                            <i class="fa fa-check-circle fa-2x" style="color: #28a745; margin: 4px 8px;"/>
+                        <button class="oe_stat_button" type="object" name="action_view_po"
+                                icon="fa-shopping-cart" invisible="not po_id">
+                            <div class="o_field_widget o_stat_info">
+                                <span class="o_stat_text">Purchase Order</span>
+                            </div>
+                        </button>
+                        <button class="oe_stat_button" type="object" name="action_view_bill"
+                                icon="fa-file-text-o" invisible="not move_id">
+                            <div class="o_field_widget o_stat_info">
+                                <span class="o_stat_text">Vendor Bill</span>
+                            </div>
+                        </button>
+                        <button class="oe_stat_button" icon="fa-check-circle"
+                                invisible="not rra_confirmed" style="color: #28a745;">
                             <div class="o_field_widget o_stat_info">
                                 <span class="o_stat_text" style="color: #28a745;">RRA Confirmed</span>
                             </div>
-                        </div>
+                        </button>
                     </div>
                     <group col="2">
                         <group string="Supplier Information">
@@ -93,10 +102,6 @@
                             <field name="rra_invc_no" readonly="1"/>
                             <field name="pch_dt" readonly="1"/>
                             <field name="cfm_dt" readonly="1"/>
-                            <field name="rra_confirmed" readonly="1"/>
-                            <field name="move_id" readonly="1"/>
-                            <field name="picking_id" readonly="1"/>
-                            <field name="po_id" readonly="1" invisible="not po_id"/>
                         </group>
                     </group>
                     <group string="Amounts">

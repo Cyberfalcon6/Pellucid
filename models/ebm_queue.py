@@ -426,12 +426,16 @@ class EbmQueue(models.Model):
                 self._enqueue_stock_master_for_picking(self.picking_id)
             # stock_master: picking already marked sent by its parent stock_io — nothing to write
         elif self.pos_order_id:
-            self.pos_order_id.sudo().write({
+            pos_vals = {
                 **vals,
                 'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
                 'ebm_sdc_id':         rcpt.get('sdcId', ''),
                 'ebm_mrc_no':         rcpt.get('mrcNo', ''),
-            })
+            }
+            # Write-once duplicate-send guard — mirrors the account.move ebm_first_sent_ref logic.
+            if not self.pos_order_id.ebm_first_sent_ref:
+                pos_vals['ebm_first_sent_ref'] = self.pos_order_id.pos_reference or self.pos_order_id.name
+            self.pos_order_id.sudo().write(pos_vals)
             # Also persist sdcId/mrcNo to the company so future POS sessions load them
             if rcpt.get('sdcId') or rcpt.get('mrcNo'):
                 co = self.pos_order_id.company_id.sudo()

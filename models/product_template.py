@@ -195,6 +195,12 @@ class ProductTemplate(models.Model):
                 continue
             rec.ebm_item_cd = f"{origin}{type_cd}{pkg_cd}{qty_cd}{seq}"[:20]
 
+    @api.model
+    def _load_pos_data_fields(self, config):
+        fields = super()._load_pos_data_fields(config)
+        fields.append('ebm_tax_ty_cd')
+        return fields
+
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)

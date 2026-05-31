@@ -41,6 +41,60 @@ class EbmPurchaseCodeDialog extends Component {
     }
 }
 
+/**
+ * ─────────────────────────────────────────────────────────────
+ *  EBM: Refund Reason Dialog
+ *
+ *  Shown when a refund order is validated. Mirrors the
+ *  ebm_refund_reason Selection field on account.move (backend
+ *  credit notes). The cashier selects the reason code before
+ *  VSDC signing so the correct rfdRsnCd is sent to RRA.
+ *
+ *  Reason codes mirror REFUND_REASON_CODES in account_move.py.
+ * ─────────────────────────────────────────────────────────────
+ */
+class EbmRefundReasonDialog extends Component {
+    static template = "rra_ebm_connector.EbmRefundReasonDialog";
+    static components = { Dialog };
+    static props = {
+        close: Function,
+    };
+
+    static REFUND_REASONS = [
+        { code: '01', label: '01 - Missing Quantity' },
+        { code: '02', label: '02 - Missing Item' },
+        { code: '03', label: '03 - Damaged' },
+        { code: '04', label: '04 - Wasted' },
+        { code: '05', label: '05 - Raw Material Shortage' },
+        { code: '06', label: '06 - Refund' },
+        { code: '07', label: '07 - Wrong Customer TIN' },
+        { code: '08', label: '08 - Wrong Customer name' },
+        { code: '09', label: '09 - Wrong Amount/price' },
+        { code: '10', label: '10 - Wrong Quantity' },
+        { code: '11', label: '11 - Wrong Item(s)' },
+        { code: '12', label: '12 - Wrong tax type' },
+        { code: '13', label: '13 - Other reason' },
+    ];
+
+    setup() {
+        // Default to '04' (Wasted) — same neutral default used server-side fallback.
+        this.state = useState({ reason: '04' });
+        this.reasons = EbmRefundReasonDialog.REFUND_REASONS;
+    }
+
+    select(code) {
+        this.state.reason = code;
+    }
+
+    confirm() {
+        this.props.close({ confirmed: true, payload: { reason: this.state.reason } });
+    }
+
+    cancel() {
+        this.props.close({ confirmed: false, payload: { reason: '04' } });
+    }
+}
+
 class EbmReceiptTypeDialog extends Component {
     static template = "rra_ebm_connector.EbmReceiptTypeDialog";
     static components = { Dialog };
@@ -133,8 +187,7 @@ patch(OrderPaymentValidation.prototype, {
         const result = await super.afterOrderValidation(...args);
 
         try {
-            const companyId = this.pos.config.company_id[0];
-            const company = this.pos.models['res.company'].get(companyId);
+            const company = this.pos.company;
             if (!company || !company.ebm_enabled || !company.ebm_initialized) return result;
 
             const order = this.order;
@@ -160,6 +213,26 @@ patch(OrderPaymentValidation.prototype, {
                         });
                         console.log("[EBM] Purchase Code saved:", order.ebm_purchase_code);
                     }
+                }
+            }
+
+            // ── Refund Reason gate ────────────────────────────────────────────
+            // Mirrors the ebm_refund_reason Selection field on account.move credit notes.
+            // The cashier selects the reason; process_ebm_sync detects the mismatch with
+            // the initial '04' default and re-enqueues with the correct rfdRsnCd.
+            const isRefund = (order.amount_total || 0) < 0;
+            if (isRefund && !order.ebm_refund_reason) {
+                const { confirmed: rConfirmed, payload: rPayload } = await this.pos.dialog.add(
+                    EbmRefundReasonDialog,
+                    {}
+                );
+                const selectedReason = (rConfirmed && rPayload.reason) ? rPayload.reason : '04';
+                order.ebm_refund_reason = selectedReason;
+                if (typeof order.id === 'number') {
+                    await this.pos.orm.write('pos.order', [order.id], {
+                        ebm_refund_reason: order.ebm_refund_reason,
+                    });
+                    console.log("[EBM] Refund reason saved:", order.ebm_refund_reason);
                 }
             }
 
@@ -256,7 +329,7 @@ patch(PosStore.prototype, {
         this.ebmState.checking = true;
 
         try {
-            const companyId = this.config.company_id[0];
+            const companyId = this.company.id;
             await this.orm.call("res.company", "action_vsdc_heartbeat", [[companyId]]);
             const rows = await this.orm.read("res.company", [companyId], ["ebm_vsdc_status"]);
             const next = rows?.[0]?.ebm_vsdc_status || 'offline';

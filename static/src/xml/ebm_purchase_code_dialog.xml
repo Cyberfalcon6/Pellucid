@@ -44,4 +44,34 @@
             </t>
         </Dialog>
     </t>
+
+    <!--
+        EBM Refund Reason Dialog
+        Shown in afterOrderValidation when a refund order is detected.
+        Mirrors the ebm_refund_reason Selection field on account.move credit notes.
+        The selected code is written to the server and picked up by process_ebm_sync
+        before the VSDC payload is dispatched (refund reason race correction).
+    -->
+    <t t-name="rra_ebm_connector.EbmRefundReasonDialog">
+        <Dialog title="'EBM Refund Reason'" size="'sm'">
+            <t t-set-slot="default">
+                <div class="alert alert-info mb-3" role="alert">
+                    Select the reason for this refund. This code is sent to RRA as required by EBM regulations.
+                </div>
+                <div class="d-grid gap-2">
+                    <t t-foreach="reasons" t-as="r" t-key="r.code">
+                        <button class="btn text-start"
+                            t-att-class="{ 'btn-primary': state.reason === r.code, 'btn-outline-secondary': state.reason !== r.code }"
+                            t-on-click="() => this.select(r.code)">
+                            <t t-esc="r.label" />
+                        </button>
+                    </t>
+                </div>
+            </t>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-on-click="() => this.confirm()">Confirm</button>
+                <button class="btn btn-secondary ms-2" t-on-click="() => this.cancel()">Skip</button>
+            </t>
+        </Dialog>
+    </t>
 </templates>

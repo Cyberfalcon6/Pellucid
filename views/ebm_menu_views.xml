@@ -59,18 +59,10 @@
         />
 
     <menuitem
-        id="menu_rra_ebm_fetch_purchases"
-        name="Fetch from RRA"
-        parent="menu_rra_ebm_purchases"
-        action="action_ebm_fetch_purchases"
-        sequence="5"
-        />
-
-    <menuitem
         id="menu_rra_ebm_purchase_inbox"
         name="Purchase Inbox"
         parent="menu_rra_ebm_purchases"
-        action="action_ebm_purchase_inbox"
+        action="rra_ebm_connector.action_open_purchase_inbox_menu"
         sequence="10"
         />
 
@@ -78,7 +70,7 @@
         id="menu_rra_ebm_import_inbox"
         name="Import Inbox"
         parent="menu_rra_ebm_purchases"
-        action="action_ebm_import_inbox"
+        action="rra_ebm_connector.action_open_import_inbox_menu"
         sequence="20"
         />
 
@@ -88,14 +80,6 @@
         name="Customers"
         parent="menu_rra_ebm_root"
         sequence="35"
-        />
-
-    <menuitem
-        id="menu_rra_ebm_fetch_customers"
-        name="Fetch from RRA"
-        parent="menu_rra_ebm_customers"
-        action="action_ebm_fetch_customers"
-        sequence="5"
         />
 
     <menuitem

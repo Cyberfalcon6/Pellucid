@@ -215,6 +215,18 @@ class ResCompany(models.Model):
         readonly=True,
     )
 
+    # ─── POS Data Loading ────────────────────────────────────────────────────
+
+    @api.model
+    def _load_pos_data_fields(self, config):
+        fields = super()._load_pos_data_fields(config)
+        fields.extend([
+            'ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_branch_id',
+            'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status',
+            'ebm_training_mode', 'ebm_enforce_purchase_code', 'ebm_vat_registered',
+        ])
+        return fields
+
     # ─── Heartbeat Logic ─────────────────────────────────────────────────────
 
     def action_vsdc_heartbeat(self):

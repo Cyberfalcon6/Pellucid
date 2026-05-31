@@ -34,3 +34,4 @@ access_ebm_receive_wizard_user,EBM Receive Wizard User,model_ebm_receive_wizard,
 access_ebm_receive_wizard_manager,EBM Receive Wizard Manager,model_ebm_receive_wizard,account.group_account_manager,1,1,1,1
 access_ebm_receive_wizard_line_user,EBM Receive Wizard Line User,model_ebm_receive_wizard_line,account.group_account_user,1,1,1,1
 access_ebm_receive_wizard_line_manager,EBM Receive Wizard Line Manager,model_ebm_receive_wizard_line,account.group_account_manager,1,1,1,1
+access_ebm_reset_req_dt_wizard_manager,EBM Reset Fetch Date Wizard,model_ebm_reset_req_dt_wizard,account.group_account_manager,1,1,1,1

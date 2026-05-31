@@ -16,10 +16,37 @@ def _q(value):
     """Round to 2 decimal places with ROUND_HALF_UP; return float for JSON serialisation."""
     return float(Decimal(str(value)).quantize(_CENTS, rounding=ROUND_HALF_UP))
 
+# Mapping of internal key → RRA payment type code — mirrors account_move.py PAYMENT_METHODS.
+PAYMENT_METHODS = {
+    'cash': '01', 'credit': '02', 'cash_credit': '03',
+    'bank_check': '04', 'card': '05', 'mobile_money': '06', 'other': '07',
+}
+
+# Human-readable selection for the UI — mirrors account_move.py EBM_PAYMENT_SELECTION.
+EBM_PAYMENT_SELECTION = [
+    ('cash', '01 - CASH'),
+    ('credit', '02 - CREDIT'),
+    ('cash_credit', '03 - CASH/CREDIT'),
+    ('bank_check', '04 - BANK CHECK'),
+    ('card', '05 - DEBIT/CREDIT CARD'),
+    ('mobile_money', '06 - MOBILE MONEY'),
+    ('other', '07 - OTHER'),
+]
+
+# Mirrors account_move.py REFUND_REASON_CODES exactly.
+REFUND_REASON_CODES = [
+    ('01', '01 - Missing Quantity'), ('02', '02 - Missing Item'),
+    ('03', '03 - Damaged'), ('04', '04 - Wasted'),
+    ('05', '05 - Raw Material Shortage'), ('06', '06 - Refund'),
+    ('07', '07 - Wrong Customer TIN'), ('08', '08 - Wrong Customer name'),
+    ('09', '09 - Wrong Amount/price'), ('10', '10 - Wrong Quantity'),
+    ('11', '11 - Wrong Item(s)'), ('12', '12 - Wrong tax type'),
+    ('13', '13 - Other reason'),
+]
+
 
 class PosOrder(models.Model):
     _inherit = 'pos.order'
-
 
     ebm_status = fields.Selection(
         selection=[
@@ -34,16 +61,26 @@ class PosOrder(models.Model):
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date', readonly=True, copy=False)
     ebm_sdc_id         = fields.Char(string='EBM SDC ID',        readonly=True, copy=False)
     ebm_mrc_no         = fields.Char(string='EBM MRC No.',       readonly=True, copy=False)
-    ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
-    ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False)
-    ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
-    ebm_orig_rcpt_no = fields.Char(string='Original Receipt No.', readonly=True, copy=False)
-    ebm_purchase_code = fields.Char(string='EBM Purchase Code', help='RRA Purchase Code for B2B transactions')
-    ebm_sales_ty_cd = fields.Selection([
+    ebm_queue_id       = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
+    ebm_invoice_no     = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False)
+    ebm_qr_url         = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
+    ebm_orig_rcpt_no   = fields.Char(string='Original Receipt No.', readonly=True, copy=False)
+    ebm_purchase_code  = fields.Char(string='EBM Purchase Code', help='RRA Purchase Code for B2B transactions')
+    ebm_sales_ty_cd    = fields.Selection([
         ('N', 'Normal'),
         ('T', 'Training'),
         ('P', 'Proforma'),
     ], string='EBM Sales Type', default='N', copy=False)
+    ebm_first_sent_ref = fields.Char(
+        string='First EBM Send', readonly=True, copy=False,
+        help='POS order reference recorded at the moment this order was first successfully sent to EBM. '
+             'Write-once — never cleared — used to prevent duplicate submissions.',
+    )
+    ebm_refund_reason  = fields.Selection(
+        selection=REFUND_REASON_CODES,
+        string='EBM Refund Reason',
+        copy=False,
+    )
     # Tax display fields — always stored as INCLUSIVE totals for the POS receipt.
     # (Separate from the VSDC taxblAmt* which may be exclusive depending on price_type.)
     ebm_taxbl_amt_a = fields.Float(string='EBM Incl Total A', readonly=True, copy=False, default=0.0)
@@ -72,8 +109,30 @@ class PosOrder(models.Model):
             rcpt_no = rec.ebm_rcpt_no or ''
             intrl = (rec.ebm_intrl_data or '').replace('-', '')
             sig = (rec.ebm_rcpt_sign or '').replace('-', '')
-            # VSDC QR Format: ddmmyyyy#hhmmss#sdc_no#rcpt_no#intrl#sig
             rec.ebm_qr_url = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl}%23{sig}"
+
+    def _check_vsdc_reachable(self):
+        """Raise UserError if the VSDC is not reachable — mirrors account_move._check_vsdc_reachable."""
+        company = self.env.company
+        if not company.ebm_enabled or not company.ebm_initialized:
+            return
+        client = company._get_vsdc_client(timeout=10)
+        try:
+            res = client.check_health()
+            if res.get('resultCd') != '000':
+                raise UserError(
+                    f"VSDC is not functioning correctly (response: {res.get('resultCd')} — {res.get('resultMsg', 'Unknown error')}).\n"
+                    "Cannot issue a receipt until the VSDC unit is restored."
+                )
+            company.write({'ebm_vsdc_status': 'online', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+        except UserError:
+            raise
+        except Exception as e:
+            company.write({'ebm_vsdc_status': 'offline', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            raise UserError(
+                f"Cannot reach the VSDC unit: {e}\n"
+                "The receipt cannot be issued until the VSDC connection is restored."
+            )
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -127,7 +186,7 @@ class PosOrder(models.Model):
         if vals.get('state') in ('paid', 'done', 'invoiced'):
             for order in self:
                 company = order.company_id
-                if company.ebm_enabled and company.ebm_initialized:
+                if company.ebm_enabled and company.ebm_initialized and not order.ebm_first_sent_ref:
                     order._enqueue_pos_to_ebm()
                     # Immediately process — sign while sync_from_ui is still open
                     sync_data = order.process_ebm_sync(order.id)
@@ -164,6 +223,12 @@ class PosOrder(models.Model):
         for order in self:
             if not order.company_id.ebm_initialized:
                 raise UserError('EBM is not initialized.')
+            if order.ebm_status == 'sent':
+                raise UserError(
+                    f"POS Order {order.name} has already been signed by the VSDC. "
+                    "To reverse it, issue a Refund instead."
+                )
+            order._check_vsdc_reachable()
             order._enqueue_pos_to_ebm(force=True)
 
     @staticmethod
@@ -180,28 +245,20 @@ class PosOrder(models.Model):
 
     def _enqueue_pos_to_ebm(self, force=False):
         self.ensure_one()
+
+        # Duplicate-submission guard — mirrors account_move._enqueue_to_ebm.
+        if self.ebm_first_sent_ref:
+            raise UserError(
+                f"POS Order {self.name} was already sent to EBM "
+                f"(first recorded as '{self.ebm_first_sent_ref}'). "
+                "A duplicate submission is not allowed. Contact your system administrator if a re-submission is truly required."
+            )
+
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
-        if self.company_id.ebm_enabled and self.company_id.ebm_initialized:
-            self._check_ebm_stock_availability()
-
-        # Warn about products missing EBM Item Class Code but DO NOT block the order.
-        # Raising here gets silently caught by the write() try/except — the order would
-        # vanish from the queue with no trace. Instead we log and let VSDC reject it
-        # visibly as a 'dead' queue item with a clear error message.
-        missing_cls = []
-        for line in self.lines:
-            product = line.product_id.product_tmpl_id
-            if not product.ebm_item_cls_cd:
-                missing_cls.append(product.name)
-
-        if missing_cls:
-            _logger.warning(
-                'EBM POS order %s: products missing ebm_item_cls_cd: %s — '
-                'submitting anyway; VSDC may reject. Please set Item Class on these products.',
-                self.name, ', '.join(missing_cls)
-            )
+        # VSDC reachability pre-check — mirrors account_move._check_vsdc_reachable call in action_post.
+        self._check_vsdc_reachable()
 
         is_refund = self.amount_total < 0
         sales_ty = self.ebm_sales_ty_cd or 'N'
@@ -210,7 +267,6 @@ class PosOrder(models.Model):
         if is_refund:
             if self.company_id.ebm_training_mode:
                 sales_ty = 'T'
-            # else: sales_ty already read from self.ebm_sales_ty_cd above
             rcpt_ty = 'R'
             status_cd = '05'
         elif sales_ty == 'P':
@@ -219,6 +275,41 @@ class PosOrder(models.Model):
         elif self.company_id.ebm_training_mode:
             sales_ty = 'T'
             rcpt_ty = 'S'
+
+        # Validate that all products have EBM classification codes before queuing —
+        # mirrors account_move._enqueue_to_ebm item-class validation + auto-registration.
+        company = self.company_id
+        missing_cls = []
+        for line in self.lines:
+            product = line.product_id.product_tmpl_id
+            if not product.ebm_item_cls_id:
+                missing_cls.append(product.name)
+            elif not product.ebm_registered:
+                try:
+                    product._register_single_item(company)
+                except Exception as e:
+                    _logger.warning('Auto-register failed for %s: %s', product.name, e)
+
+        if missing_cls:
+            raise UserError(
+                'The following products are missing their EBM Item Class Code (ebm_item_cls_cd). '
+                'Please set it on each product before submitting to EBM:\n\n'
+                + '\n'.join(f'  • {name}' for name in missing_cls)
+            )
+
+        # Type D (Non-Taxable) cannot be mixed with other tax types on the same receipt —
+        # mirrors the check in account_move.action_send_to_ebm.
+        tax_types = set()
+        for line in self.lines:
+            product = line.product_id.product_tmpl_id
+            tax_ty = 'D' if not company.ebm_vat_registered else (product.ebm_tax_ty_cd or 'B')
+            tax_types.add(tax_ty)
+        if 'D' in tax_types and len(tax_types) > 1:
+            raise UserError(
+                "Type D (Non-Taxable) items cannot be mixed with other tax types (A, B, C) "
+                "on the same receipt. Please create a separate order for Type D items."
+            )
+
         item_list = []
         tax_totals     = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
         taxable_totals = {'A': Decimal('0'), 'B': Decimal('0'), 'C': Decimal('0'), 'D': Decimal('0')}
@@ -228,7 +319,8 @@ class PosOrder(models.Model):
 
         for seq, line in enumerate(self.lines, start=1):
             product = line.product_id.product_tmpl_id
-            tax_ty = product.ebm_tax_ty_cd or 'B'
+            # VAT-registration override: unregistered companies are all type D — mirrors account_move.
+            tax_ty = 'D' if not company.ebm_vat_registered else (product.ebm_tax_ty_cd or 'B')
 
             qty = abs(line.qty or 1.0)
             qty_d = Decimal(str(qty))
@@ -240,7 +332,7 @@ class PosOrder(models.Model):
             prc_r  = _q(price_unit_d)
             sply_r = _q(price_unit_d * qty_d)
 
-            if self.company_id.ebm_price_type == 'inclusive':
+            if company.ebm_price_type == 'inclusive':
                 # taxblAmt = net total including tax, after discount (Odoo already applies discount)
                 taxbl_r = _q(abs(line.price_subtotal_incl))
                 tax_r   = _q(Decimal(str(taxbl_r)) * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
@@ -274,18 +366,13 @@ class PosOrder(models.Model):
             taxable_totals[tax_ty] += Decimal(str(abs(taxbl_r)))
             incl_totals[tax_ty]    += Decimal(str(abs(line.price_subtotal_incl)))
 
+        # Payment method code — look up ebm_pmt_ty_cd configured on the POS payment method,
+        # mirroring the backend's ebm_payment_method_id.code lookup. Default: '01' (CASH).
         pmt_cd = '01'
         if self.payment_ids:
-            pm = (self.payment_ids[0].payment_method_id.name or '').lower()
-            if any(k in pm for k in ('card', 'visa', 'maste')):
-                pmt_cd = '03'
-            elif any(k in pm for k in ('mobile', 'mtn', 'airtel')):
-                pmt_cd = '04'
-            elif 'bank' in pm:
-                pmt_cd = '02'
+            pmt_cd = self.payment_ids[0].payment_method_id.ebm_pmt_ty_cd or '01'
 
         if not self.ebm_invoice_no:
-            company = self.company_id
             if sales_ty == 'T' or company.ebm_training_mode:
                 counter = 'last_train_invc_no'
             elif sales_ty == 'P':
@@ -307,7 +394,7 @@ class PosOrder(models.Model):
             if orig_orders:
                 orig_invc_no = orig_orders[0].ebm_invoice_no or 0
                 orig_rcpt_no = orig_orders[0].ebm_rcpt_no or orig_orders[0].pos_reference or ''
-            
+
             if not orig_invc_no:
                 raise UserError(
                     "Invalid Refund Operation.\n\n"
@@ -320,7 +407,7 @@ class PosOrder(models.Model):
         prc_code = (self.ebm_purchase_code or self.pos_reference or self.name or '').replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
 
         payload = {
-            'taxprNm': self.company_id.name or '',
+            'taxprNm': company.name or '',
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': orig_invc_no,
             'cfmDt': VSDCClient.now_dt(),
@@ -352,7 +439,8 @@ class PosOrder(models.Model):
         cust_tin   = (self.partner_id.vat   if self.partner_id else '').strip()
         cust_phone = (self.partner_id.phone or (self.partner_id.mobile if self.partner_id else '') or '').strip()
 
-        # Top-level custTin: TIN if present, else last 9 digits of phone (drop leading zero)
+        # Top-level custTin: TIN if present, else last 9 digits of phone (drop leading zero) —
+        # mirrors account_move._build_sale_payload exactly.
         if cust_tin:
             top_cust_tin = cust_tin
         elif cust_phone:
@@ -365,14 +453,14 @@ class PosOrder(models.Model):
         if cust_phone:
             payload['custMblNo'] = cust_phone
 
+        # Refund reason: use the order's ebm_refund_reason if set — mirrors account_move.
+        # POS refunds must always carry a reason code; default to '04' (Wasted/Other) only if
+        # none was collected yet (e.g. order processed before the dialog was introduced).
         if is_refund:
-            # RRA Requires a Refund Reason Code (01: Missing, 02: Spoiled, 03: Return, 04: Other)
-            # Default to 04 (Other) for POS refunds since standard Odoo POS doesn't capture reasons.
-            payload['rfdRsnCd'] = '04'
+            payload['rfdRsnCd'] = self.ebm_refund_reason or '04'
 
-        # receipt sub-object: company display info + customer identifiers.
-        # receipt.custTin must be a valid TIN — null if customer has none.
-        co = self.company_id
+        # receipt sub-object — mirrors account_move._build_sale_payload receipt block exactly.
+        co = company
         adrs_parts = [p for p in [co.street, co.city, co.zip] if p]
         payload['receipt'] = {
             'rptNo': self.ebm_invoice_no,
@@ -393,7 +481,7 @@ class PosOrder(models.Model):
 
         queue_item = self.env['ebm.queue'].sudo().enqueue(
             operation='pos_sale', ref=self.pos_reference or self.name,
-            payload=payload, pos_order=self, company=self.company_id,
+            payload=payload, pos_order=self, company=company,
         )
         # Store inclusive totals for receipt display (separate from VSDC taxable_totals).
         # Apply negative sign for refunds so amounts display correctly on the receipt.
@@ -445,11 +533,11 @@ class PosOrder(models.Model):
         # item payload was built with the default 'N' type. If the user changed
         # the receipt type, cancel the stale item and re-enqueue with the correct
         # type and the correct invoice counter.
-        queued_sales_ty = json.loads(queue_item.payload_json or '{}').get('salesTyCd', 'N')
+        queued_payload = json.loads(queue_item.payload_json or '{}')
+        queued_sales_ty = queued_payload.get('salesTyCd', 'N')
         current_sales_ty = order.ebm_sales_ty_cd or 'N'
         if queued_sales_ty != current_sales_ty:
             queue_item.write({'status': 'cancelled'})
-            # Reset invoice number so _next_ebm_counter uses the correct counter
             order.with_context(_bypass_ebm_counter_validation=True).write({'ebm_invoice_no': 0})
             order._enqueue_pos_to_ebm(force=True)
             queue_item = self.env['ebm.queue'].sudo().search([
@@ -458,6 +546,26 @@ class PosOrder(models.Model):
             ], limit=1, order='create_date desc')
             if not queue_item:
                 return self._get_ebm_receipt_data(order)
+
+        # ── Refund reason race correction ─────────────────────────────────────
+        # Mirrors the sales-type correction above. The JS collects the refund
+        # reason in afterOrderValidation (after sync_from_ui), so the initial
+        # queue item may have been built with the default '04'. If the user
+        # selected a different reason, cancel and re-enqueue with the real one.
+        if order.amount_total < 0:
+            queued_refund_reason = queued_payload.get('rfdRsnCd', '04')
+            current_refund_reason = order.ebm_refund_reason or '04'
+            if queued_refund_reason != current_refund_reason:
+                if queue_item:
+                    queue_item.write({'status': 'cancelled'})
+                order.with_context(_bypass_ebm_counter_validation=True).write({'ebm_invoice_no': 0})
+                order._enqueue_pos_to_ebm(force=True)
+                queue_item = self.env['ebm.queue'].sudo().search([
+                    ('pos_order_id', '=', order.id),
+                    ('status', 'in', ['pending', 'retry']),
+                ], limit=1, order='create_date desc')
+                if not queue_item:
+                    return self._get_ebm_receipt_data(order)
 
         # Row-level lock: SKIP LOCKED means we back off gracefully if the cron
         # already holds the row, rather than blocking or throwing an error.
@@ -484,7 +592,7 @@ class PosOrder(models.Model):
 
     def _get_ebm_receipt_data(self, order):
         """Return the EBM receipt fields for a single POS order as a dict."""
-        
+
         # Calculate QR string
         date_str = order.ebm_vsdc_rcpt_date or '00000000000000'
         if len(date_str) >= 14:
@@ -527,29 +635,3 @@ class PosOrder(models.Model):
         }
 
 
-class PosSession(models.Model):
-
-    _inherit = 'pos.session'
-
-    @api.model
-    def _load_pos_data_fields(self, model, *args, **kwargs):
-        fields = super()._load_pos_data_fields(model, *args, **kwargs)
-        if fields is None:
-            return fields
-            
-        model_name = getattr(model, '_name', model)
-        if model_name == 'res.company':
-            fields.extend(['ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_branch_id', 'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status', 'ebm_training_mode', 'ebm_enforce_purchase_code'])
-        elif model_name == 'pos.order':
-            fields.extend([
-                'ebm_status', 'ebm_rcpt_no', 'ebm_intrl_data',
-                'ebm_rcpt_sign', 'ebm_vsdc_rcpt_date',
-                'ebm_sdc_id', 'ebm_mrc_no', 'ebm_qr_url',
-                'ebm_invoice_no', 'ebm_orig_rcpt_no', 'ebm_purchase_code', 'ebm_sales_ty_cd',
-                'ebm_taxbl_amt_a', 'ebm_tax_amt_a',
-                'ebm_taxbl_amt_c', 'ebm_tax_amt_c',
-                'ebm_taxbl_amt_d', 'ebm_tax_amt_d',
-            ])
-        elif model_name == 'product.product':
-            fields.append('ebm_tax_ty_cd')
-        return fields

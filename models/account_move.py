@@ -180,10 +180,16 @@ class AccountMove(models.Model):
                 "The receipt cannot be issued until the VSDC connection is restored."
             )
 
+    def _pos_source_order(self):
+        """Return the POS order that generated this invoice, or an empty recordset."""
+        return self.env['pos.order'].sudo().search([('account_move', '=', self.id)], limit=1)
+
     def action_post(self):
-        # Check B2B purchase code requirement before posting
         for move in self:
             if move.move_type == 'entry':
+                continue
+            # POS-generated invoices skip all pre-post EBM checks — the POS flow already ran them
+            if move.move_type in ('out_invoice', 'out_refund') and move._pos_source_order():
                 continue
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund'):
@@ -207,6 +213,16 @@ class AccountMove(models.Model):
                 continue
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized:
+                # Invoices born from a POS order must not be re-submitted — the POS order was
+                # already signed. Set ebm_first_sent_ref so the manual button is also blocked.
+                if move.move_type in ('out_invoice', 'out_refund'):
+                    pos_src = move._pos_source_order()
+                    if pos_src:
+                        move.write({
+                            'ebm_status': 'not_required',
+                            'ebm_first_sent_ref': pos_src.pos_reference or pos_src.name,
+                        })
+                        continue
                 if move.move_type in ('out_invoice', 'out_refund') and company.ebm_auto_submit_sales:
                     if move.move_type == 'out_invoice' and company.ebm_ask_sales_ty_before_submit:
                         action = self.env.ref('rra_ebm_connector.action_ebm_sales_type_wizard').read()[0]
@@ -531,8 +547,8 @@ class AccountMove(models.Model):
         payload['custTin'] = top_cust_tin
         if cust_phone:
             payload['custMblNo'] = cust_phone
-        if (is_refund or sales_ty == 'C') and self.ebm_refund_reason:
-            payload['rfdRsnCd'] = self.ebm_refund_reason
+        if is_refund or sales_ty == 'C':
+            payload['rfdRsnCd'] = self.ebm_refund_reason or '06'
 
         # receipt sub-object: company display info + customer identifiers for the VSDC receipt.
         # receipt.custTin must be a valid TIN — null if customer has none.
@@ -562,7 +578,7 @@ class AccountMove(models.Model):
 
         for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
             tmpl = line.product_id.product_tmpl_id
-            tax_ty = tmpl.ebm_tax_ty_cd or 'B'
+            tax_ty = 'D' if not self.company_id.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
             ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
             ebm_rate_d = Decimal(str(ebm_rate))
 

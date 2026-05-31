@@ -116,9 +116,10 @@
                                     <t t-set="orig_sales_ty" t-value="doc.reversed_entry_id.ebm_sales_ty_cd if doc.move_type in ('out_refund', 'in_refund') and doc.reversed_entry_id else doc.ebm_sales_ty_cd"/>
                                     <t t-set="is_ebm_copy" t-value="orig_sales_ty == 'C' or (orig_sales_ty in ('N', False, '') and doc.ebm_print_count &gt; 0)"/>
                                     <t t-set="rcpt_ty_cd" t-value="'R' if doc.move_type in ('out_refund', 'in_refund') else 'S'"/>
-                                    <t t-set="sale_ty_cd" t-value="'C' if is_ebm_copy else (orig_sales_ty or 'N')"/>
+                                    <t t-set="is_training" t-value="doc.company_id.ebm_training_mode or orig_sales_ty == 'T'"/>
+                                    <t t-set="sale_ty_cd" t-value="'T' if is_training else ('C' if is_ebm_copy else (orig_sales_ty or 'N'))"/>
                                     <t t-set="type_combo" t-value="sale_ty_cd + rcpt_ty_cd"/>
-                                    <t t-if="orig_sales_ty == 'T'">
+                                    <t t-if="is_training">
                                         <div style="font-weight: bold; font-size: 13px; margin-top: 4px;">TRAINING MODE</div>
                                     </t>
                                     <t t-elif="orig_sales_ty == 'P'">
@@ -257,7 +258,7 @@
                             </tr>
                         </table>
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
-                        <t t-if="doc.ebm_sales_ty_cd == 'T'">
+                        <t t-if="is_training">
                             <div style="text-align: center; font-weight: bold; font-size: 13px; margin: 6px 0;">TRAINING MODE</div>
                             <div style="border-top: 1px dashed black; margin: 6px 0; width: 100%;"></div>
                         </t>
@@ -366,9 +367,10 @@
                                     <t t-set="orig_sales_ty" t-value="doc.reversed_entry_id.ebm_sales_ty_cd if doc.move_type in ('out_refund', 'in_refund') and doc.reversed_entry_id else doc.ebm_sales_ty_cd"/>
                                     <t t-set="is_ebm_copy" t-value="orig_sales_ty == 'C' or (orig_sales_ty in ('N', False, '') and doc.ebm_print_count &gt; 0)"/>
                                     <t t-set="rcpt_ty_cd" t-value="'R' if doc.move_type in ('out_refund', 'in_refund') else 'S'"/>
-                                    <t t-set="sale_ty_cd" t-value="'C' if is_ebm_copy else (orig_sales_ty or 'N')"/>
+                                    <t t-set="is_training" t-value="doc.company_id.ebm_training_mode or orig_sales_ty == 'T'"/>
+                                    <t t-set="sale_ty_cd" t-value="'T' if is_training else ('C' if is_ebm_copy else (orig_sales_ty or 'N'))"/>
                                     <t t-set="type_combo" t-value="sale_ty_cd + rcpt_ty_cd"/>
-                                    <t t-if="orig_sales_ty == 'T'">
+                                    <t t-if="is_training">
                                         <div style="font-weight: bold; font-size: 11px; margin-top: 2px;">TRAINING MODE</div>
                                     </t>
                                     <t t-elif="orig_sales_ty == 'P'">
@@ -507,7 +509,7 @@
                             </tr>
                         </table>
                         <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
-                        <t t-if="doc.ebm_sales_ty_cd == 'T'">
+                        <t t-if="is_training">
                             <div style="text-align: center; font-weight: bold; font-size: 11px; margin: 5px 0;">TRAINING MODE</div>
                             <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
                         </t>
@@ -608,7 +610,8 @@
                 <t t-set="total_amount" t-value="ebm_t['total_amount']"/>
                 <t t-set="product_lines" t-value="o.invoice_line_ids.filtered(lambda l: l.display_type == 'product')"/>
                 <t t-set="orig_sales_ty" t-value="o.reversed_entry_id.ebm_sales_ty_cd if o.move_type in ('out_refund', 'in_refund') and o.reversed_entry_id else o.ebm_sales_ty_cd"/>
-                <t t-set="is_ebm_copy" t-value="orig_sales_ty == 'C' or (orig_sales_ty in ('N', False, '') and o.ebm_print_count &gt; 0)"/>
+                <t t-set="is_training" t-value="o.company_id.ebm_training_mode or orig_sales_ty == 'T'"/>
+                <t t-set="is_ebm_copy" t-value="not is_training and (orig_sales_ty == 'C' or (orig_sales_ty in ('N', False, '') and o.ebm_print_count &gt; 0))"/>
 
                 <div class="article" style="font-family: Arial, sans-serif; font-size: 13px; margin: 15px; color: #000;">
 
@@ -638,6 +641,11 @@
                     </table>
 
                     <!-- ===== DOCUMENT TYPE TITLE ===== -->
+                    <!-- Training label is always shown first when applicable (including on training refunds) -->
+                    <t t-if="is_training">
+                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">TRAINING MODE</div>
+                    </t>
+                    <!-- Refund title shown independently so training refunds show both labels -->
                     <t t-if="o.move_type in ('out_refund', 'in_refund')">
                         <t t-if="is_ebm_copy">
                             <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">COPY</div>
@@ -645,14 +653,13 @@
                         <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">REFUND</div>
                         <div style="text-align: center; font-weight: bold; margin-bottom: 6px;">REFUND IS APPROVED ONLY FOR ORIGINAL SALES RECEIPT</div>
                     </t>
-                    <t t-elif="orig_sales_ty == 'P'">
-                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">PROFORMA</div>
-                    </t>
-                    <t t-elif="orig_sales_ty == 'T'">
-                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">TRAINING MODE</div>
-                    </t>
-                    <t t-elif="is_ebm_copy">
-                        <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">COPY</div>
+                    <t t-elif="not is_training">
+                        <t t-if="orig_sales_ty == 'P'">
+                            <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">PROFORMA</div>
+                        </t>
+                        <t t-elif="is_ebm_copy">
+                            <div style="text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0;">COPY</div>
+                        </t>
                     </t>
 
                     <!-- ===== INVOICE TO + INVOICE NO ===== -->
@@ -756,7 +763,7 @@
                     </table>
 
                     <!-- ===== NOT AN OFFICIAL RECEIPT notice for PROFORMA, TRAINING, and COPY ===== -->
-                    <t t-if="orig_sales_ty in ('P', 'T') or is_ebm_copy">
+                    <t t-if="orig_sales_ty == 'P' or is_training or is_ebm_copy">
                         <div style="text-align: center; font-weight: bold; font-size: 15px; letter-spacing: 1px; margin: 10px 0;">THIS IS NOT AN OFFICIAL RECEIPT</div>
                     </t>
 
@@ -770,7 +777,7 @@
                                 <div>Date : <t t-esc="formatted_date"/>  time: <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/></div>
                                 <div>SDC ID : <t t-esc="o.ebm_sdc_id or o.company_id.ebm_sdc_id"/></div>
                                 <div>RECEIPT NUMBER : <t t-esc="o.ebm_rcpt_no"/></div>
-                                <t t-if="orig_sales_ty not in ('T', 'P')">
+                                <t t-if="not is_training and orig_sales_ty != 'P'">
                                     <div style="word-wrap: break-word;">Internal Data : <t t-esc="o.get_formatted_ebm_hash(o.ebm_intrl_data)"/></div>
                                     <div style="word-wrap: break-word;">Receipt Signature : <t t-esc="o.get_formatted_ebm_hash(o.ebm_rcpt_sign)"/></div>
                                 </t>

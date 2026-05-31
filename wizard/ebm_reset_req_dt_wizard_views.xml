@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ebm_reset_req_dt_wizard_form" model="ir.ui.view">
+        <field name="name">ebm.reset.req.dt.wizard.form</field>
+        <field name="model">ebm.reset.req.dt.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Reset EBM Fetch Date">
+                <sheet>
+                    <div class="alert alert-warning" role="alert">
+                        <strong>What this does:</strong> Sets the <em>lastReqDt</em> sent to the VSDC
+                        for the chosen category. The <strong>next fetch</strong> will retrieve records
+                        modified after the date you set here. Use this to re-pull missed records or
+                        to start fresh from a specific point in time.
+                    </div>
+                    <group>
+                        <field name="company_id" readonly="1"/>
+                        <field name="category"/>
+                        <field name="current_val" string="Current Value" readonly="1"
+                               help="The lastReqDt currently stored for this category."/>
+                        <field name="new_req_dt" string="Reset To"
+                               help="Records modified after this datetime will be returned on the next fetch."/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button string="Reset Date" name="action_reset"
+                            type="object" class="btn-primary"
+                            help="Save the new fetch date without triggering a fetch immediately."/>
+                    <button string="Reset &amp; Fetch Now" name="action_reset_and_fetch"
+                            type="object" class="btn-secondary"
+                            help="Save the new fetch date and immediately run a fetch for this category."/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ebm_reset_req_dt_wizard" model="ir.actions.act_window">
+        <field name="name">Reset EBM Fetch Date</field>
+        <field name="res_model">ebm.reset.req.dt.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="context">{}</field>
+    </record>
+</odoo>

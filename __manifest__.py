@@ -39,6 +39,7 @@
         'views/ebm_dashboard_views.xml',
         'views/ebm_purchase_inbox_views.xml',
         'views/ebm_import_inbox_views.xml',
+        'views/ebm_inbox_hub_views.xml',
         'views/ebm_vsdc_item_views.xml',
         'views/ebm_code_views.xml',
         'views/ebm_rra_customer_views.xml',
@@ -53,6 +54,8 @@
         'views/report_ebm_closing_stock.xml',
         'wizard/ebm_closing_stock_report_wizard_views.xml',
         'wizard/ebm_receive_wizard_views.xml',
+        'wizard/ebm_reset_req_dt_wizard_views.xml',
+        'views/pos_payment_method_views.xml',
         'views/ebm_menu_views.xml',
     ],
     'assets': {

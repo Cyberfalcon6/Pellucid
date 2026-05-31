@@ -302,6 +302,21 @@ class EbmPurchaseInbox(models.Model):
 
     # ─── Actions ──────────────────────────────────────────────────────────────
 
+    def action_view_picking(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'stock.picking',
+                'res_id': self.picking_id.id, 'view_mode': 'form'}
+
+    def action_view_po(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'purchase.order',
+                'res_id': self.po_id.id, 'view_mode': 'form'}
+
+    def action_view_bill(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'account.move',
+                'res_id': self.move_id.id, 'view_mode': 'form'}
+
     def action_open_receive_wizard(self):
         self.ensure_one()
         return {
@@ -368,4 +383,62 @@ class EbmPurchaseInbox(models.Model):
             'res_model': 'account.move',
             'res_id': move.id,
             'view_mode': 'form',
+        }
+
+
+class ResCompanyPurchaseFetch(models.Model):
+    _inherit = 'res.company'
+
+    purchase_inbox_ids = fields.One2many(
+        'ebm.purchase.inbox', 'company_id', string='Purchase Inbox',
+    )
+
+    def action_fetch_purchases(self):
+        """Fetch purchase inbox from RRA for this company — callable from the company form."""
+        self.ensure_one()
+        return self.env['ebm.purchase.inbox'].with_company(self).action_fetch_from_rra()
+
+    def action_open_purchase_inbox(self):
+        self.ensure_one()
+        view_id = self.env.ref('rra_ebm_connector.view_company_purchase_inbox').id
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Purchase Inbox',
+            'res_model': 'res.company',
+            'res_id': self.id,
+            'view_mode': 'form',
+            'views': [(view_id, 'form')],
+            'target': 'current',
+        }
+
+    def action_confirm_all_purchases(self):
+        self.ensure_one()
+        unconfirmed = self.env['ebm.purchase.inbox'].search([
+            ('company_id', '=', self.id),
+            ('rra_confirmed', '=', False),
+            ('status', '!=', 'ignored'),
+        ])
+        if not unconfirmed:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {'title': 'Nothing to confirm',
+                           'message': 'All purchases are already confirmed or ignored.',
+                           'type': 'info', 'sticky': False},
+            }
+        confirmed, errors = 0, []
+        for rec in unconfirmed:
+            try:
+                rec.action_confirm_with_rra()
+                confirmed += 1
+            except Exception as e:
+                errors.append(f'[{rec.rra_invc_no}] {e}')
+        msg = f'{confirmed} purchase(s) confirmed with RRA.'
+        if errors:
+            msg += '\nFailed: ' + ' | '.join(errors[:5])
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'title': 'RRA Confirmation', 'message': msg,
+                       'type': 'success' if not errors else 'warning', 'sticky': bool(errors)},
         }

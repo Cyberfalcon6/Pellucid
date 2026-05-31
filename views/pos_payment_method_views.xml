@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Add EBM payment code field to the POS payment method form -->
+    <record id="view_pos_payment_method_form_ebm" model="ir.ui.view">
+        <field name="name">pos.payment.method.form.ebm</field>
+        <field name="model">pos.payment.method</field>
+        <!-- The form we are trying to inherit may not exist entirely-->
+        <field name="inherit_id" ref="point_of_sale.pos_payment_method_view_form"/>
+        <field name="arch" type="xml">
+            <!-- We first have to make sure that this field called 'name' exists on the POS payment method form-->
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="ebm_pmt_ty_cd" string="EBM Payment Code"
+                       help="RRA payment type code sent to the VSDC for receipts using this payment method."/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         Purchase Inbox Hub — form view on res.company
+         Opened by action_open_purchase_inbox(); always shows the current
+         company's purchases regardless of whether any records exist.
+    ══════════════════════════════════════════════════════════════════════ -->
+
+    <record id="view_company_purchase_inbox" model="ir.ui.view">
+        <field name="name">res.company.purchase.inbox</field>
+        <field name="model">res.company</field>
+        <field name="arch" type="xml">
+            <form string="Purchase Inbox" create="false">
+                <sheet>
+                    <!-- ── Toolbar ───────────────────────────────────────── -->
+                    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+                        <div class="d-flex gap-2">
+                            <button name="action_fetch_purchases" type="object"
+                                    string="Fetch from RRA" class="btn btn-primary"
+                                    icon="fa-cloud-download"/>
+                            <button name="action_confirm_all_purchases" type="object"
+                                    string="Confirm All with RRA" class="btn btn-secondary"/>
+                        </div>
+                        <div class="text-muted d-flex align-items-center gap-1">
+                            <i class="fa fa-clock-o"/>
+                            <span>Last fetched:</span>
+                            <field name="ebm_last_purchase_req_dt" readonly="1" nolabel="1"/>
+                        </div>
+                    </div>
+
+                    <!-- ── Inbox List ─────────────────────────────────────── -->
+                    <field name="purchase_inbox_ids" nolabel="1"
+                           options="{'no_create': True}">
+                        <list string="Purchases from RRA" create="false"
+                              decoration-muted="status == 'ignored'"
+                              decoration-success="status in ('converted', 'received')"
+                              decoration-info="status == 'new'">
+                            <field name="pch_dt" string="Date"/>
+                            <field name="rra_invc_no" string="RRA Inv. No."/>
+                            <field name="spplr_tin" string="Supplier TIN"/>
+                            <field name="spplr_nm" string="Supplier Name"/>
+                            <field name="tot_item_cnt" string="Items"/>
+                            <field name="tot_taxbl_amt" string="Taxable" widget="monetary"
+                                   options="{'currency_field': False}"/>
+                            <field name="tot_tax_amt" string="Tax" widget="monetary"
+                                   options="{'currency_field': False}"/>
+                            <field name="tot_amt" string="Total" widget="monetary"
+                                   options="{'currency_field': False}"/>
+                            <field name="rra_confirmed" string="RRA" widget="boolean" readonly="1"/>
+                            <field name="status" widget="badge"
+                                   decoration-success="status in ('converted', 'received')"
+                                   decoration-warning="status == 'ignored'"
+                                   decoration-info="status == 'new'"/>
+                            <field name="picking_id" string="Receipt" optional="show"/>
+                            <field name="move_id" string="Bill" optional="show"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         Import Inbox Hub — form view on res.company
+    ══════════════════════════════════════════════════════════════════════ -->
+
+    <record id="view_company_import_inbox" model="ir.ui.view">
+        <field name="name">res.company.import.inbox</field>
+        <field name="model">res.company</field>
+        <field name="arch" type="xml">
+            <form string="Import Inbox" create="false">
+                <sheet>
+                    <!-- ── Toolbar ───────────────────────────────────────── -->
+                    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+                        <div class="d-flex gap-2">
+                            <button name="action_fetch_imports" type="object"
+                                    string="Fetch from RRA" class="btn btn-primary"
+                                    icon="fa-cloud-download"/>
+                        </div>
+                        <div class="text-muted d-flex align-items-center gap-1">
+                            <i class="fa fa-clock-o"/>
+                            <span>Last fetched:</span>
+                            <field name="ebm_last_import_req_dt" readonly="1" nolabel="1"/>
+                        </div>
+                    </div>
+
+                    <!-- ── Inbox List ─────────────────────────────────────── -->
+                    <field name="import_inbox_ids" nolabel="1"
+                           options="{'no_create': True}">
+                        <list string="Imports from RRA" create="false"
+                              decoration-muted="status == 'ignored'"
+                              decoration-success="status in ('confirmed', 'received')"
+                              decoration-info="status == 'new'">
+                            <field name="declaration_no" string="Declaration No."/>
+                            <field name="declaration_dt" string="Date"/>
+                            <field name="item_nm" string="Item"/>
+                            <field name="hscode" string="HS Code"/>
+                            <field name="qty" string="Qty"/>
+                            <field name="qty_unit_cd" string="Unit"/>
+                            <field name="tot_amt" string="Total"/>
+                            <field name="impt_item_stts_name" string="RRA Status"/>
+                            <field name="product_id" string="Product" optional="show"/>
+                            <field name="rra_confirmed" string="RRA" widget="boolean"
+                                   readonly="1" optional="show"/>
+                            <field name="status" widget="badge"
+                                   decoration-info="status == 'new'"
+                                   decoration-success="status in ('confirmed', 'received', 'product_created')"/>
+                            <field name="picking_id" string="Receipt" optional="show"/>
+                            <field name="move_id" string="Bill" optional="show"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         Server actions — open current company's inbox hub
+         Used as menu action targets so the correct company is always loaded.
+    ══════════════════════════════════════════════════════════════════════ -->
+
+    <record id="action_open_purchase_inbox_menu" model="ir.actions.server">
+        <field name="name">Purchase Inbox</field>
+        <field name="model_id" ref="base.model_res_company"/>
+        <field name="state">code</field>
+        <field name="code">action = env.company.action_open_purchase_inbox()</field>
+    </record>
+
+    <record id="action_open_import_inbox_menu" model="ir.actions.server">
+        <field name="name">Import Inbox</field>
+        <field name="model_id" ref="base.model_res_company"/>
+        <field name="state">code</field>
+        <field name="code">action = env.company.action_open_import_inbox()</field>
+    </record>
+
+</odoo>
