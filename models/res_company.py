@@ -231,6 +231,7 @@ class ResCompany(models.Model):
 
     def action_vsdc_heartbeat(self):
         """Manually trigger a health check for the VSDC bridge."""
+        self = self.sudo()
         self.ensure_one()
         if not self.ebm_enabled:
             return

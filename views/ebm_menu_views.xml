@@ -62,16 +62,32 @@
         id="menu_rra_ebm_purchase_inbox"
         name="Purchase Inbox"
         parent="menu_rra_ebm_purchases"
-        action="rra_ebm_connector.action_open_purchase_inbox_menu"
+        action="action_ebm_purchase_inbox"
         sequence="10"
+        />
+
+    <menuitem
+        id="menu_rra_ebm_fetch_purchases"
+        name="Fetch Purchases from RRA"
+        parent="menu_rra_ebm_purchases"
+        action="action_ebm_fetch_purchases"
+        sequence="11"
         />
 
     <menuitem
         id="menu_rra_ebm_import_inbox"
         name="Import Inbox"
         parent="menu_rra_ebm_purchases"
-        action="rra_ebm_connector.action_open_import_inbox_menu"
+        action="action_ebm_import_inbox"
         sequence="20"
+        />
+
+    <menuitem
+        id="menu_rra_ebm_fetch_imports"
+        name="Fetch Imports from RRA"
+        parent="menu_rra_ebm_purchases"
+        action="action_ebm_fetch_imports"
+        sequence="21"
         />
 
     <!-- ── Customers ────────────────────────────────────────────────────── -->
@@ -88,6 +104,14 @@
         parent="menu_rra_ebm_customers"
         action="action_ebm_rra_customers"
         sequence="10"
+        />
+
+    <menuitem
+        id="menu_rra_ebm_branches"
+        name="Branches"
+        parent="menu_rra_ebm_customers"
+        action="rra_ebm_connector.action_ebm_branches"
+        sequence="20"
         />
 
     <!-- ── Products ──────────────────────────────────────────────────────── -->

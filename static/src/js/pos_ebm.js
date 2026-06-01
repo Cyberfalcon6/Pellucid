@@ -101,6 +101,8 @@ class EbmReceiptTypeDialog extends Component {
     static props = {
         currentType: String,
         close: Function,
+        onConfirm: Function,
+        onCancel: { type: Function, optional: true },
     };
 
     setup() {
@@ -112,11 +114,13 @@ class EbmReceiptTypeDialog extends Component {
     }
 
     confirm() {
-        this.props.close({ confirmed: true, payload: { type: this.state.type } });
+        this.props.onConfirm(this.state.type);
+        this.props.close();
     }
 
     cancel() {
-        this.props.close({ confirmed: false, payload: { type: this.props.currentType || "N" } });
+        if (this.props.onCancel) this.props.onCancel();
+        this.props.close();
     }
 }
 
@@ -133,19 +137,23 @@ patch(PaymentScreen.prototype, {
         const order = this.currentOrder;
         if (!order) return;
 
-        const { confirmed, payload } = await this.dialog.add(EbmReceiptTypeDialog, {
-            currentType: order.ebm_sales_ty_cd || "N",
+        // dialog.add() returns a close function in Odoo 17+, not a Promise.
+        // Wrap in a Promise so we can await the user's choice.
+        const ebmType = await new Promise((resolve) => {
+            this.dialog.add(EbmReceiptTypeDialog, {
+                currentType: order.ebm_sales_ty_cd || "N",
+                onConfirm: (type) => resolve(type),
+                onCancel:  ()     => resolve(null),
+            });
         });
-        if (!confirmed) {
-            return;
-        }
 
-        const ebmType = payload.type || "N";
+        if (!ebmType) return;
+
         order.ebm_sales_ty_cd = ebmType;
 
         if (typeof order.id === "number") {
             await this.pos.orm.write("pos.order", [order.id], {
-                ebm_sales_ty_cd: order.ebm_sales_ty_cd,
+                ebm_sales_ty_cd: ebmType,
             });
         }
     },
@@ -376,14 +384,48 @@ patch(OrderReceipt.prototype, {
         return value.toFixed(2);
     },
 
+    getPhoneTin(phone) {
+        if (!phone) return "";
+        const digits = phone.split("").filter(c => c >= "0" && c <= "9").join("");
+        return digits.length >= 9 ? digits.slice(-9) : "";
+    },
+
+    /**
+     * Returns the net applied amount for each payment line — what was actually
+     * applied to the bill, not what was physically tendered.
+     *
+     * For a 10,000 sale paid with 12,000 cash: returns 10,000 (not 12,000).
+     * For split payments (7,000 cash + 3,000 mobile = 10,000): returns each as-is.
+     * For refunds: returns the absolute value of each line.
+     *
+     * This aligns with the 80mm backend receipt which shows total_amount for the
+     * payment method, never the tendered amount.
+     */
+    getAppliedPaymentLines(paymentLines, orderTotal) {
+        if (!paymentLines || !paymentLines.length) return [];
+        const isRefund = orderTotal < 0;
+        const target = Math.abs(orderTotal);
+
+        const relevant = paymentLines.filter(p => {
+            const amt = p.getAmount();
+            return isRefund ? amt < 0 : amt > 0;
+        });
+
+        let remaining = target;
+        return relevant.map(p => {
+            const tendered = Math.abs(p.getAmount());
+            const applied = Math.min(tendered, remaining);
+            remaining = Math.max(0, remaining - applied);
+            return { line: p, amount: applied };
+        }).filter(e => e.amount > 0);
+    },
+
     getReceiptDate() {
         const date = this.order.date_order;
         if (!date) return "";
-        // Odoo 17+ uses Luxon
         if (date.toFormat) {
-            return date.toFormat("dd/MM/yyyy");
+            return date.setZone("Africa/Kigali").toFormat("dd/MM/yyyy");
         }
-        // Fallback
         const d = new Date(date);
         return d.toLocaleDateString("en-GB");
     },
@@ -392,7 +434,7 @@ patch(OrderReceipt.prototype, {
         const date = this.order.date_order;
         if (!date) return "";
         if (date.toFormat) {
-            return date.toFormat("HH:mm:ss");
+            return date.setZone("Africa/Kigali").toFormat("HH:mm:ss");
         }
         const d = new Date(date);
         return d.toLocaleTimeString("en-GB", { hour12: false });

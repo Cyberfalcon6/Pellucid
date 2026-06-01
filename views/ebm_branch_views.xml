@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_ebm_branch_list" model="ir.ui.view">
+        <field name="name">ebm.branch.list</field>
+        <field name="model">ebm.branch</field>
+        <field name="arch" type="xml">
+            <list string="RRA Branches"
+                  decoration-success="hq_yn == 'Y'"
+                  decoration-muted="bhf_stts_cd != '01'">
+                <header>
+                    <button name="action_fetch_from_rra" type="object"
+                            string="Fetch from RRA" class="btn-primary"/>
+                </header>
+                <field name="bhf_id"      string="Branch ID"/>
+                <field name="bhf_nm"      string="Branch Name"/>
+                <field name="hq_yn"       string="HQ" widget="badge"
+                       decoration-success="hq_yn == 'Y'"
+                       decoration-muted="hq_yn == 'N'"/>
+                <field name="bhf_stts_cd" string="Status"/>
+                <field name="prv_nc_cd"   string="Province" optional="show"/>
+                <field name="dstrt_cd"    string="District" optional="show"/>
+                <field name="loc_desc"    string="Location" optional="show"/>
+                <field name="mgr_nm"      string="Manager" optional="show"/>
+                <field name="mgr_tel_no"  string="Phone" optional="show"/>
+                <field name="mgr_email"   string="Email" optional="show"/>
+                <field name="last_fetched" string="Last Fetched" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ebm_branch_search" model="ir.ui.view">
+        <field name="name">ebm.branch.search</field>
+        <field name="model">ebm.branch</field>
+        <field name="arch" type="xml">
+            <search string="Search Branches">
+                <field name="bhf_id"  string="Branch ID"/>
+                <field name="bhf_nm"  string="Branch Name"/>
+                <field name="mgr_nm"  string="Manager"/>
+                <filter string="Head Office" name="hq" domain="[('hq_yn','=','Y')]"/>
+                <filter string="Active"      name="active" domain="[('bhf_stts_cd','=','01')]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_ebm_branches" model="ir.actions.act_window">
+        <field name="name">RRA Branches</field>
+        <field name="res_model">ebm.branch</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No branches loaded yet.</p>
+            <p>Click <strong>Fetch from RRA</strong> to pull the branch list from the VSDC.</p>
+        </field>
+    </record>
+
+    <record id="action_ebm_fetch_branches" model="ir.actions.server">
+        <field name="name">Fetch from RRA</field>
+        <field name="model_id" ref="model_ebm_branch"/>
+        <field name="binding_model_id" ref="model_ebm_branch"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">model.action_fetch_from_rra()</field>
+    </record>
+
+    <!-- ── Inline tab on the Company EBM form ── -->
+    <record id="view_res_company_ebm_branch_tab" model="ir.ui.view">
+        <field name="name">res.company.form.ebm.branches</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="rra_ebm_connector.view_company_form_ebm"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Branches" name="ebm_branches">
+                    <div class="mb-2">
+                        <button name="action_fetch_branch_list" type="object"
+                                string="Fetch from RRA" class="btn btn-primary btn-sm"/>
+                    </div>
+                    <field name="ebm_branch_ids" nolabel="1">
+                        <list editable="bottom"
+                              decoration-success="hq_yn == 'Y'"
+                              decoration-muted="bhf_stts_cd != '01'">
+                            <field name="bhf_id"      string="Branch ID" readonly="1"/>
+                            <field name="bhf_nm"      string="Name" readonly="1"/>
+                            <field name="hq_yn"       string="HQ" readonly="1" widget="badge"
+                                   decoration-success="hq_yn == 'Y'"
+                                   decoration-muted="hq_yn == 'N'"/>
+                            <field name="bhf_stts_cd" string="Status" readonly="1"/>
+                            <field name="prv_nc_cd"   string="Province" readonly="1" optional="show"/>
+                            <field name="loc_desc"    string="Location" readonly="1" optional="show"/>
+                            <field name="mgr_nm"      string="Manager" readonly="1" optional="show"/>
+                            <field name="mgr_tel_no"  string="Phone" readonly="1" optional="show"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

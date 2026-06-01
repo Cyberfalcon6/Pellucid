@@ -71,6 +71,14 @@
 
                 img#posqrcode { display: none !important; }
 
+                /* Hide the default Odoo company logo — we render our own RRA logo
+                   inside .ebm-logo img. Without this the default img (a direct child
+                   of .pos-receipt with no flex order) appears between our header
+                   block (order:-1) and items block (order:5). */
+                .pos-receipt > img {
+                    display: none !important;
+                }
+
                 .pos-receipt-logo,
                 .pos-receipt-contact,
                 .pos-receipt-customer {
@@ -80,8 +88,8 @@
                 .pos-receipt>div.gap-2.d-flex.flex-row.pt-3 { display: none !important; }
 
                 .company-info { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
-                .company-info .ebm-logo { flex: 0 0 auto; width: 36px; }
-                .company-info .ebm-logo img { height: 36px; width: auto; max-width: 36px; display: block; }
+                .company-info .ebm-logo { flex: 0 0 auto; width: 40px; }
+                .company-info .ebm-logo img { height: 40px; width: auto; max-width: 40px; display: block; }
                 .company-details { flex: 1; text-align: center; min-width: 0; word-break: break-word; overflow-wrap: break-word; }
                 .company-details>div { line-height: 1.5; margin-bottom: 1px; }
                 </style>
@@ -109,9 +117,6 @@
                             </div>
                             <div class="ebm-text-center">
                                 <t t-esc="order.company.street or order.company.city or 'Rwanda'" />
-                                <t t-if="order.company.street and order.company.city">,
-                                    <t t-esc="order.company.city" />
-                                </t>
                             </div>
                             <div class="ebm-text-center">TIN:
                                 <t t-esc="order.company.vat or order.company.ebm_tin or ''" />
@@ -148,6 +153,7 @@
                     <t t-if="order.amount_total and order.amount_total &lt; 0">
                         <div class="ebm-text-center ebm-bold mt-1">REFUND IS APPROVED ONLY FOR</div>
                         <div class="ebm-text-center ebm-bold">ORIGINAL SALES RECEIPT</div>
+                        <div class="ebm-dashed" />
                     </t>
                     <t t-else="">
                         <div class="ebm-text-center ebm-bold mt-1">Welcome to
@@ -155,22 +161,22 @@
                         </div>
                     </t>
                     <div class="ebm-text-center">Client:
-                        <t t-esc="order.partner ? order.partner.name || 'Walk-in Customer' : 'Walk-in Customer'" />
+                        <t t-esc="order.partner_id ? order.partner_id.name || 'Walk-in Customer' : 'Walk-in Customer'" />
                     </div>
-                    <div class="ebm-text-center">Client TIN:
-                        <t t-esc="order.partner ? (order.partner.vat || '999999999') : '999999999'" />
-                    </div>
-                    <t t-if="order.partner &amp;&amp; order.partner.phone">
+                    <t t-set="_vat"    t-value="order.partner_id and order.partner_id.vat ? order.partner_id.vat.trim() : ''"/>
+                    <t t-set="_has_tin" t-value="_vat and _vat.length === 9 and _vat !== '999999999'"/>
+                    <t t-set="_ph_tin"  t-value="getPhoneTin(order.partner_id and order.partner_id.phone)"/>
+                    <t t-if="_has_tin">
+                        <div class="ebm-text-center">Client TIN: <t t-esc="_vat"/></div>
+                    </t>
+                    <t t-elif="_ph_tin">
+                        <div class="ebm-text-center">Client TIN: <t t-esc="_ph_tin"/></div>
+                    </t>
+                    <t t-if="order.partner_id and order.partner_id.phone">
                         <div class="ebm-text-center">Client Tel:
-                            <t t-esc="order.partner.phone" />
+                            <t t-esc="order.partner_id.phone" />
                         </div>
                     </t>
-                    <t t-if="order.partner &amp;&amp; order.partner.email">
-                        <div class="ebm-text-center">Client Email:
-                            <t t-esc="order.partner.email" />
-                        </div>
-                    </t>
-
                     <div class="ebm-dashed" />
                 </div>
             </t>
@@ -194,22 +200,15 @@
                                 </span>
                                 <span class="ebm-item-total">
                                     <t t-esc="formatEbmAmount(line.price_subtotal_incl)" />
-                                    <t t-if="line.product_id.ebm_tax_category">
-                                        <t t-esc="line.product_id.ebm_tax_category" />
-                                    </t>
-                                    <t t-else="">
-                                        <t t-if="line.tax_ids and line.tax_ids.length > 0">
-                                            <t t-if="line.tax_ids[0].amount == 18">B</t>
-                                            <t t-elif="line.tax_ids[0].amount == 0">
-                                                <t t-if="line.product_id.type == 'service'">A-EX</t>
-                                                <t t-else="">C</t>
-                                            </t>
-                                            <t t-else="">D</t>
-                                        </t>
-                                        <t t-else="">A-EX</t>
-                                    </t>
+                                    <t t-esc="line.product_id.product_tmpl_id ? (line.product_id.product_tmpl_id.ebm_tax_ty_cd || 'B') : 'B'" />
                                 </span>
                             </div>
+                            <t t-if="line.discount and line.discount > 0">
+                                <div class="ebm-item-details" style="font-size:10px; color:#555;">
+                                    <span class="ebm-item-qty-price">discount -<t t-esc="line.discount" />%</span>
+                                    <span class="ebm-item-total"><t t-esc="formatEbmAmount(line.price_subtotal_incl)" /></span>
+                                </div>
+                            </t>
                         </div>
                     </t>
                     <div class="ebm-dashed" />
@@ -223,7 +222,7 @@
                 <div class="ebm-receipt-block ebm-totals-block">
                     <t t-set="ebm_sign" t-value="order.amount_total &lt; 0 ? -1 : 1"/>
 
-                    <t t-if="receipt_type_label and receipt_type_label !== 'COPY'">
+                    <t t-if="receipt_type_label">
                         <div class="ebm-text-center ebm-bold" style="margin: 6px 0; font-size: 13px;">
                             THIS IS NOT AN OFFICIAL RECEIPT
                         </div>
@@ -249,7 +248,7 @@
                     </div>
                     <t t-if="order.ebm_taxbl_amt_c != 0">
                         <div class="d-flex justify-content-between">
-                            <span>TOTAL C-0%</span>
+                            <span>TOTAL C</span>
                             <span><t t-esc="formatEbmAmount(ebm_sign * (order.ebm_taxbl_amt_c || 0))" /></span>
                         </div>
                     </t>
@@ -266,11 +265,12 @@
 
                     <div class="ebm-dashed" />
 
-                    <t t-if="paymentLines">
-                        <t t-foreach="paymentLines" t-as="pline" t-key="pline.payment_method_id.id">
+                    <t t-set="_appliedLines" t-value="getAppliedPaymentLines(paymentLines, order.amount_total)"/>
+                    <t t-if="_appliedLines">
+                        <t t-foreach="_appliedLines" t-as="entry" t-key="entry.line.payment_method_id.id">
                             <div class="d-flex justify-content-between">
-                                <span><t t-esc="pline.payment_method_id.name.split('-').pop().trim().toUpperCase()" /></span>
-                                <span><t t-esc="formatEbmAmount(pline.getAmount())" /></span>
+                                <span><t t-esc="entry.line.payment_method_id.name.split('-').pop().trim().toUpperCase()" /></span>
+                                <span><t t-esc="formatEbmAmount(entry.amount)" /></span>
                             </div>
                         </t>
                     </t>
@@ -305,7 +305,7 @@
                         <div class="d-flex justify-content-between">
                             <span>RECEIPT NUMBER</span>
                             <span class="ebm-bold">
-                                <t t-esc="is_pos_copy &amp;&amp; order.ebm_rcpt_no ? order.ebm_rcpt_no.split(' ').slice(0, -1).join(' ') + ' ' + pos_type_combo : (order.ebm_rcpt_no || 'PENDING')" />
+                                <t t-esc="order.ebm_rcpt_no || 'PENDING'" />
                             </span>
                         </div>
 
@@ -367,16 +367,9 @@
                     </t>
 
                     <div class="ebm-dashed" />
-                    <t t-if="order.config.receipt_footer">
-                        <div class="ebm-text-center" style="white-space:pre-line;">
-                            <t t-esc="order.config.receipt_footer" />
-                        </div>
-                    </t>
-                    <t t-else="">
-                        <div class="ebm-text-center ebm-bold">THANK YOU!</div>
-                        <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
-                    </t>
-                    <div class="ebm-text-center mt-1">Pellucid 3.0.3 Powered by EBM V2.1 RRA_VSDC</div>
+                    <div class="ebm-text-center ebm-bold">THANK YOU!</div>
+                    <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
+                    <div class="ebm-text-center mt-1">Pellucid <t t-esc="order.company.ebm_cis_version or '3.0.3'" /> Powered by EBM V2.1 RRA_VSDC</div>
                 </div>
             </t>
         </xpath>

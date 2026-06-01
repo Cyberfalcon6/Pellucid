@@ -532,7 +532,10 @@ class AccountMove(models.Model):
         }
 
         cust_tin = (self.partner_id.vat or '').strip()
-        cust_phone = (self.partner_id.phone or self.partner_id.mobile or '').strip()
+        # 999999999 is an RRA-reserved invalid placeholder — treat as no TIN.
+        if not (len(cust_tin) == 9 and cust_tin.isdigit() and cust_tin != '999999999'):
+            cust_tin = ''
+        cust_phone = (self.partner_id.phone or '').strip()
 
         # Top-level custTin accepts any 9-digit identifier:
         # use TIN if present, otherwise fall back to last 9 digits of phone (drop leading zero).
