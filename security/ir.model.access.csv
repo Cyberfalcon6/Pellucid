@@ -28,6 +28,8 @@ access_ebm_notice_user,EBM Notice User,model_ebm_notice,base.group_user,1,0,0,0
 access_ebm_notice_manager,EBM Notice Manager,model_ebm_notice,account.group_account_manager,1,1,1,1
 access_ebm_rra_customer_user,EBM RRA Customer User,model_ebm_rra_customer,account.group_account_user,1,0,0,0
 access_ebm_rra_customer_manager,EBM RRA Customer Manager,model_ebm_rra_customer,account.group_account_manager,1,1,1,1
+access_ebm_branch_user,EBM Branch User,model_ebm_branch,account.group_account_user,1,0,0,0
+access_ebm_branch_manager,EBM Branch Manager,model_ebm_branch,account.group_account_manager,1,1,1,1
 access_ebm_sales_type_wizard_user,EBM Sales Type Wizard User,model_ebm_sales_type_wizard,base.group_user,1,1,1,1
 access_ebm_sales_type_wizard_manager,EBM Sales Type Wizard Manager,model_ebm_sales_type_wizard,account.group_account_manager,1,1,1,1
 access_ebm_receive_wizard_user,EBM Receive Wizard User,model_ebm_receive_wizard,account.group_account_user,1,1,1,1

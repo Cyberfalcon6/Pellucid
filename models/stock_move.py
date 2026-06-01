@@ -5,6 +5,8 @@ from ..vsdc_client import VSDCClient
 
 _logger = logging.getLogger(__name__)
 
+EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
+
 class StockMove(models.Model):
     _inherit = 'stock.move'
 
@@ -63,12 +65,11 @@ class StockMove(models.Model):
             return
             
         product = self.product_id
-        tax_rt = self.company_id.ebm_default_tax_rate or 18.0
-        tax_ty = self.company_id.ebm_default_tax_ty_cd or 'B'
-        
+        tax_ty = 'D' if not company.ebm_vat_registered else (product.product_tmpl_id.ebm_tax_ty_cd or 'B')
+        tax_rt = EBM_TAX_RATES.get(tax_ty, 0.0)
+
         unit_cost = product.standard_price
         tot_cost = unit_cost * qty_done
-        tax_amt = tot_cost * (tax_rt / 100.0)
 
         if self.company_id.ebm_price_type == 'inclusive':
             # Math MUST balance: taxblAmt + taxAmt = totAmt

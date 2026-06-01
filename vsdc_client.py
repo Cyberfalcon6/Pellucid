@@ -37,6 +37,7 @@ VSDC_PATHS = {
     'tin_list':                 '/customers/selectCustomer',
     'notices':                  '/notices/selectNotices',
     # 3. Branch Information
+    'branch_list':              '/branches/selectBranches',
     'branch_customers':         '/branches/saveBrancheCustomers',
     'branch_users':             '/branches/saveBrancheUsers',
     # 4. Item Information
@@ -53,7 +54,6 @@ VSDC_PATHS = {
     'confirm_purchase':         '/trnsPurchase/savePurchases',
     # 8. Stock
     'save_stock_io':            '/stock/saveStockItems',
-    'save_stock_inventory':     '/stock/saveStockItems',
     'save_stock_master':        '/stockMaster/saveStockMaster',
 }
 
@@ -240,6 +240,12 @@ class VSDCClient:
         payload = dict(self._base_payload())
         payload['lastReqDt'] = last_req_dt or '20000101000000'
         return self._get(VSDC_PATHS['tin_list'], payload)
+
+    def get_branch_list(self, last_req_dt=None):
+        """GET /branches/selectBranches — returns all branches registered for this TIN."""
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['branch_list'], payload)
 
     def get_notices(self, last_req_dt=None):
         payload = dict(self._base_payload())

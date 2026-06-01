@@ -292,7 +292,7 @@ class EbmQueue(models.Model):
         payload = json.loads(self.payload_json)
 
         try:
-            if self.operation in ('sale_invoice', 'refund', 'pos_sale'):
+            if self.operation in ('sale_invoice', 'refund', 'pos_sale', 'proforma'):
                 result = client.save_sale(payload)
             elif self.operation == 'purchase':
                 result = client.confirm_purchase(payload)

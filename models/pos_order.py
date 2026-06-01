@@ -92,19 +92,18 @@ class PosOrder(models.Model):
     ebm_taxbl_amt_d = fields.Float(string='EBM Incl Total D', readonly=True, copy=False, default=0.0)
     ebm_tax_amt_d   = fields.Float(string='EBM Tax D',        readonly=True, copy=False, default=0.0)
 
-    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_vsdc_rcpt_date', 'ebm_rcpt_no')
+    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_rcpt_no', 'date_order')
     def _compute_ebm_qr(self):
+        import pytz
+        _rw = pytz.timezone('Africa/Kigali')
         for rec in self:
             if not rec.ebm_rcpt_sign:
                 rec.ebm_qr_url = ''
                 continue
-            date_str = rec.ebm_vsdc_rcpt_date or '00000000000000'
-            if len(date_str) >= 14:
-                ddmmyyyy = date_str[6:8] + date_str[4:6] + date_str[0:4]
-                hhmmss = date_str[8:14]
-            else:
-                ddmmyyyy = ''
-                hhmmss = ''
+            src_dt = (rec.date_order or rec.create_date or fields.Datetime.now())
+            local_dt = src_dt.astimezone(_rw)
+            ddmmyyyy = local_dt.strftime('%d%m%Y')
+            hhmmss   = local_dt.strftime('%H%M%S')
             sdc_no = rec.ebm_sdc_id or rec.company_id.ebm_sdc_id or ''
             rcpt_no = rec.ebm_rcpt_no or ''
             intrl = (rec.ebm_intrl_data or '').replace('-', '')
@@ -133,6 +132,12 @@ class PosOrder(models.Model):
                 f"Cannot reach the VSDC unit: {e}\n"
                 "The receipt cannot be issued until the VSDC connection is restored."
             )
+
+    def _prepare_invoice_vals(self):
+        vals = super()._prepare_invoice_vals()
+        if self.ebm_sales_ty_cd:
+            vals['ebm_sales_ty_cd'] = self.ebm_sales_ty_cd
+        return vals
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -169,26 +174,33 @@ class PosOrder(models.Model):
 
     def write(self, vals):
         """
-        Odoo 17+ removed _process_order. The reliable hook for POS is to
-        watch for the state transitioning to 'done' (or 'invoiced') via write().
+        Hook for EBM sync on POS order state transitions.
 
-        After enqueuing, we immediately call process_ebm_sync() IN THE SAME
-        DB transaction as sync_from_ui. This means the VSDC signature is
-        written to the order BEFORE sync_from_ui returns its response to the
-        browser — the JS receipt template receives signed data on first render.
-        No JS patching or extra RPC call is needed.
+        'paid'     — Cashier is at the till waiting for a receipt. Sync immediately
+                     and BLOCK (raise UserError) if VSDC fails: the spec forbids
+                     issuing a receipt without a VSDC-signed number.
+
+        'done' / 'invoiced' — These transitions happen at session close (batch write)
+                     and inside _generate_pos_order_invoice. We must NOT block here:
+                     a UserError at this point rolls back _reconcile_account_move_lines,
+                     leaving all invoices stuck at payment_state='not_paid'. Enqueue
+                     only; the cron will deliver to the VSDC and mark ebm_first_sent_ref.
         """
         if 'state' in vals and vals.get('state') in ('paid', 'done', 'invoiced'):
             for order in self:
                 if order.company_id.ebm_enabled and order.company_id.ebm_initialized:
                     order._check_ebm_stock_availability()
         res = super().write(vals)
-        if vals.get('state') in ('paid', 'done', 'invoiced'):
+        new_state = vals.get('state')
+        if new_state in ('paid', 'done', 'invoiced'):
             for order in self:
                 company = order.company_id
                 if company.ebm_enabled and company.ebm_initialized and not order.ebm_first_sent_ref:
                     order._enqueue_pos_to_ebm()
-                    # Immediately process — sign while sync_from_ui is still open
+                    if new_state != 'paid':
+                        # Session-close / invoice path: enqueue and let cron handle it.
+                        continue
+                    # 'paid' path: sync immediately and block on failure.
                     sync_data = order.process_ebm_sync(order.id)
                     if sync_data.get('ebm_status') != 'sent':
                         queue_item = order.ebm_queue_id
@@ -366,11 +378,20 @@ class PosOrder(models.Model):
             taxable_totals[tax_ty] += Decimal(str(abs(taxbl_r)))
             incl_totals[tax_ty]    += Decimal(str(abs(line.price_subtotal_incl)))
 
-        # Payment method code — look up ebm_pmt_ty_cd configured on the POS payment method,
-        # mirroring the backend's ebm_payment_method_id.code lookup. Default: '01' (CASH).
-        pmt_cd = '01'
-        if self.payment_ids:
-            pmt_cd = self.payment_ids[0].payment_method_id.ebm_pmt_ty_cd or '01'
+        # Payment method code for EBM.
+        # Customer Account (pay_later) is a deferred/credit arrangement — not a physical
+        # payment collected at the time of sale. Strip it out before choosing the code:
+        #   • Real payments present → use their code (mixed real methods → '03' CASH/CREDIT)
+        #   • All pay_later (pure credit sale) → '02' CREDIT
+        #   • No payments at all → '01' CASH (fallback)
+        real_pmts = [p for p in self.payment_ids if p.payment_method_id.type != 'pay_later']
+        if real_pmts:
+            codes = {p.payment_method_id.ebm_pmt_ty_cd or '01' for p in real_pmts}
+            pmt_cd = codes.pop() if len(codes) == 1 else '03'
+        elif self.payment_ids:
+            pmt_cd = '02'  # pure Customer Account → credit sale
+        else:
+            pmt_cd = '01'
 
         if not self.ebm_invoice_no:
             if sales_ty == 'T' or company.ebm_training_mode:
@@ -436,8 +457,11 @@ class PosOrder(models.Model):
             'itemList': item_list,
         }
 
-        cust_tin   = (self.partner_id.vat   if self.partner_id else '').strip()
-        cust_phone = (self.partner_id.phone or (self.partner_id.mobile if self.partner_id else '') or '').strip()
+        cust_tin   = ((self.partner_id.vat or '') if self.partner_id else '').strip()
+        # 999999999 is an RRA-reserved invalid placeholder — treat as no TIN.
+        if not (len(cust_tin) == 9 and cust_tin.isdigit() and cust_tin != '999999999'):
+            cust_tin = ''
+        cust_phone = ((self.partner_id.phone or '') if self.partner_id else '').strip()
 
         # Top-level custTin: TIN if present, else last 9 digits of phone (drop leading zero) —
         # mirrors account_move._build_sale_payload exactly.
@@ -593,14 +617,13 @@ class PosOrder(models.Model):
     def _get_ebm_receipt_data(self, order):
         """Return the EBM receipt fields for a single POS order as a dict."""
 
-        # Calculate QR string
-        date_str = order.ebm_vsdc_rcpt_date or '00000000000000'
-        if len(date_str) >= 14:
-            ddmmyyyy = date_str[6:8] + date_str[4:6] + date_str[0:4]
-            hhmmss = date_str[8:14]
-        else:
-            ddmmyyyy = ''
-            hhmmss = ''
+        # Calculate QR string — use date_order (Kigali time) to match the displayed receipt date.
+        import pytz as _pytz
+        _rw = _pytz.timezone('Africa/Kigali')
+        src_dt = order.date_order or order.create_date or fields.Datetime.now()
+        local_dt = src_dt.astimezone(_rw)
+        ddmmyyyy = local_dt.strftime('%d%m%Y')
+        hhmmss   = local_dt.strftime('%H%M%S')
         sdc_no = order.ebm_sdc_id or order.company_id.ebm_sdc_id or ''
         rcpt_no = order.ebm_rcpt_no or ''
         intrl_raw = (order.ebm_intrl_data or '').replace('-', '')

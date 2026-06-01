@@ -197,7 +197,7 @@ class EbmImportInbox(models.Model):
             'hsCd': self.hscode or '',
             'itemClCd': item_cls_cd,
             'itemCd': item_cd,
-            'imptItemSttsCd': '3',  # 3 = Approved
+            'imptItemSttsCd': '2',  # 2 = Waiting/Acknowledged (taxpayer's role — "I have received these goods")
             'modrNm': user.name[:60],
             'modrId': user.login[:20],
         }
@@ -207,12 +207,20 @@ class EbmImportInbox(models.Model):
         except (EBMConnectionError, EBMAPIError) as e:
             raise UserError(f'RRA Confirmation failed: {e}') from e
 
-        self.write({'rra_confirmed': True, 'status': 'confirmed'})
+        self.write({
+            'rra_confirmed': True,
+            'status': 'confirmed',
+            'impt_item_stts_cd': '2',
+        })
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {'title': 'RRA Confirmed', 'message': 'Import item registered with RRA.',
-                       'type': 'success', 'sticky': False},
+            'params': {
+                'title': 'Sent to RRA',
+                'message': 'Import acknowledged with RRA (status: Waiting). RRA will set it to Approved after review.',
+                'type': 'success',
+                'sticky': False,
+            },
         }
 
     @api.model
