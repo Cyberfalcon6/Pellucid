@@ -70,6 +70,7 @@ class StockMove(models.Model):
 
         unit_cost = product.standard_price
         tot_cost = unit_cost * qty_done
+        tax_amt = tot_cost * (tax_rt / 100.0)
 
         if self.company_id.ebm_price_type == 'inclusive':
             # Math MUST balance: taxblAmt + taxAmt = totAmt
