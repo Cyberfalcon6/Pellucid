@@ -160,9 +160,9 @@ class StockInventoryAdjustment(models.Model):
         self._report_inventory_discrepancies_to_ebm()
         return res
 
-    def action_apply_inventory(self):
+    def action_apply_inventory(self, *args, **kwargs):
         """Called on individual quant adjustment."""
-        res = super().action_apply_inventory()
+        res = super().action_apply_inventory(*args, **kwargs)
         self._report_inventory_discrepancies_to_ebm()
         return res
 
