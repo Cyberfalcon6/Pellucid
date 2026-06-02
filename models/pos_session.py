@@ -13,7 +13,7 @@ class PosSession(models.Model):
         self._validate_user_pos_configuration(user)
         return super().create(vals)
 
-    @api.staticmethod
+    @staticmethod
     def _validate_user_pos_configuration(user):
         """
         Check if user has proper POS configuration.
