@@ -151,7 +151,9 @@ class EbmPurchaseInbox(models.Model):
             })
             new_count += 1
 
-        company.sudo().write({'ebm_last_purchase_req_dt': fields.Datetime.now()})
+        # Only update last request date if we actually fetched something
+        if new_count > 0:
+            company.sudo().write({'ebm_last_purchase_req_dt': fields.Datetime.now()})
 
         message = (
             f'Fetched successfully. {new_count} new purchase(s) added.'

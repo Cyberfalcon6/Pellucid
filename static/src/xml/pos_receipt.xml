@@ -148,17 +148,9 @@
                             </div>
                         </t>
                         <div class="ebm-dashed" />
-                    </t>
-
-                    <t t-if="order.amount_total and order.amount_total &lt; 0">
                         <div class="ebm-text-center ebm-bold mt-1">REFUND IS APPROVED ONLY FOR</div>
                         <div class="ebm-text-center ebm-bold">ORIGINAL SALES RECEIPT</div>
                         <div class="ebm-dashed" />
-                    </t>
-                    <t t-else="">
-                        <div class="ebm-text-center ebm-bold mt-1">Welcome to
-                            <t t-esc="order.company.name" />
-                        </div>
                     </t>
                     <div class="ebm-text-center">Client:
                         <t t-esc="order.partner_id ? order.partner_id.name || 'Walk-in Customer' : 'Walk-in Customer'" />
@@ -226,10 +218,6 @@
                         </div>
                         <div class="ebm-dashed" />
                     </t>
-                    <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
-                        <span>TOTAL </span>
-                        <span><t t-esc="formatEbmAmount(order.amount_total || 0)" /></span>
-                    </div>
                     <t t-if="order.ebm_taxbl_amt_a != 0">
                         <div class="d-flex justify-content-between">
                             <span>TOTAL A-EX</span>
@@ -259,6 +247,10 @@
                     <div class="d-flex justify-content-between" style="font-size: 14px; margin-top: 4px;">
                         <span>TOTAL TAX</span>
                         <span><t t-esc="formatEbmAmount(sumEbmCents(order.ebm_tax_amt_a, order.ebm_tax_amt_b, order.ebm_tax_amt_c, order.ebm_tax_amt_d))" /></span>
+                    </div>
+                    <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
+                        <span>TOTAL</span>
+                        <span><t t-esc="formatEbmAmount(sumEbmCents(order.ebm_taxbl_amt_a, order.ebm_taxbl_amt_b, order.ebm_taxbl_amt_c, order.ebm_taxbl_amt_d))" /></span>
                     </div>
 
                     <div class="ebm-dashed" />

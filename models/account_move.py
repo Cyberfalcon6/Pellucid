@@ -595,7 +595,11 @@ class AccountMove(models.Model):
             tax_totals[tax_ty] += Decimal(str(tax_r))
             taxable_totals[tax_ty] += Decimal(str(taxbl_r))
 
-        total_amount = _q(sum(taxable_totals.values()) + sum(tax_totals.values()))
+        # For inclusive pricing, taxable_totals are already inclusive, don't add tax again
+        if self.company_id.ebm_price_type == 'inclusive':
+            total_amount = _q(sum(taxable_totals.values()))
+        else:
+            total_amount = _q(sum(taxable_totals.values()) + sum(tax_totals.values()))
         return {
             'taxable': {k: float(v) for k, v in taxable_totals.items()},
             'tax': {k: float(v) for k, v in tax_totals.items()},

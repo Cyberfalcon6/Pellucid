@@ -56,7 +56,7 @@
         'wizard/ebm_closing_stock_report_wizard_views.xml',
         'wizard/ebm_receive_wizard_views.xml',
         'wizard/ebm_reset_req_dt_wizard_views.xml',
-        'views/pos_payment_method_views.xml',
+        # 'views/pos_payment_method_views.xml',  # DISABLED - causing module load issues
         'views/ebm_menu_views.xml',
     ],
     'assets': {
