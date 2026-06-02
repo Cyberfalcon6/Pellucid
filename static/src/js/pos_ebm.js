@@ -310,24 +310,24 @@ patch(PosStore.prototype, {
         this.ebmState = reactive({ vsdcStatus: 'unknown', checking: false });
         this._vsdcPollTimer = null;
 
-        // VALIDATION: Check user configuration BEFORE loading any POS data
-        // This prevents "this.config is undefined" errors by catching misconfiguration early
-        try {
-            const validation = await this.orm.call("pos.session", "validate_user_for_pos", []);
-            if (validation.status === 'error') {
-                throw new Error(validation.message);
-            }
-        } catch (validationErr) {
-            console.error("[EBM] User validation failed before POS load:", validationErr);
-            throw new Error(
-                "POS Configuration Error:\n" +
-                (validationErr.message || "User is not properly configured for POS access.\n\n" +
-                "Please contact your administrator.")
-            );
-        }
-
         try {
             const res = await super.setup(...arguments);
+
+            // VALIDATION: Check user configuration AFTER super.setup completes
+            // This prevents "this.config is undefined" errors by catching misconfiguration early
+            try {
+                const validation = await this.orm.call("pos.session", "validate_user_for_pos", []);
+                if (validation.status === 'error') {
+                    throw new Error(validation.message);
+                }
+            } catch (validationErr) {
+                console.error("[EBM] User validation failed:", validationErr);
+                throw new Error(
+                    "POS Configuration Error:\n" +
+                    (validationErr.message || "User is not properly configured for POS access.\n\n" +
+                    "Please contact your administrator.")
+                );
+            }
 
             if (this.company.ebm_enabled && this.company.ebm_initialized) {
                 await this.refreshVsdcStatus();   // immediate first check
