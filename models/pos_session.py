@@ -13,6 +13,20 @@ class PosSession(models.Model):
         self._validate_user_pos_configuration(user)
         return super().create(vals)
 
+    @api.model
+    def load_fields_from_ir_model(self, model):
+        """Override to validate user before returning any data."""
+        user = self.env.user
+        self._validate_user_pos_configuration(user)
+        return super().load_fields_from_ir_model(model)
+
+    @api.model
+    def search_read(self, domain=None, fields=None, offset=0, limit=None, order=None):
+        """Override search_read to validate user before returning session data."""
+        user = self.env.user
+        self._validate_user_pos_configuration(user)
+        return super().search_read(domain=domain, fields=fields, offset=offset, limit=limit, order=order)
+
     @staticmethod
     def _validate_user_pos_configuration(user):
         """
