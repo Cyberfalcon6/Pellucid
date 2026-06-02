@@ -101,7 +101,13 @@ class EbmPurchaseInbox(models.Model):
         )
 
         try:
-            result = client.get_purchases(last_req_dt=_dt_to_rra(company.ebm_last_purchase_req_dt))
+            last_req_dt_value = _dt_to_rra(company.ebm_last_purchase_req_dt)
+
+            _logger.info(f"[EBM] Fetching purchases with lastReqDt: {last_req_dt_value}")
+
+            result = client.get_purchases(last_req_dt=last_req_dt_value)
+
+            _logger.info(f"[EBM] RRA Response: resultCd={result.get('resultCd')}, data keys={list(result.get('data', {}).keys())}")
         except (EBMConnectionError, EBMAPIError) as e:
             raise UserError(f'RRA Sync Error: {e}') from e
 
@@ -110,6 +116,7 @@ class EbmPurchaseInbox(models.Model):
             raise UserError(f'RRA returned an error [{rc}]: {result.get("resultMsg", "Unknown error")}')
 
         purchase_list = (result.get('data') or {}).get('saleList', [])
+        _logger.info(f"[EBM] Found {len(purchase_list)} purchase items in response")
 
         new_count = 0
         for rec in purchase_list:

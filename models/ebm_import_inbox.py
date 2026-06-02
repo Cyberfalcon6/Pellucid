@@ -102,8 +102,15 @@ class EbmImportInbox(models.Model):
 
         try:
             payload = client._base_payload()
-            payload['lastReqDt'] = _dt_to_rra(company.ebm_last_import_req_dt)
+            last_req_dt_value = _dt_to_rra(company.ebm_last_import_req_dt)
+            payload['lastReqDt'] = last_req_dt_value
+
+            _logger.info(f"[EBM] Fetching imports with lastReqDt: {last_req_dt_value}")
+            _logger.info(f"[EBM] Full payload: {payload}")
+
             result = client._post('/imports/selectImportItems', payload)
+
+            _logger.info(f"[EBM] RRA Response: resultCd={result.get('resultCd')}, data keys={list(result.get('data', {}).keys())}")
         except (EBMConnectionError, EBMAPIError) as e:
             raise UserError(f'RRA Sync Error: {e}') from e
 
@@ -112,6 +119,7 @@ class EbmImportInbox(models.Model):
             raise UserError(f'RRA error [{rc}]: {result.get("resultMsg", "Unknown error")}')
 
         import_list = (result.get('data') or {}).get('itemList', [])
+        _logger.info(f"[EBM] Found {len(import_list)} import items in response")
         new_count = 0
         for rec in import_list:
             # Correct field names from RRA spec: dclNo, dclDe, imptItemsttsCd
