@@ -6,14 +6,13 @@ from odoo.exceptions import UserError
 class PosConfig(models.Model):
     _inherit = 'pos.config'
 
-    @api.model
-    def read(self, ids, fields=None, load='_classic_read'):
+    def read(self, fields=None, load='_classic_read'):
         """Validate user has proper POS configuration before returning config data."""
         user = self.env.user
         # Skip validation for superuser (admin)
         if user.id != 2:
             self._validate_user_pos_configuration(user)
-        return super().read(ids, fields=fields, load=load)
+        return super().read(fields=fields, load=load)
 
     @staticmethod
     def _validate_user_pos_configuration(user):
