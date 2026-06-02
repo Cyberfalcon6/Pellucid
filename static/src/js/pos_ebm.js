@@ -310,14 +310,59 @@ patch(PosStore.prototype, {
         this.ebmState = reactive({ vsdcStatus: 'unknown', checking: false });
         this._vsdcPollTimer = null;
 
-        const res = await super.setup(...arguments);
-
-        if (this.company.ebm_enabled && this.company.ebm_initialized) {
-            await this.refreshVsdcStatus();   // immediate first check
-            this._scheduleVsdcPoll();
+        // VALIDATION: Check user configuration BEFORE loading any POS data
+        // This prevents "this.config is undefined" errors by catching misconfiguration early
+        try {
+            const validation = await this.orm.call("pos.session", "validate_user_for_pos", []);
+            if (validation.status === 'error') {
+                throw new Error(validation.message);
+            }
+        } catch (validationErr) {
+            console.error("[EBM] User validation failed before POS load:", validationErr);
+            throw new Error(
+                "POS Configuration Error:\n" +
+                (validationErr.message || "User is not properly configured for POS access.\n\n" +
+                "Please contact your administrator.")
+            );
         }
 
-        return res;
+        try {
+            const res = await super.setup(...arguments);
+
+            if (this.company.ebm_enabled && this.company.ebm_initialized) {
+                await this.refreshVsdcStatus();   // immediate first check
+                this._scheduleVsdcPoll();
+            }
+
+            return res;
+        } catch (err) {
+            // Log full error for debugging
+            console.error("[EBM] POS Setup Error:", err);
+
+            // If setup fails due to missing user/employee configuration,
+            // provide a friendly error message instead of cryptic stack trace
+            const errorMsg = err?.message || String(err);
+            if (errorMsg.includes("Employee") || errorMsg.includes("pos_role")) {
+                throw new Error(
+                    "Configuration Error: User does not have an Employee record or POS Role assigned.\n\n" +
+                    "Please contact your administrator to:\n" +
+                    "1. Create an Employee record for you\n" +
+                    "2. Link it to your user account\n" +
+                    "3. Assign a POS Role (Cashier, Waiter, or Manager)"
+                );
+            }
+
+            // For other errors, check if it's a data processing error
+            if (errorMsg.includes("Cannot read") || errorMsg.includes("undefined")) {
+                throw new Error(
+                    "POS Configuration Error: Missing or incomplete setup.\n\n" +
+                    "Please contact your administrator to verify your user account is properly configured.\n" +
+                    "Error details: " + errorMsg
+                );
+            }
+
+            throw err;
+        }
     },
 
     _scheduleVsdcPoll() {
