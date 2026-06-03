@@ -176,7 +176,8 @@ class StockPicking(models.Model):
             'itemList': item_list,
         }
 
-        cust_tin = (self.partner_id.vat if self.partner_id else '').strip()
+        cust_tin = (self.partner_id.vat or '') if self.partner_id else ''
+        cust_tin = str(cust_tin).strip() if cust_tin else ''
         if cust_tin:
             payload['custTin'] = cust_tin
 

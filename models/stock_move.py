@@ -78,13 +78,13 @@ class StockMove(models.Model):
             tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
             taxbl_r = round(tot_r - tax_r, 2)
             sply_r = taxbl_r
-            prc_r = round(tot_r / qty_done, 6) if qty_done else 0.0
+            prc_r = round(tot_r / qty_done, 2) if qty_done else 0.0
         else:
             taxbl_r = round(tot_cost, 2)
             tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
             tot_r = round(taxbl_r + tax_r, 2)
             sply_r = taxbl_r
-            prc_r = round(tot_r / qty_done, 6) if qty_done else 0.0
+            prc_r = round(tot_r / qty_done, 2) if qty_done else 0.0
 
         item_cd = str(product.ebm_item_cd)[:20] if product.ebm_item_cd else product.default_code or f"PRD{product.id}"
         
