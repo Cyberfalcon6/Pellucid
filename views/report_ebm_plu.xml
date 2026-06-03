@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <!-- Custom Paperformat for PLU Report with proper margins -->
+    <record id="paperformat_ebm_plu" model="report.paperformat">
+        <field name="name">PLU Report A4</field>
+        <field name="default" eval="False"/>
+        <field name="format">A4</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">20</field>
+        <field name="margin_bottom">20</field>
+        <field name="margin_left">20</field>
+        <field name="margin_right">20</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
     <!-- Report Action -->
     <record id="action_report_ebm_plu" model="ir.actions.report">
         <field name="name">EBM PLU Report</field>
@@ -10,14 +25,14 @@
         <field name="print_report_name">'PLU_REPORT_%s' % (object.date_from.strftime('%Y%m%d'))</field>
         <field name="binding_model_id" ref="model_ebm_plu_report_wizard"/>
         <field name="binding_type">report</field>
-        <field name="paperformat_id" ref="base.paperformat_euro"/>
+        <field name="paperformat_id" ref="paperformat_ebm_plu"/>
     </record>
 
     <!-- QWeb Template (A4 typical for PLU) -->
     <template id="report_ebm_plu_template">
         <t t-call="web.html_container">
             <t t-call="web.external_layout">
-                <div class="page" style="color: #000; font-family: sans-serif;">
+                <div class="page" style="color: #000; font-family: sans-serif; padding: 10px;">
                     
                     <div class="text-center mb-4">
                         <h2>PLU REPORT</h2>
