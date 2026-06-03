@@ -30,6 +30,13 @@ class StockPicking(models.Model):
     )
     ebm_sar_no   = fields.Char(string='EBM SAR No.', readonly=True, copy=False)
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
+    ebm_invoice_id = fields.Many2one(
+        'account.move',
+        string='Related Invoice (RRA Required)',
+        help='RRA Spec: Every stock in/out must have invoice sent to RRA in advance',
+        domain="[('move_type', 'in', ('out_invoice', 'in_invoice')), ('company_id', '=', company_id)]",
+        copy=False,
+    )
     ebm_delivery_blocked = fields.Boolean(
         compute='_compute_ebm_delivery_blocked', store=False,
     )
@@ -57,18 +64,36 @@ class StockPicking(models.Model):
         """Hook into the core backend validation instead of the UI button_validate.
         This ensures we capture programmatically validated stock movements (like POS orders)."""
         for picking in self:
-            if (picking.picking_type_code == 'outgoing'
-                    and picking.sale_id
-                    and picking.company_id.ebm_enabled
-                    and picking.company_id.ebm_initialized):
-                sent = picking.sale_id.invoice_ids.filtered(
-                    lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
-                )
-                if not sent:
+            company = picking.company_id
+            if not (company.ebm_enabled and company.ebm_initialized):
+                continue
+
+            # RRA Spec: Every stock in/out must have invoice sent to RRA in advance
+            if picking.picking_type_code in ('outgoing', 'incoming'):
+                # Check 1: Link to SO with confirmed invoice
+                if picking.sale_id:
+                    sent = picking.sale_id.invoice_ids.filtered(
+                        lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+                    )
+                    if not sent:
+                        raise UserError(
+                            f'Cannot validate delivery for "{picking.sale_id.name}": '
+                            'the sales order has no EBM-confirmed invoice. '
+                            'Create an invoice, send it to EBM, and try again.'
+                        )
+                # Check 2: Direct invoice link (for non-SO deliveries)
+                elif picking.ebm_invoice_id:
+                    if picking.ebm_invoice_id.ebm_status != 'sent':
+                        raise UserError(
+                            f'Cannot validate delivery: invoice {picking.ebm_invoice_id.name} '
+                            f'has not been sent to RRA yet (status: {picking.ebm_invoice_id.ebm_status}).\n'
+                            'RRA Spec: Invoice must be sent BEFORE stock in/out can be recorded.'
+                        )
+                else:
                     raise UserError(
-                        f'Cannot validate delivery for "{picking.sale_id.name}": '
-                        'the sales order has no EBM-confirmed invoice. '
-                        'Create an invoice, send it to EBM, and try again.'
+                        f'Cannot validate stock movement "{picking.name}":\n'
+                        'RRA Spec requires an invoice sent to RRA BEFORE any stock in/out can be recorded.\n\n'
+                        'Action: Link this picking to a Sales/Purchase Invoice that has been sent to RRA.'
                     )
         res = super()._action_done()
         for picking in self:
@@ -98,6 +123,17 @@ class StockPicking(models.Model):
         self.ensure_one()
         if not force and self.ebm_status in ('queued', 'sent'):
             return
+
+        # RRA Spec: Validate invoice is sent before queueing stock IO
+        if self.picking_type_code in ('outgoing', 'incoming'):
+            invoice = self.ebm_invoice_id or (self.sale_id.invoice_ids.filtered(
+                lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+            ) if self.sale_id else None)
+            if not invoice:
+                raise UserError(
+                    f'Cannot send stock movement: no invoice found.\n'
+                    f'RRA Spec requires invoice to be sent to RRA BEFORE stock in/out.'
+                )
 
         sar_type = STOCK_IO_TYPES.get(self.picking_type_code, '12')
         item_list = []
