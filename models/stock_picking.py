@@ -68,8 +68,9 @@ class StockPicking(models.Model):
             if not (company.ebm_enabled and company.ebm_initialized):
                 continue
 
-            # RRA Spec: Every stock in/out must have invoice sent to RRA in advance
-            if picking.picking_type_code in ('outgoing', 'incoming'):
+            # RRA Spec: Sales deliveries must have invoice sent to RRA in advance
+            # (Purchases/stock-in do not require RRA invoice)
+            if picking.picking_type_code == 'outgoing':
                 # Check 1: Link to SO with confirmed invoice
                 if picking.sale_id:
                     sent = picking.sale_id.invoice_ids.filtered(
@@ -124,15 +125,15 @@ class StockPicking(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
-        # RRA Spec: Validate invoice is sent before queueing stock IO
-        if self.picking_type_code in ('outgoing', 'incoming'):
+        # RRA Spec: Sales deliveries must have invoice sent before queueing
+        if self.picking_type_code == 'outgoing':
             invoice = self.ebm_invoice_id or (self.sale_id.invoice_ids.filtered(
                 lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
             ) if self.sale_id else None)
             if not invoice:
                 raise UserError(
                     f'Cannot send stock movement: no invoice found.\n'
-                    f'RRA Spec requires invoice to be sent to RRA BEFORE stock in/out.'
+                    f'RRA Spec requires invoice to be sent to RRA BEFORE sales delivery.'
                 )
 
         sar_type = STOCK_IO_TYPES.get(self.picking_type_code, '12')
