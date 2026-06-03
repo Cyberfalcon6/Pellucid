@@ -107,7 +107,8 @@ class EbmPurchaseInbox(models.Model):
 
             result = client.get_purchases(last_req_dt=last_req_dt_value)
 
-            _logger.info(f"[EBM] RRA Response: resultCd={result.get('resultCd')}, data keys={list(result.get('data', {}).keys())}")
+            data = result.get('data') or {}
+            _logger.info(f"[EBM] RRA Response: resultCd={result.get('resultCd')}, data keys={list(data.keys())}")
         except (EBMConnectionError, EBMAPIError) as e:
             raise UserError(f'RRA Sync Error: {e}') from e
 
