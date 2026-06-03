@@ -35,6 +35,7 @@ class EbmDailyReport(models.Model):
     
     # Copies & Training
     cs_cr_count = fields.Integer(string='Copy Count (CS/CR)')
+    cs_cr_amount = fields.Float(string='Copy Amount (CS/CR, inc. tax)')
     ts_tr_count = fields.Integer(string='Training Count (TS/TR)')
     ts_tr_amount = fields.Float(string='Training Amount')
     
@@ -125,7 +126,7 @@ class EbmDailyReport(models.Model):
             'nr_cnt': 0, 'nr_amt': 0.0,
             'ts_cnt': 0, 'ts_amt': 0.0,
             'ps_cnt': 0, 'ps_amt': 0.0,
-            'cs_cnt': 0, # Note: Actual copies printed are hard to track accurately without intercepting print action. Currently 0.
+            'cs_cnt': 0, 'cs_amt': 0.0,  # Copy receipts (CS/CR)
             'items': 0, 'discount': 0.0,
             'tx_a': 0.0, 'tx_b': 0.0, 'tx_c': 0.0, 'tx_d': 0.0,
             'tx_amt_b': 0.0,
@@ -160,6 +161,9 @@ class EbmDailyReport(models.Model):
                 elif rcpt_ty == 'R':
                     st['nr_cnt'] += 1
                     st['nr_amt'] += tot_amt
+            elif sales_ty == 'C':  # Copy receipts
+                st['cs_cnt'] += 1
+                st['cs_amt'] += tot_amt
             elif sales_ty == 'T':
                 st['ts_cnt'] += 1
                 st['ts_amt'] += tot_amt
@@ -196,6 +200,7 @@ class EbmDailyReport(models.Model):
             'nr_count': st['nr_cnt'],
             'nr_amount': st['nr_amt'],
             'cs_cr_count': st['cs_cnt'],
+            'cs_cr_amount': st['cs_amt'],
             'ts_tr_count': st['ts_cnt'],
             'ts_tr_amount': st['ts_amt'],
             'ps_count': st['ps_cnt'],
