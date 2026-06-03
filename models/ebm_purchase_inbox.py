@@ -176,11 +176,11 @@ class EbmPurchaseInbox(models.Model):
 
     # ─── RRA Confirmation ─────────────────────────────────────────────────────
 
-    def action_confirm_with_rra(self):
-        """Call /trnsPurchase/savePurchases to register this purchase on our branch."""
+    def _send_purchase_decision_to_rra(self, status_code):
+        """Send approve/reject decision to RRA via /trnsPurchase/savePurchases."""
         self.ensure_one()
         if self.rra_confirmed:
-            raise UserError('This purchase has already been confirmed with RRA.')
+            raise UserError('This purchase has already been decided (approved or rejected) with RRA.')
 
         from ..vsdc_client import EBMConnectionError, EBMAPIError
         company = self.company_id
@@ -234,12 +234,12 @@ class EbmPurchaseInbox(models.Model):
             'pchsTyCd': 'N',
             'rcptTyCd': raw.get('rcptTyCd', 'P') or 'P',
             'pmtTyCd': raw.get('pmtTyCd', '01') or '01',
-            'pchsSttsCd': '02',
+            'pchsSttsCd': status_code,  # 02=Approve, 04=Reject/Cancel
             'cfmDt': _cfm_dt_to_rra(raw.get('cfmDt', '')),
             'pchsDt': pchs_dt,
             'wrhsDt': '',
-            'cnclReqDt': '',
-            'cnclDt': '',
+            'cnclReqDt': '' if status_code != '04' else _cfm_dt_to_rra(raw.get('cfmDt', '')),
+            'cnclDt': '' if status_code != '04' else _cfm_dt_to_rra(raw.get('cfmDt', '')),
             'rfdDt': '',
             'totItemCnt': raw.get('totItemCnt', len(items)),
             'taxblAmtA': raw.get('taxblAmtA', 0),
@@ -268,45 +268,57 @@ class EbmPurchaseInbox(models.Model):
         try:
             client.confirm_purchase(payload)
         except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(f'RRA Confirmation failed: {e}') from e
+            raise UserError(f'RRA Decision failed: {e}') from e
 
-        self.write({'rra_confirmed': True})
+        # Determine status label
+        status_label = 'Approved ✅' if status_code == '02' else 'Rejected ❌'
+        status_desc = 'approved' if status_code == '02' else 'rejected'
+
+        self.write({'rra_confirmed': True, 'status': status_desc})
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {'title': 'RRA Confirmed', 'message': 'Purchase registered with RRA.',
+            'params': {'title': f'Purchase {status_label}', 'message': f'Sent decision to RRA: {status_label}',
                        'type': 'success', 'sticky': False},
         }
 
+    def action_approve_purchase(self):
+        """Approve the purchase with RRA (status 02)."""
+        return self._send_purchase_decision_to_rra('02')
+
+    def action_reject_purchase(self):
+        """Reject/cancel the purchase with RRA (status 04)."""
+        return self._send_purchase_decision_to_rra('04')
+
     @api.model
-    def action_confirm_all(self):
-        """Batch-confirm selected purchases with RRA (list action)."""
+    def action_approve_all(self):
+        """Batch-approve selected purchases with RRA (list action)."""
         records = self.browse(self.env.context.get('active_ids', []))
-        to_confirm = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
-        if not to_confirm:
+        to_approve = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
+        if not to_approve:
             return {
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
-                'params': {'title': 'Nothing to confirm',
-                           'message': 'All selected purchases are already confirmed or ignored.',
+                'params': {'title': 'Nothing to approve',
+                           'message': 'All selected purchases are already decided or ignored.',
                            'type': 'info', 'sticky': False},
             }
 
-        confirmed, errors = 0, []
-        for rec in to_confirm:
+        approved, errors = 0, []
+        for rec in to_approve:
             try:
-                rec.action_confirm_with_rra()
-                confirmed += 1
+                rec.action_approve_purchase()
+                approved += 1
             except Exception as e:
                 errors.append(f'[{rec.rra_invc_no}] {e}')
 
-        msg = f'{confirmed} purchase(s) confirmed with RRA.'
+        msg = f'{approved} purchase(s) approved with RRA.'
         if errors:
             msg += '\nFailed: ' + ' | '.join(errors[:5])
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {'title': 'RRA Confirmation', 'message': msg,
+            'params': {'title': 'RRA Approvals', 'message': msg,
                        'type': 'success' if not errors else 'warning', 'sticky': bool(errors)},
         }
 
