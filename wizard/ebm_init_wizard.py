@@ -27,9 +27,22 @@ class EbmInitWizard(models.TransientModel):
     )
     mrc_no = fields.Char(
         string='MRC No ',
-        help='Machine Reference Code. Leave blank to receive it from RRA during initialization. '
-             'Set this only if RRA has pre-assigned an MRC for your device.',
+        help='Machine Reference Code (exactly 11 characters). Leave blank to receive it from RRA during initialization. '
+             'Set this only if RRA has pre-assigned an MRC for your device (format: STR00000060).',
     )
+
+    @api.constrains('mrc_no')
+    def _check_mrc_no(self):
+        """Validate MRC No is exactly 11 characters if provided."""
+        for record in self:
+            if record.mrc_no:
+                mrc_clean = record.mrc_no.strip()
+                if len(mrc_clean) != 11:
+                    raise UserError(
+                        f'MRC No must be exactly 11 characters. '
+                        f'You entered {len(mrc_clean)} characters: "{mrc_clean}"\n\n'
+                        f'Format example: STR00000060'
+                    )
     sync_products = fields.Boolean(
         string='Sync Products from EBM',
         default=False,
