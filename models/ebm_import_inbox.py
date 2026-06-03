@@ -110,7 +110,8 @@ class EbmImportInbox(models.Model):
 
             result = client._post('/imports/selectImportItems', payload)
 
-            _logger.info(f"[EBM] RRA Response: resultCd={result.get('resultCd')}, data keys={list(result.get('data', {}).keys())}")
+            data = result.get('data') or {}
+            _logger.info(f"[EBM] RRA Response: resultCd={result.get('resultCd')}, data keys={list(data.keys())}")
         except (EBMConnectionError, EBMAPIError) as e:
             raise UserError(f'RRA Sync Error: {e}') from e
 
