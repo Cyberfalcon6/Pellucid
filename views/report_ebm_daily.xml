@@ -109,8 +109,8 @@
                             <div style="border-top: 1px dashed black; padding-top: 5px; margin-bottom:5px;">
                                 <strong>OTHER RECEIPTS</strong>
                                 <table style="width: 100%;">
-                                    <!-- CS/CR is copy receipt, hard to track perfectly, we fallback to 0 as they aren't explicit API calls -->
                                     <tr><td>COPY (CS/CR) COUNT</td><td style="text-align:right;"><t t-esc="doc.cs_cr_count"/></td></tr>
+                                    <tr><td>COPY AMOUNT (inc. tax)</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.cs_cr_amount)"/></td></tr>
                                     <tr><td>TRAINING (TS/TR) COUNT</td><td style="text-align:right;"><t t-esc="doc.ts_tr_count"/></td></tr>
                                     <tr><td>TRAINING AMOUNT</td><td style="text-align:right;"><t t-esc="'{0:,.2f}'.format(doc.ts_tr_amount)"/></td></tr>
                                     <tr><td>PROFORMA (PS) COUNT</td><td style="text-align:right;"><t t-esc="doc.ps_count"/></td></tr>
