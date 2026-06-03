@@ -221,19 +221,6 @@
                                 <td style="text-align: left; font-weight: bold; font-size: 14px;">TOTAL</td>
                                 <td style="text-align: right; font-weight: bold; font-size: 14px;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
-
-
-
-
-                            <!--For testing where the rounding is happening-->
-                             <tr>
-                                <td style="text-align: left; font-weight: bold; font-size: 10px;">Total directly without rounding</td>
-                                <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="total_amount" /></td>
-                            </tr>
-
-
-
-
                             <tr t-if="total_a != 0">
                                 <td style="text-align: left;">TOTAL A-EX</td>
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_a)" /></td>
@@ -487,17 +474,6 @@
                                 <td style="text-align: left; font-weight: bold; font-size: 10px;">TOTAL</td>
                                 <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
-
-
-
-                            <!--For testing where the rounding is happening-->
-                             <tr>
-                                <td style="text-align: left; font-weight: bold; font-size: 10px;">Total directly without rounding</td>
-                                <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="non_rounded_total" /></td>
-                            </tr>
-
-
-
                             <tr t-if="total_a != 0">
                                 <td style="text-align: left;">TOTAL A-EX</td>
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_a)" /></td>
