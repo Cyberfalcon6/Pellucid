@@ -115,6 +115,19 @@ class PosOrder(models.Model):
         company = self.env.company
         if not company.ebm_enabled or not company.ebm_initialized:
             return
+
+        # Validate TIN consistency (catch misconfiguration)
+        if company.ebm_vsdc_tin_confirmed and company.ebm_tin != company.ebm_vsdc_tin_confirmed:
+            raise UserError(
+                f"VSDC TIN mismatch detected!\n"
+                f"Company TIN: {company.ebm_tin}\n"
+                f"VSDC Confirmed TIN: {company.ebm_vsdc_tin_confirmed}\n\n"
+                f"This indicates a misconfiguration. Please verify that:\n"
+                f"1. The company TIN is correct\n"
+                f"2. The VSDC is configured for the same TIN\n"
+                f"3. Contact RRA if you need to change TINs"
+            )
+
         client = company._get_vsdc_client(timeout=10)
         try:
             res = client.check_health()

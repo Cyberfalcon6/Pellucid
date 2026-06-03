@@ -120,6 +120,11 @@ class ResCompany(models.Model):
     )
     ebm_sdc_id = fields.Char(string='SDC ID', readonly=True)
     ebm_mrc_no = fields.Char(string='MRC No', size=11)
+    ebm_vsdc_tin_confirmed = fields.Char(
+        string='VSDC Confirmed TIN',
+        readonly=True,
+        help='TIN as confirmed by VSDC during initialization. Used to detect misconfiguration at runtime.',
+    )
     ebm_intrl_key = fields.Char(string='Internal Key', readonly=True)
     ebm_sign_key = fields.Char(string='Signature Key', readonly=True)
     ebm_cmc_key = fields.Char(string='Communication Key', readonly=True)
@@ -512,12 +517,13 @@ class ResCompany(models.Model):
 
         self.with_context(_bypass_ebm_counter_validation=True).write({
             # ── Device / crypto ─────────────────────────────────────────────
-            'ebm_sdc_id':    info.get('sdcId') or self.ebm_sdc_id,
-            'ebm_mrc_no':    info.get('mrcNo') or self.ebm_mrc_no,
-            'ebm_dvc_id':    info.get('dvcId') or self.ebm_dvc_id,
-            'ebm_intrl_key': info.get('intrlKey') or self.ebm_intrl_key,
-            'ebm_sign_key':  info.get('signKey') or self.ebm_sign_key,
-            'ebm_cmc_key':   info.get('cmcKey') or self.ebm_cmc_key,
+            'ebm_sdc_id':              info.get('sdcId') or self.ebm_sdc_id,
+            'ebm_mrc_no':              info.get('mrcNo') or self.ebm_mrc_no,
+            'ebm_dvc_id':              info.get('dvcId') or self.ebm_dvc_id,
+            'ebm_vsdc_tin_confirmed':  info.get('tin'),  # Store TIN as confirmed by VSDC
+            'ebm_intrl_key':           info.get('intrlKey') or self.ebm_intrl_key,
+            'ebm_sign_key':            info.get('signKey') or self.ebm_sign_key,
+            'ebm_cmc_key':             info.get('cmcKey') or self.ebm_cmc_key,
             # ── Taxpayer info ────────────────────────────────────────────────
             'ebm_taxpr_nm':    info.get('taxprNm') or self.ebm_taxpr_nm,
             'ebm_bsns_actv':   info.get('bsnsActv') or self.ebm_bsns_actv,
