@@ -498,8 +498,12 @@ class AccountMove(models.Model):
         # Payment method logic
         pmt_ty = self.ebm_payment_method or '01'
         
-        # I'm using explicit EBM Purchase Code, fallback to auto-generated 6 chars to pass VSDC validation
-        prc_ord_cd = (self.ebm_purchase_code or self.name or '').replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
+        # prcOrdCd: mandatory for business customers, empty for individuals (per RRA spec)
+        is_business = self.partner_id.is_company if self.partner_id else False
+        if is_business and self.ebm_purchase_code:
+            prc_ord_cd = self.ebm_purchase_code.replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
+        else:
+            prc_ord_cd = ''
 
         payload = {
             'taxprNm': self.company_id.name or '',
