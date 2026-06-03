@@ -594,12 +594,17 @@ class AccountMove(models.Model):
                 taxbl_decimal = Decimal(str(line.price_subtotal))
                 tax_decimal = (taxbl_decimal * ebm_rate_d / Decimal('100')) if ebm_rate else Decimal('0')
 
-            _logger.debug(f"[EBM] Line {line.id}: tax_ty={tax_ty}, taxbl={taxbl_decimal}, tax={tax_decimal}")
+            _logger.info(f"[EBM AUDIT] Line {line.id}: product={line.product_id.name}, qty={line.quantity}, "
+                        f"unit_price={line.price_unit}, price_subtotal={line.price_subtotal}, "
+                        f"price_total={line.price_total}, template_calc={line.price_unit * line.quantity}, "
+                        f"tax_ty={tax_ty}, ebm_rate={ebm_rate}%, taxbl={taxbl_decimal}, tax={tax_decimal}")
 
             tax_totals[tax_ty] += tax_decimal
             taxable_totals[tax_ty] += taxbl_decimal
 
-        _logger.debug(f"[EBM] Receipt totals before final rounding: taxable={taxable_totals}, tax={tax_totals}")
+        _logger.info(f"[EBM AUDIT] Totals before final rounding: taxable={taxable_totals}, tax={tax_totals}")
+        _logger.info(f"[EBM AUDIT] Sum of taxable values: {sum(taxable_totals.values())}, "
+                    f"Sum of tax values: {sum(tax_totals.values())}")
 
         # For inclusive pricing, taxable_totals are already inclusive, don't add tax again
         if self.company_id.ebm_price_type == 'inclusive':
@@ -607,7 +612,9 @@ class AccountMove(models.Model):
         else:
             total_amount = _q(sum(taxable_totals.values()) + sum(tax_totals.values()))
 
-        _logger.debug(f"[EBM] Final total_amount: {total_amount}")
+        _logger.info(f"[EBM AUDIT] Rounding function _q applied: {_q.__doc__}. Final totals: "
+                    f"taxable_A={_q(taxable_totals['A'])}, taxable_B={_q(taxable_totals['B'])}, "
+                    f"tax_A={_q(tax_totals['A'])}, tax_B={_q(tax_totals['B'])}, total_amount={total_amount}")
 
         return {
             'taxable': {k: _q(v) for k, v in taxable_totals.items()},
