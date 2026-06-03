@@ -566,6 +566,28 @@ class ResCompany(models.Model):
             )
             raise UserError(str(e))
 
+        # Check result code — if device already initialized, don't overwrite MRC
+        result_cd = str(result.get('resultCd', ''))
+        if result_cd == '902':
+            # Device already initialized — keep existing MRC and config
+            msg = result.get('resultMsg', 'Device already initialized')
+            self.env['ebm.log'].sudo().create_log(
+                company=self,
+                operation='initialization',
+                status='warning',
+                message=f'Device already initialized: {msg}. Keeping existing configuration.',
+                response=str(result),
+            )
+            raise UserError(
+                f'Device is already initialized with RRA.\n\n'
+                f'Message: {msg}\n\n'
+                f'Action: Verify that your MRC No matches what RRA has registered. '
+                f'If different, contact RRA to un-initialize or use a new device serial.'
+            )
+
+        if result_cd not in ('000', '001'):
+            raise UserError(f'RRA error [{result_cd}]: {result.get("resultMsg", "Unknown error")}')
+
         info = self._parse_init_response(result)
         self._apply_init_data(info)
         self.write({'ebm_initialized': True})
