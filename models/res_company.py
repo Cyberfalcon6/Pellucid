@@ -571,7 +571,8 @@ class ResCompany(models.Model):
         # Check result code — if device already initialized, don't overwrite MRC
         result_cd = str(result.get('resultCd', ''))
         if result_cd == '902':
-            # Device already initialized — keep existing MRC and config
+            # Device already initialized — keep existing MRC, config, AND initialized status
+            self.write({'ebm_initialized': True})
             msg = result.get('resultMsg', 'Device already initialized')
             self.env['ebm.log'].sudo().create_log(
                 company=self,
