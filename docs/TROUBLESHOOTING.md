@@ -800,3 +800,104 @@ tail -f /var/log/odoo/odoo.log
 3. Sync to Odoo when system recovers
 4. Contact support immediately
 
+
+---
+
+## 📄 Receipt & Calculation Issues
+
+### Receipt Shows Wrong Totals (Missing Decimals)
+
+**Problem:**
+```
+Item line:     3.0x  24,353,426,773.96      73,060,280,321.88 B
+TOTAL:                                      73,060,280,322.00 ❌
+TOTAL B-18%:                                73,060,280,322.00 ❌
+```
+
+Item line shows `.88` but TOTAL shows `.00`
+
+**Root Cause:**
+Currency **Decimal Places** is set to **0** instead of **2**. This causes Odoo to round all prices to integers.
+
+**Solution:**
+
+1. Go to **Accounting → Configuration → Currencies**
+2. Select **RWF (Rwandan Franc)**
+3. In **PRICE ACCURACY** section, change:
+   - **Decimal Places**: from `0` → to `2`
+4. Click **Save**
+5. Recreate the invoice
+6. Receipt will now show correct decimals ✅
+
+**Why This Happens:**
+- Odoo stores prices rounded to the nearest unit specified by Decimal Places
+- 0 decimal places = round to nearest Franc
+- 2 decimal places = preserve cents/santiimes
+
+---
+
+### Import/Purchase Fetch Returns Empty Results (No New Items)
+
+**Problem:**
+```
+[EBM] Fetching imports with lastReqDt: 20260602111500
+[EBM] RRA Response: resultCd=001, data=null
+[EBM] Found 0 import items in response
+```
+
+**Root Cause:**
+The `lastReqDt` (last request date) is set to a future time or an old time where no imports exist. RRA only returns imports AFTER the specified date.
+
+**Solution:**
+
+1. **Check Company Settings:**
+   - Go to **Settings → Companies**
+   - Select your company
+   - Look for **EBM → Last Import Fetch** field
+   - Note the date/time shown
+
+2. **Reset the Date (if needed):**
+   - Click **Last Import Fetch** field
+   - Clear it or set to a past date (e.g., today at 00:00)
+   - Click **Save**
+
+3. **Fetch Again:**
+   - Go to **RRA EBM → Import Inbox**
+   - Click **Fetch Imports from RRA**
+   - Check if new items appear
+
+**Important:**
+- `lastReqDt` must be in **Rwanda local time** (UTC+2)
+- Must be **precise to seconds** (format: YYYYMMDDHHMMSS)
+- Only imports **created after** this timestamp will be returned
+
+---
+
+## 🔗 RRA API Issues
+
+### Error 910: Request Parameter Error (ocrnDt or custTin)
+
+**Error Message:**
+```
+EBM error [910]: Request parameter error: Validation error for fields:
+[ 'ocrnDt': Must be a valid date in yyyyMMdd format.
+  'custTin': Must be a valid TIN. ]
+```
+
+**Root Cause:**
+- **ocrnDt**: Being sent with time (e.g., `20260603154257` instead of `20260603`)
+- **custTin**: Being sent as empty string `""` instead of null or valid TIN
+
+**Solution:**
+
+This is typically a system configuration issue. If you see this:
+
+1. **For ocrnDt issues**: Check stock movement dates (should be date-only, not datetime)
+2. **For custTin issues**: Ensure customer TIN is either:
+   - Valid 9-digit number, OR
+   - Phone number (auto-extracted), OR
+   - NULL (for walk-in customers)
+
+Contact your system admin if this persists.
+
+---

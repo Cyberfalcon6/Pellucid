@@ -40,15 +40,45 @@ After module installation, configure EBM for your company:
 
 ## 🏢 Company & Currency Settings
 
-### Currency Setup
+### Currency Setup ⚠️ CRITICAL
 
-Ensure your company uses the correct currency:
+**Currency decimal places MUST be set to 2 or higher for accurate price handling.**
 
-1. Go to **Settings → Companies**
-2. Select your company
-3. Set **Currency** to **RWF (Rwandan Franc)**
-4. Set **Decimal Places** to **2**
+Without proper decimal places, Odoo rounds prices to integers, causing receipt discrepancies (e.g., 73,060,280,321.88 stored as 73,060,280,322):
+
+1. Go to **Accounting → Configuration → Currencies**
+2. Select **RWF (Rwandan Franc)**
+3. Scroll to **PRICE ACCURACY** section
+4. Set **Decimal Places** to **2** (minimum)
 5. Click **Save**
+
+**Verification:**
+```
+Decimal Places: 2  ✅
+Rounding Factor: 1.000000
+Currency Unit: Franc
+Currency Subunit: Santime
+```
+
+❌ **DO NOT use 0 decimal places** — this causes all prices to round to integers, breaking receipt calculations.
+
+### Purchase Code (Business Customers Only)
+
+**RRA requires a 6-character purchase code for B2B sales (business customers).**
+
+The system automatically:
+- **For Business Customers** (is_company=✓): Shows a wizard to enter purchase code
+- **For Individual Customers** (is_company=blank): No purchase code required
+
+**How it works:**
+1. Create a sale with a **Business Customer** (marked as Company in Odoo)
+2. Confirm the sale → **Purchase Code wizard** appears
+3. Enter or let system auto-generate a 6-character code (e.g., `PO1234`)
+4. Code is sent to RRA with the receipt
+
+**Format:** Exactly 6 characters (alphanumeric, auto-padded with zeros if needed)
+
+---
 
 ### Tax Calculation Mode
 

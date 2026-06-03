@@ -730,3 +730,93 @@ See [Installation Guide](INSTALLATION.md) for setup steps.
 **Last Updated**: June 2026  
 **Module Version**: 3.0.5
 
+
+---
+
+## 💰 Pricing & Decimals
+
+### Q: Why does my receipt show whole numbers instead of decimals?
+
+**A:** Your RWF currency is configured with **0 decimal places**. This causes Odoo to round all prices to integers. You must set it to **2 decimal places minimum**.
+
+**Fix:**
+1. Go to **Accounting → Configuration → Currencies**
+2. Select **RWF**
+3. Set **Decimal Places** to **2**
+4. Recreate invoices
+
+This affects ALL financial calculations, not just receipts.
+
+---
+
+### Q: What's the difference between Inclusive and Exclusive pricing?
+
+**A:**
+- **Inclusive**: Price shown INCLUDES 18% tax (e.g., 30,000 RWF includes tax)
+- **Exclusive**: Price shown BEFORE tax is added (e.g., 30,000 RWF + 5,400 tax)
+
+Most Rwanda retailers use **Inclusive** pricing. Configure in **Settings → Companies → Price Type**.
+
+---
+
+## 🛍️ Business vs Individual Customers
+
+### Q: What's a Purchase Code and when do I need it?
+
+**A:** A **6-character Purchase Code** is:
+- **Required** for B2B sales (selling to businesses)
+- **Optional** for B2C sales (selling to individuals/consumers)
+
+RRA uses it to track orders between your business and the buyer's business.
+
+**How it works:**
+1. When you sell to a **Business Customer** (marked as Company in Odoo)
+2. A **Purchase Code wizard** appears
+3. Enter or let system auto-generate a code (e.g., `PO1234`)
+4. Code is sent to RRA with receipt
+
+For individual customers, purchase code is automatically left blank.
+
+---
+
+### Q: How does the system know if a customer is a business or individual?
+
+**A:** In Odoo, each customer record has an **"Is a Company"** checkbox:
+- ✅ Checked = Business customer → Purchase code required
+- ☐ Unchecked = Individual customer → Purchase code optional
+
+Check this in **Customers → Select customer → General Information** section.
+
+---
+
+## 📤 Imports & Purchases
+
+### Q: Why does "Fetch Imports" return no results?
+
+**A:** RRA only returns imports created **after** the `lastReqDt` (last request date). If that date is in the future or very old, you'll get no results.
+
+**Solution:**
+1. Go to **Settings → Companies**
+2. Find **Last Import Fetch** field
+3. Clear it or set to a past date (e.g., yesterday)
+4. Try fetching again
+
+Also check that RRA actually has imports for your TIN/branch.
+
+---
+
+## 🔄 Rounding & Calculations
+
+### Q: Why does the receipt show a different total than what I calculated?
+
+**A:** The system calculates totals in a specific order to match what was sent to RRA:
+
+1. **Calculate each line** (price × quantity - discount)
+2. **Round each line** to 2 decimals
+3. **Sum the rounded values** (NOT: round the sum)
+
+This order matters! `sum(round(items))` ≠ `round(sum(items))`
+
+If you see a small discrepancy (0.1-0.5 RWF), this is normal due to rounding order.
+
+---
