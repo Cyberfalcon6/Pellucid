@@ -97,7 +97,16 @@
             <t t-foreach="docs" t-as="doc">
                 <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.partner_id.lang">
                     <div class="page" style="font-family: 'Courier New', Courier, monospace; font-size: 12px; margin: 0 auto; width: 100%; color: #000;">
-                        <style>table,td,th{border:0!important;outline:0!important;}</style>
+                        <style>
+                            table, thead, tbody, tr, td, th {
+                                border: 0 !important;
+                                outline: 0 !important;
+                                border-spacing: 0 !important;
+                                border-collapse: collapse !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                            }
+                        </style>
 
                         <!-- Header / Company Info -->
                         <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
