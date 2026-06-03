@@ -275,7 +275,9 @@ class ResCompany(models.Model):
         for rec in self:
             if rec.ebm_mrc_no and len(rec.ebm_mrc_no.strip()) != 11:
                 raise ValidationError(
-                    f"MRC No must be exactly 11 characters (got {len(rec.ebm_mrc_no.strip())})."
+                    f"MRC No must be exactly 11 characters.\n"
+                    f"You entered {len(rec.ebm_mrc_no.strip())} characters: '{rec.ebm_mrc_no.strip()}'\n"
+                    f"Format example: STR00000060"
                 )
 
     @api.depends('ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_vsdc_url')

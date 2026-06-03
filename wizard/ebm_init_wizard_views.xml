@@ -30,7 +30,9 @@
                         <group>
                             <field name="vsdc_url" placeholder="http://localhost:8080"/>
                             <field name="environment"/>
-                            <field name="mrc_no" placeholder="Leave you use default from RRA"/>
+                            <field name="mrc_no"
+                                   placeholder="e.g. STR00000060 (exactly 11 chars, optional)"
+                                   maxlength="11"/>
                             <field name="sync_products"/>
                         </group>
                     </group>
