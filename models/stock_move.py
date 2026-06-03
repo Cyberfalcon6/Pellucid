@@ -108,7 +108,7 @@ class StockMove(models.Model):
         }]
 
         dt = self.date
-        ocrn_dt = dt.strftime('%Y%m%d%H%M%S') if dt else VSDCClient.now_dt()
+        ocrn_dt = dt.strftime('%Y%m%d') if dt else VSDCClient.format_date(fields.Datetime.now())
         
         # User details limits
         user_id_str = (self.env.user.login or 'system')[:20]
@@ -118,8 +118,8 @@ class StockMove(models.Model):
             'sarNo': self.id,
             'orgSarNo': 0,
             'regTyCd': 'M',
-            'custTin': '',
-            'custNm': '',
+            'custTin': None,
+            'custNm': None,
             'custBhfId': '00',
             'sarTyCd': sar_type,
             'ocrnDt': ocrn_dt,
