@@ -221,6 +221,19 @@
                                 <td style="text-align: left; font-weight: bold; font-size: 14px;">TOTAL</td>
                                 <td style="text-align: right; font-weight: bold; font-size: 14px;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
+
+
+
+
+                            <!--For testing where the rounding is happening-->
+                             <tr>
+                                <td style="text-align: left; font-weight: bold; font-size: 10px;">Total directly without rounding</td>
+                                <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="total_amount" /></td>
+                            </tr>
+
+
+
+
                             <tr t-if="total_a != 0">
                                 <td style="text-align: left;">TOTAL A-EX</td>
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_a)" /></td>
@@ -467,12 +480,24 @@
                         <t t-set="total_d" t-value="ebm_t['taxable']['D']"/>
                         <t t-set="total_tax" t-value="ebm_t['total_tax']"/>
                         <t t-set="total_amount" t-value="ebm_t['total_amount']"/>
+                        <t t-set="non_rounded_total" t-value="ebm_t['total_amount']"></t>
 
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left; font-weight: bold; font-size: 10px;">TOTAL</td>
                                 <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="'{0:,.2f}'.format(sign * total_amount)" /></td>
                             </tr>
+
+
+
+                            <!--For testing where the rounding is happening-->
+                             <tr>
+                                <td style="text-align: left; font-weight: bold; font-size: 10px;">Total directly without rounding</td>
+                                <td style="text-align: right; font-weight: bold; font-size: 10px;"><t t-esc="non_rounded_total" /></td>
+                            </tr>
+
+
+
                             <tr t-if="total_a != 0">
                                 <td style="text-align: left;">TOTAL A-EX</td>
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_a)" /></td>

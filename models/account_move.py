@@ -585,14 +585,21 @@ class AccountMove(models.Model):
             tax_ty = 'D' if not self.company_id.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
             ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
             ebm_rate_d = Decimal(str(ebm_rate))
+            qty = Decimal(str(line.quantity))
+            price_unit_d = Decimal(str(line.price_unit))
+            discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
+            discount_pct_d = Decimal(str(discount_pct))
 
-            # Match _build_sale_payload logic exactly:
-            # For each line, calculate taxable & tax, ROUND EACH, then sum the ROUNDED values
+            # Match _build_sale_payload logic EXACTLY:
+            # Calculate fresh from price_unit × qty, apply discount, then round
+            prc_r = _q(price_unit_d)
+            sply_r = _q(price_unit_d * qty)
+            dc_r = _q(Decimal(str(sply_r)) * discount_pct_d / Decimal('100'))
+            taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
+
             if self.company_id.ebm_price_type == 'inclusive':
-                taxbl_r = _q(line.price_total)
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if ebm_rate else 0.0
             else:
-                taxbl_r = _q(line.price_subtotal)
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100')) if ebm_rate else 0.0
 
             _logger.info(f"[EBM AUDIT] Line {line.id}: {line.product_id.name}, qty={line.quantity}, "
