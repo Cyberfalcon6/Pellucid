@@ -78,12 +78,12 @@ class StockScrap(models.Model):
             tot_r = round(tot_cost + tot_cost * (tax_rt / 100.0), 2)
             tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
             taxbl_r = round(tot_r - tax_r, 2)
-            prc_r = round(tot_r / qty, 6) if qty else 0.0
+            prc_r = round(tot_r / qty, 2) if qty else 0.0
         else:
             taxbl_r = round(tot_cost, 2)
             tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
             tot_r = round(taxbl_r + tax_r, 2)
-            prc_r = round(tot_r / qty, 6) if qty else 0.0
+            prc_r = round(tot_r / qty, 2) if qty else 0.0
 
         item_list = [{
             'itemSeq': 1,
@@ -190,7 +190,7 @@ class StockInventoryAdjustment(models.Model):
             taxbl_r = round(unit_cost * loss_qty, 2)
             tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
             tot_r = round(taxbl_r + tax_r, 2)
-            prc_r = round(tot_r / loss_qty, 6) if loss_qty else 0.0
+            prc_r = round(tot_r / loss_qty, 2) if loss_qty else 0.0
 
             item_list.append({
                 'itemSeq': seq,
