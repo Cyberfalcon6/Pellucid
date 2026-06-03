@@ -179,14 +179,14 @@ class EbmImportInbox(models.Model):
 
     # ─── RRA Confirmation ─────────────────────────────────────────────────────
 
-    def action_confirm_import(self):
-        """Call /imports/updateImportItems to register this import item with our branch."""
+    def _send_import_decision_to_rra(self, status_code):
+        """Internal method to send approve/reject decision to RRA via /imports/updateImportItems."""
         self.ensure_one()
         if self.rra_confirmed:
-            raise UserError('This import has already been confirmed with RRA.')
+            raise UserError('This import has already been decided (approved or rejected) with RRA.')
         if not self.product_id:
             raise UserError(
-                'Please map this import item to an Odoo product before confirming with RRA. '
+                'Please map this import item to an Odoo product before deciding. '
                 'Use "Receive into Stock" to assign a product first.'
             )
 
@@ -208,7 +208,7 @@ class EbmImportInbox(models.Model):
             'hsCd': self.hscode or '',
             'itemClCd': item_cls_cd,
             'itemCd': item_cd,
-            'imptItemSttsCd': '2',  # 2 = Waiting/Acknowledged (taxpayer's role — "I have received these goods")
+            'imptItemSttsCd': status_code,  # 3=Approve, 4=Reject
             'modrNm': user.name[:60],
             'modrId': user.login[:20],
         }
@@ -216,53 +216,65 @@ class EbmImportInbox(models.Model):
         try:
             client.update_import_item(payload)
         except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(f'RRA Confirmation failed: {e}') from e
+            raise UserError(f'RRA Decision failed: {e}') from e
+
+        # Determine status label
+        status_label = 'Approved ✅' if status_code == '3' else 'Rejected ❌'
+        status_desc = 'Approved' if status_code == '3' else 'Rejected'
 
         self.write({
             'rra_confirmed': True,
-            'status': 'confirmed',
-            'impt_item_stts_cd': '2',
+            'status': status_desc.lower(),
+            'impt_item_stts_cd': status_code,
         })
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': 'Sent to RRA',
-                'message': 'Import acknowledged with RRA (status: Waiting). RRA will set it to Approved after review.',
+                'title': f'Import {status_label}',
+                'message': f'Sent decision to RRA: {status_label}',
                 'type': 'success',
                 'sticky': False,
             },
         }
 
+    def action_approve_import(self):
+        """Approve the import with RRA (status 3)."""
+        return self._send_import_decision_to_rra('3')
+
+    def action_reject_import(self):
+        """Reject/cancel the import with RRA (status 4)."""
+        return self._send_import_decision_to_rra('4')
+
     @api.model
-    def action_confirm_all(self):
-        """Batch-confirm selected imports with RRA (list action)."""
+    def action_approve_all(self):
+        """Batch-approve selected imports with RRA (list action)."""
         records = self.browse(self.env.context.get('active_ids', []))
-        to_confirm = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
-        if not to_confirm:
+        to_approve = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
+        if not to_approve:
             return {
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
-                'params': {'title': 'Nothing to confirm',
-                           'message': 'All selected imports are already confirmed or ignored.',
+                'params': {'title': 'Nothing to approve',
+                           'message': 'All selected imports are already decided or ignored.',
                            'type': 'info', 'sticky': False},
             }
 
-        confirmed, errors = 0, []
-        for rec in to_confirm:
+        approved, errors = 0, []
+        for rec in to_approve:
             try:
-                rec.action_confirm_import()
-                confirmed += 1
+                rec.action_approve_import()
+                approved += 1
             except Exception as e:
                 errors.append(f'[{rec.declaration_no}] {e}')
 
-        msg = f'{confirmed} import(s) confirmed with RRA.'
+        msg = f'{approved} import(s) approved with RRA.'
         if errors:
             msg += '\nFailed: ' + ' | '.join(errors[:5])
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {'title': 'RRA Confirmation', 'message': msg,
+            'params': {'title': 'RRA Approvals', 'message': msg,
                        'type': 'success' if not errors else 'warning', 'sticky': bool(errors)},
         }
 
