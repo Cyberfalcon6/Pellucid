@@ -438,12 +438,12 @@ class PosOrder(models.Model):
                     "Please ensure you use the 'Refund' button in the POS to select a valid, synced original transaction."
                 )
 
-        # prcOrdCd: mandatory for business customers, empty for individuals (per RRA spec)
+        # prcOrdCd: mandatory for business customers, null for individuals (per RRA spec)
         is_business = self.partner_id.is_company if self.partner_id else False
         if is_business and self.ebm_purchase_code:
             prc_code = self.ebm_purchase_code.replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
         else:
-            prc_code = ''
+            prc_code = None
 
         payload = {
             'taxprNm': company.name or '',
