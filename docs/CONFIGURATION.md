@@ -66,10 +66,12 @@ Currency Subunit: Santime
 
 The **MRC No** field stores your device's registration number assigned by RRA:
 
-- **What it is**: Unique identifier for your VSDC device registration
+- **What it is**: Unique identifier for your VSDC device registration (exactly 11 characters)
+- **Format**: 11 alphanumeric characters (e.g., `STR00000060`)
 - **Who assigns it**: RRA (during initialization)
 - **Can you change it**: NO — it's permanent for that device serial
 - **What happens if you change it in Odoo**: RRA will reject it and return error 902
+- **Validation**: System enforces exactly 11 characters (frontend and backend)
 
 **During Initialization:**
 1. Odoo sends device serial to RRA

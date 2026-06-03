@@ -119,3 +119,25 @@ All notable changes to the RRA EBM Connector are documented here.
 - **Receipt Totals**: sum(round(items)) ≠ round(sum(items))
 - **Device MRC**: Permanently assigned by RRA, cannot be changed
 
+
+---
+
+## [Patch] - MRC No Validation
+
+### 🐛 Fixed: MRC No Field Validation
+
+**Issue:** MRC No field accepted any length; user had to submit form to get error
+
+**Fix:** Added dual validation:
+- **Frontend**: maxlength="11" prevents typing beyond limit
+- **Backend**: @api.constrains validates exactly 11 characters
+- **UX**: Clear placeholder showing format and requirement
+
+**Format:** Exactly 11 characters (e.g., `STR00000060`)
+
+**Files Updated:**
+- `wizard/ebm_init_wizard.py` - Added constraint
+- `wizard/ebm_init_wizard_views.xml` - Added maxlength and better placeholder
+- `models/res_company.py` - Enhanced error message
+- `docs/CONFIGURATION.md` - Documented format requirement
+
