@@ -75,6 +75,7 @@
                                     icon="fa-plug"
                                     invisible="not ebm_enabled"
                                     help="Ping the VSDC to confirm it is reachable before starting a sales session."/>
+                            <newline/>
                             <field name="ebm_vat_registered" widget="boolean_toggle"/>
                             <field name="ebm_training_mode" widget="boolean_toggle"/>
                             <field name="ebm_cis_version"/>
