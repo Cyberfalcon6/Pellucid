@@ -62,6 +62,28 @@ Currency Subunit: Santime
 
 ❌ **DO NOT use 0 decimal places** — this causes all prices to round to integers, breaking receipt calculations.
 
+### MRC Number (Machine Registration Certificate)
+
+The **MRC No** field stores your device's registration number assigned by RRA:
+
+- **What it is**: Unique identifier for your VSDC device registration
+- **Who assigns it**: RRA (during initialization)
+- **Can you change it**: NO — it's permanent for that device serial
+- **What happens if you change it in Odoo**: RRA will reject it and return error 902
+
+**During Initialization:**
+1. Odoo sends device serial to RRA
+2. RRA returns MRC number (e.g., `STR00000060`)
+3. Odoo stores it in the **MRC No** field
+4. If you try to re-initialize with a different MRC, RRA returns error 902
+
+**If you see error 902:**
+- DO NOT try to change the MRC
+- Either accept the original MRC or get a new device
+- See TROUBLESHOOTING → Error 902 for solutions
+
+---
+
 ### Purchase Code (Business Customers Only)
 
 **RRA requires a 6-character purchase code for B2B sales (business customers).**

@@ -820,3 +820,70 @@ This order matters! `sum(round(items))` ≠ `round(sum(items))`
 If you see a small discrepancy (0.1-0.5 RWF), this is normal due to rounding order.
 
 ---
+
+## 🔐 Device Registration & MRC
+
+### Q: What is the MRC No and can I change it?
+
+**A:** **MRC No** (Machine Registration Certificate Number) is:
+- Assigned BY RRA when you initialize your device
+- Permanently tied to your device serial number
+- Cannot be changed once assigned
+- Example: `STR00000060`
+
+**You CANNOT:**
+- Change it manually in Odoo
+- Re-initialize with a different MRC
+- Override it with a new value
+
+**If you need a different MRC:**
+- Get a new VSDC device with a different serial number
+- Initialize the new device with Odoo
+- RRA will assign a new MRC for the new device
+
+---
+
+### Q: Why did initialization fail with error 902?
+
+**A:** Error 902 means: **"This device is already initialized with RRA"**
+
+**This happens when:**
+1. You already initialized this device before
+2. RRA has it registered in their system
+3. You try to initialize again
+
+**Solution:**
+- **Option 1**: Accept the current MRC (recommended) — it's already correct
+- **Option 2**: Get a new device serial from RRA and initialize that instead
+- **Option 3**: Contact RRA to un-initialize the old device
+
+**Important:** Odoo PREVENTS accidental MRC overwrites when error 902 occurs. Your existing configuration is safe!
+
+---
+
+### Q: My MRC in Odoo is different from what RRA sent. What do I do?
+
+**A:** This shouldn't happen, but if it does:
+
+1. **Check the MRC field in Odoo:**
+   - Go to **Settings → Companies**
+   - Look at **MRC No** field
+   - Note what's there
+
+2. **Check what RRA has:**
+   - Look at recent sales responses from RRA
+   - Check the `mrcNo` field in responses
+   - This is the MRC RRA thinks you have
+
+3. **If they differ:**
+   - Go back to **Settings → Companies**
+   - Change **MRC No** to match what RRA returned
+   - Click **Save**
+   - Do NOT try to initialize again
+
+4. **If it keeps happening:**
+   - Contact RRA support
+   - Provide both numbers
+   - Ask which one is correct in their system
+
+---

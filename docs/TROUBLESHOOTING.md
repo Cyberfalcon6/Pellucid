@@ -901,3 +901,52 @@ This is typically a system configuration issue. If you see this:
 Contact your system admin if this persists.
 
 ---
+
+### Error 902: Device Already Initialized
+
+**Error Message:**
+```
+Device is already initialized with RRA.
+
+Message: This device is installed
+
+Action: Verify that your MRC No matches what RRA has registered.
+If different, contact RRA to un-initialize or use a new device serial.
+```
+
+**What This Means:**
+- Your VSDC device (by serial number) is already registered with RRA
+- You cannot re-initialize the same device with a different MRC number
+- The MRC is permanently tied to that device serial + TIN combination
+
+**Why This Happens:**
+1. You already initialized this device with RRA before
+2. RRA assigned an MRC number (e.g., `STR00000060`)
+3. You try to initialize again (either with same or different MRC)
+4. RRA rejects it because device is already installed
+
+**How to Fix:**
+
+**Option A: Accept the Original MRC (Recommended)**
+1. Go to **Settings → Companies**
+2. Check **MRC No** field — this is what RRA has registered
+3. Leave it as is
+4. Don't try to initialize again
+5. Everything works now ✅
+
+**Option B: Use a Different Device**
+1. Get a new VSDC device with a **different Serial Number** from RRA
+2. Go to **Settings → Companies**
+3. Change **Device Serial** to the new one
+4. Clear **MRC No** field
+5. Click **Save**
+6. Try **Initialize** again
+7. RRA will assign a new MRC for this device ✅
+
+**Option C: Contact RRA**
+- Ask RRA to **un-initialize** the old device
+- Then you can initialize again (usually requires device return)
+
+**Important:** Odoo **automatically prevents overwriting** the MRC when error 902 occurs, so your existing configuration stays consistent with RRA. This is by design!
+
+---
