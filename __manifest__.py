@@ -51,6 +51,7 @@
         'views/report_ebm_daily.xml',
         'wizard/ebm_plu_report_wizard_views.xml',
         'wizard/ebm_purchase_code_wizard_views.xml',
+        'wizard/ebm_vat_migration_wizard_views.xml',
         'views/report_ebm_plu.xml',
         'views/report_ebm_closing_stock.xml',
         'wizard/ebm_closing_stock_report_wizard_views.xml',

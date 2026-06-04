@@ -357,6 +357,12 @@ class EbmQueue(models.Model):
     def _mark_failed(self, error_msg):
         """Increment retry counter or mark as dead if max retries exceeded."""
         new_count = self.retry_count + 1
+
+        # If purchase code error (881-884), clear it so user can re-enter
+        is_purchase_code_error = any(code in error_msg for code in ['881', '882', '883', '884'])
+        if is_purchase_code_error and self.move_id:
+            self.move_id.sudo().write({'ebm_purchase_code': False})
+
         if new_count >= MAX_RETRIES:
             self.write({'status': 'dead', 'retry_count': new_count,
                         'last_error': error_msg})
@@ -401,8 +407,8 @@ class EbmQueue(models.Model):
                 **vals,
                 'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
                 'ebm_sdc_id':         rcpt.get('sdcId', ''),
-                'ebm_mrc_no':         rcpt.get('mrcNo', ''),
             }
+            # Never use response MRC — invoice MRC must be the configured MRC at send time only
             # Write-once duplicate-send guard: stamp the Odoo invoice name on first send.
             if not self.move_id.ebm_first_sent_ref:
                 move_vals['ebm_first_sent_ref'] = self.move_id.name

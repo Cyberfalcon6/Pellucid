@@ -481,8 +481,7 @@ class PosOrder(models.Model):
             cust_tin = ''
         cust_phone = ((self.partner_id.phone or '') if self.partner_id else '').strip()
 
-        # Top-level custTin: TIN if present, else last 9 digits of phone (drop leading zero) —
-        # mirrors account_move._build_sale_payload exactly.
+        # Top-level custTin (for VSDC lookup): can be TIN or phone-derived value per spec
         if cust_tin:
             top_cust_tin = cust_tin
         elif cust_phone:
