@@ -6,7 +6,7 @@ Enable automated receipt signing, invoice compliance, and stock synchronization 
 
 ---
 
-## ✨ Key Features
+## Key Features
 
 - **Real-time POS Receipt Signing** — Digital signatures and VSDC validation at checkout
 - **Multi-format Receipt Support** — 80mm thermal, 58mm thermal, and A4 invoice formats
@@ -20,12 +20,12 @@ Enable automated receipt signing, invoice compliance, and stock synchronization 
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Installation
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/rra_ebm_connector.git
+git clone https://github.com/cyberfalcon6/rra_ebm_connector.git
 
 # Navigate to Odoo addons directory
 cd /opt/odoo-stack/custom_addons
@@ -48,7 +48,7 @@ Go to **Settings → EBM Initialization Wizard**
 
 ---
 
-## 📖 Documentation
+## Documentation
 
 - **[Installation Guide](INSTALLATION.md)** — Complete setup instructions
 - **[User Guide](USER_GUIDE.md)** — How to use for different roles
@@ -58,20 +58,20 @@ Go to **Settings → EBM Initialization Wizard**
 
 ---
 
-## 🔒 License & Security
+## License & Security
 
 This software is **proprietary and confidential**. 
 
 - **Licensed under**: Custom EBM Connector License
 - **Copyright**: Your Company Name © 2026
 - **License Activation**: Required on first use
-- **Support**: contact@yourcompany.com
+- **Support**: contact@iconsult.rw
 
 See [Security & Licensing](../SECURITY_LICENSING.md) for full details.
 
 ---
 
-## 📋 Requirements
+## Requirements
 
 - **Odoo**: Version 19.0+
 - **Python**: 3.8+
@@ -81,18 +81,18 @@ See [Security & Licensing](../SECURITY_LICENSING.md) for full details.
 
 ---
 
-## 🆘 Support
+## Support
 
 | Issue | Contact |
 |-------|---------|
-| Technical Support | support@yourcompany.com |
-| License Issues | license@yourcompany.com |
+| Technical Support | support@iconsult.rw |
+| License Issues | license@iconsult.rw |
 | RRA Integration | rra-support@rra.gov.rw |
-| Bugs/Features | issues@yourcompany.com |
+| Bugs/Features | issues@iconsult.rw |
 
 ---
 
-## 📦 Version
+## Version
 
 **Current**: 3.0.5  
 **Last Updated**: June 2026  
@@ -102,7 +102,7 @@ See [Changelog](../CHANGELOG.md) for version history.
 
 ---
 
-## 🎯 What's Next?
+## What's Next?
 
 1. Read the [Installation Guide](INSTALLATION.md)
 2. Follow the [User Guide](USER_GUIDE.md) for your role

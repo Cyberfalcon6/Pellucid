@@ -59,7 +59,9 @@
                             class="btn-primary" invisible="picking_id or status == 'ignored'"/>
                     <button name="action_convert_to_bill" string="Create Vendor Bill" type="object"
                             class="btn-secondary" invisible="move_id or status == 'ignored'"/>
-                    <button name="action_confirm_with_rra" string="Confirm with RRA" type="object"
+                    <button name="action_approve_purchase" string="Approve with RRA" type="object"
+                            class="btn-secondary" invisible="rra_confirmed or status == 'ignored'"/>
+                    <button name="action_reject_purchase" string="Reject with RRA" type="object"
                             class="btn-secondary" invisible="rra_confirmed or status == 'ignored'"/>
                     <button name="action_mark_ignored" string="Mark Ignored" type="object"
                             invisible="status == 'ignored'"/>
@@ -135,12 +137,12 @@
     </record>
 
     <record id="action_ebm_confirm_all_purchases" model="ir.actions.server">
-        <field name="name">Confirm All with RRA</field>
+        <field name="name">Approve All with RRA</field>
         <field name="model_id" ref="model_ebm_purchase_inbox"/>
         <field name="binding_model_id" ref="model_ebm_purchase_inbox"/>
         <field name="binding_view_types">list</field>
         <field name="state">code</field>
-        <field name="code">model.action_confirm_all()</field>
+        <field name="code">model.action_approve_all()</field>
     </record>
 
     <!-- ── Window Action ─────────────────────────────────────────────────── -->

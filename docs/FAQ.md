@@ -4,15 +4,15 @@ Quick answers to common questions about using the RRA EBM Connector.
 
 ---
 
-## 💳 POS & Sales Questions
+## POS & Sales Questions
 
 ### Q: Why does POS show "this.config is undefined" error or employee error?
 
 **A:** You (or the user) don't have a proper Employee record set up in Odoo.
 
 **This only happens if:**
-- ❌ No Employee record exists for your user account
-- ❌ Employee record exists but **POS Role** field is blank
+- No Employee record exists for your user account
+- Employee record exists but **POS Role** field is blank
 
 **Why does admin work but other users don't?**
 Admin accounts typically have all records pre-configured. Regular users need to be set up first.
@@ -64,10 +64,10 @@ Waiters help with order-taking; cashiers handle payment collection.
 **A:** Receipt wasn't immediately signed by VSDC (offline or network timeout).
 
 **What happens:**
-- ✅ Receipt still prints
-- ⏳ Shows "PENDING" status
-- ✅ Auto-signs when VSDC comes back online
-- ✅ No data loss
+- Receipt still prints
+- Shows "PENDING" status
+- Auto-signs when VSDC comes back online
+- No data loss
 
 **To sign immediately:**
 1. Check if VSDC is online
@@ -100,10 +100,10 @@ See [Troubleshooting](TROUBLESHOOTING.md#receipt-amount-is-wrong) for detailed d
 **A:** Yes! POS continues working even if VSDC is offline.
 
 **What happens:**
-- ✅ You can process sales normally
-- ⏳ Receipts print as "PENDING" (unsigned)
-- 📡 When VSDC comes back online, receipts auto-sign
-- ✅ No data loss
+- You can process sales normally
+- Receipts print as "PENDING" (unsigned)
+- When VSDC comes back online, receipts auto-sign
+- No data loss
 
 You can manually sync pending receipts: **Settings → RRA EBM Connector → Sync → Sync All Pending**
 
@@ -174,7 +174,7 @@ See [Troubleshooting](TROUBLESHOOTING.md#pos-session-wont-close) for more detail
 
 ---
 
-## 📋 Invoice & Accounting Questions
+## Invoice & Accounting Questions
 
 ### Q: How do I create an invoice from an RRA import?
 
@@ -284,7 +284,7 @@ Common fixes:
 
 ---
 
-## 🔐 License & Activation Questions
+## License & Activation Questions
 
 ### Q: How do I activate the license?
 
@@ -294,21 +294,21 @@ Common fixes:
 3. Paste your license key
 4. Click **Activate**
 
-Status should show: "✅ Active" with expiry date.
+Status should show: "Active" with expiry date.
 
 If activation fails:
 - Check internet connection
 - Verify license key is exact (no extra spaces)
-- Contact: license@yourcompany.com
+- Contact: info@iconsult.rw
 
 ---
 
 ### Q: What happens when my license expires?
 
 **A:** 
-- ⏳ System allows **7-day grace period** after expiry
-- 🔴 After grace period, system locks
-- ✅ Renewal is instant (just activate new key)
+- System allows **7-day grace period** after expiry
+- After grace period, system locks
+- Renewal is instant (just activate new key)
 
 **To renew:**
 1. Go to **License Management**
@@ -332,21 +332,21 @@ Each license is tied to a specific company **TIN** (Tax ID).
 
 ---
 
-## 🌐 VSDC & Connection Questions
+## VSDC & Connection Questions
 
 ### Q: What does "VSDC Connection" mean?
 
 **A:** VSDC = Verification Server, Device Code (Rwanda Revenue Authority's signing service)
 
 **What it does:**
-- ✅ Signs your receipts digitally
-- ✅ Validates all transactions
-- ✅ Maintains audit trail for RRA
+- Signs your receipts digitally
+- Validates all transactions
+- Maintains audit trail for RRA
 
 **If offline:**
-- ✅ POS still works
-- ⏳ Receipts marked "PENDING"
-- ✅ Auto-sign when back online
+- POS still works
+- Receipts marked "PENDING"
+- Auto-sign when back online
 
 ---
 
@@ -355,8 +355,8 @@ Each license is tied to a specific company **TIN** (Tax ID).
 **A:**
 1. Go to **Settings → RRA EBM Connector Dashboard**
 2. Look for **VSDC Connection** status
-   - 🟢 Green = Online
-   - 🔴 Red = Offline
+   - Green = Online
+   - Red = Offline
 
 Or click **Test Connection** for detailed status.
 
@@ -389,7 +389,7 @@ You can see: **Settings → EBM Dashboard → Last Heartbeat**
 
 ---
 
-## 👥 User & Permission Questions
+## User & Permission Questions
 
 ### Q: How do I change a user's role?
 
@@ -451,7 +451,7 @@ See [Troubleshooting](TROUBLESHOOTING.md#user-cant-access-ebm-features) for deta
 
 ---
 
-## 🛍️ Product & Inventory Questions
+## Product & Inventory Questions
 
 ### Q: What's an EBM Tax Type (A, B, C, D)?
 
@@ -526,7 +526,7 @@ Both adjustments report to RRA, creating audit trail.
 
 ---
 
-## 💾 Backup & Data Questions
+## Backup & Data Questions
 
 ### Q: Is my data backed up?
 
@@ -570,7 +570,7 @@ Check configuration:
 
 ---
 
-## 🐛 Technical Questions
+## Technical Questions
 
 ### Q: Can I access POS from my phone/tablet?
 
@@ -590,9 +590,9 @@ Check configuration:
 **A:** POS continues working!
 
 **What happens:**
-- ✅ You can process sales
-- ⏳ Receipts print as "PENDING"
-- 📡 When internet returns:
+- You can process sales
+- Receipts print as "PENDING"
+- When internet returns:
   - Receipts auto-sign
   - No data loss
   - Full audit trail maintained
@@ -625,17 +625,17 @@ Check configuration:
 
 ---
 
-## 📞 Support Questions
+## Support Questions
 
 ### Q: Who do I contact for help?
 
 **A:**
 | Issue | Contact |
 |-------|---------|
-| Technical issues | support@yourcompany.com |
-| License questions | license@yourcompany.com |
+| Technical issues | support@iconsult.rw |
+| License questions | license@iconsult.rw |
 | RRA integration | rra-support@rra.gov.rw |
-| Feature requests | features@yourcompany.com |
+| Feature requests | features@iconsult.rw |
 
 ---
 
@@ -662,7 +662,7 @@ Check configuration:
 
 ---
 
-## 🎓 Training Questions
+## Training Questions
 
 ### Q: Is there training available?
 
@@ -693,7 +693,7 @@ See [Installation Guide](INSTALLATION.md) for setup steps.
 
 ---
 
-## 📚 Documentation Questions
+## Documentation Questions
 
 ### Q: Where do I find the full documentation?
 
@@ -723,7 +723,7 @@ See [Installation Guide](INSTALLATION.md) for setup steps.
 1. Check [Troubleshooting](TROUBLESHOOTING.md) for issue-specific help
 2. Check [User Guide](USER_GUIDE.md) for step-by-step instructions
 3. Check [Configuration](CONFIGURATION.md) for setup details
-4. Contact support: support@yourcompany.com
+4. Contact support: support@iconsult.rw
 
 ---
 
@@ -733,7 +733,7 @@ See [Installation Guide](INSTALLATION.md) for setup steps.
 
 ---
 
-## 💰 Pricing & Decimals
+## Pricing & Decimals
 
 ### Q: Why does my receipt show whole numbers instead of decimals?
 
@@ -759,7 +759,7 @@ Most Rwanda retailers use **Inclusive** pricing. Configure in **Settings → Com
 
 ---
 
-## 🛍️ Business vs Individual Customers
+## Business vs Individual Customers
 
 ### Q: What's a Purchase Code and when do I need it?
 
@@ -782,14 +782,14 @@ For individual customers, purchase code is automatically left blank.
 ### Q: How does the system know if a customer is a business or individual?
 
 **A:** In Odoo, each customer record has an **"Is a Company"** checkbox:
-- ✅ Checked = Business customer → Purchase code required
-- ☐ Unchecked = Individual customer → Purchase code optional
+- Checked = Business customer → Purchase code required
+- Unchecked = Individual customer → Purchase code optional
 
 Check this in **Customers → Select customer → General Information** section.
 
 ---
 
-## 📤 Imports & Purchases
+## Imports & Purchases
 
 ### Q: Why does "Fetch Imports" return no results?
 
@@ -805,7 +805,7 @@ Also check that RRA actually has imports for your TIN/branch.
 
 ---
 
-## 🔄 Rounding & Calculations
+## Rounding & Calculations
 
 ### Q: Why does the receipt show a different total than what I calculated?
 
@@ -821,7 +821,7 @@ If you see a small discrepancy (0.1-0.5 RWF), this is normal due to rounding ord
 
 ---
 
-## 🔐 Device Registration & MRC
+## Device Registration & MRC
 
 ### Q: What is the MRC No and can I change it?
 

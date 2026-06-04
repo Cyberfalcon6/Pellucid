@@ -5,7 +5,7 @@ This document outlines the structure for comprehensive documentation of the RRA 
 
 ---
 
-## 📚 Documentation Sections
+## Documentation Sections
 
 ### 1. **README.md** (Entry Point)
 - What is RRA EBM Connector?
@@ -265,7 +265,7 @@ This document outlines the structure for comprehensive documentation of the RRA 
 
 ---
 
-## 📋 Documentation Files Layout
+## Documentation Files Layout
 
 ```
 rra_ebm_connector/
@@ -298,7 +298,7 @@ rra_ebm_connector/
 
 ---
 
-## 📌 Content Guidelines
+## Content Guidelines
 
 ### For Each Section:
 1. **Start with a summary** - 2-3 lines on what this section covers
@@ -315,14 +315,14 @@ rra_ebm_connector/
 - Use **bullet points** for lists
 - Add **callout boxes** for important notes
   ```
-  ⚠️ WARNING: ...
-  💡 TIP: ...
-  ℹ️ INFO: ...
+  WARNING: ...
+  TIP: ...
+  INFO: ...
   ```
 
 ---
 
-## 🎯 Priority Order
+## Priority Order
 
 **Phase 1 (Must-have):**
 - README.md
@@ -347,7 +347,7 @@ rra_ebm_connector/
 
 ---
 
-## ✅ Quality Checklist
+## Quality Checklist
 
 Before publishing each doc:
 - [ ] Grammar & spelling checked
@@ -361,14 +361,14 @@ Before publishing each doc:
 
 ---
 
-## 🚀 Next Steps
+## Next Steps
 
 1. **Create docs/ directory** (if not exists)
 2. **Start with Phase 1** (README, INSTALLATION, USER_GUIDE)
 3. **Use this structure as template**
 4. **Fill in section by section**
 5. **Get team review** before publishing
-6. **Host on**: GitHub Wiki, ReadTheDocs, or docs.yourcompany.com
+6. **Host on**: GitHub Wiki, ReadTheDocs, or docs.iconsult.rw
 
 ---
 
