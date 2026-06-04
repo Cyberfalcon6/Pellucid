@@ -72,6 +72,10 @@ EBM_RESPONSE_CODES = {
     '801': 'Invalid Operation',
     '802': 'Duplicate Receipt',
     '803': 'Invalid Signature',
+    '881': 'Purchase Code is mandatory (B2B customer)',
+    '882': 'Purchase Code is invalid (not found on RRA)',
+    '883': 'Purchase Code already used in another transaction',
+    '884': 'Invalid Customer TIN (does not match purchase code)',
     '900': 'Unknown Error',
     '902': 'Already Registered',
 }

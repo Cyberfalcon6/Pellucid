@@ -201,13 +201,9 @@ class AccountMove(models.Model):
         for move in self:
             if move.move_type == 'entry':
                 continue
-            # POS-generated invoices skip all pre-post EBM checks — the POS flow already ran them
-            if move.move_type in ('out_invoice', 'out_refund') and move._pos_source_order():
-                continue
             company = move.company_id
-            if company.ebm_enabled and company.ebm_initialized and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund'):
-                move._check_vsdc_reachable()
-            if company.ebm_enabled and company.ebm_enforce_purchase_code and move.move_type in ('out_invoice', 'out_receipt'):
+            # Check purchase code BEFORE skipping POS invoices (B2B customers need it regardless of source)
+            if company.ebm_enabled and company.ebm_enforce_purchase_code and move.move_type in ('out_invoice', 'out_refund'):
                 if move._is_ebm_b2b_customer() and not move.ebm_purchase_code:
                     return {
                         'name': 'EBM Purchase Code Required',
@@ -217,6 +213,11 @@ class AccountMove(models.Model):
                         'target': 'new',
                         'context': {'default_move_id': move.id},
                     }
+            # POS-generated invoices skip other EBM checks — the POS flow already ran them
+            if move.move_type in ('out_invoice', 'out_refund') and move._pos_source_order():
+                continue
+            if company.ebm_enabled and company.ebm_initialized and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund'):
+                move._check_vsdc_reachable()
             if company.ebm_enabled and company.ebm_initialized:
                 move._check_ebm_stock_availability()
 
@@ -301,6 +302,13 @@ class AccountMove(models.Model):
             return
         company = self.company_id
 
+        # Validate MRC is configured — every invoice must have an MRC
+        if not company.ebm_mrc_no:
+            raise UserError(
+                f'Company "{company.name}" does not have an MRC (Machine Registration Code) configured. '
+                'Please set the MRC in the company settings before submitting invoices to EBM.'
+            )
+
         if not self.ebm_invoice_no:
             sales_ty = self.ebm_sales_ty_cd or company.ebm_default_sales_ty_cd or 'N'
             is_refund = self.move_type in ('out_refund', 'in_refund')
@@ -369,7 +377,11 @@ class AccountMove(models.Model):
             operation=operation, ref=self.name,
             payload=payload, move=self, company=company,
         )
-        self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+        self.write({
+            'ebm_status': 'queued',
+            'ebm_queue_id': queue_item.id,
+            'ebm_mrc_no': company.ebm_mrc_no or '',
+        })
         return queue_item
 
     @api.depends('ebm_payment_method_id', 'ebm_payment_method_id.code')
@@ -554,8 +566,7 @@ class AccountMove(models.Model):
             cust_tin = ''
         cust_phone = (self.partner_id.phone or '').strip()
 
-        # Top-level custTin accepts any 9-digit identifier:
-        # use TIN if present, otherwise fall back to last 9 digits of phone (drop leading zero).
+        # Top-level custTin (for VSDC lookup): can be TIN or phone-derived value per spec
         if cust_tin:
             top_cust_tin = cust_tin
         elif cust_phone:

@@ -71,7 +71,7 @@ class ProductTemplate(models.Model):
     )
     ebm_tax_ty_id = fields.Many2one(
         'ebm.code', string='EBM Tax Type',
-        domain=[('code_class', '=', '04')],
+        domain="[('code_class', '=', '04')]",
         help='A=Exempt, B=Standard 18%, C=Zero, D=Non-Taxable',
     )
     ebm_tax_ty_cd = fields.Char(
@@ -214,6 +214,33 @@ class ProductTemplate(models.Model):
             self._auto_assign_ebm_item_cd()
         return res
 
+    # ─── Restrict tax type for non-VAT companies ──────────────────────────────
+
+    @api.onchange('ebm_tax_ty_id')
+    def _onchange_ebm_tax_ty_id(self):
+        """Restrict tax type to D only when company is non-VAT registered."""
+        company = self.env.company
+        if not company.ebm_vat_registered:
+            # Get the 'D' tax type code
+            tax_d = self.env['ebm.code'].search([('code_class', '=', '04'), ('code', '=', 'D')], limit=1)
+            if self.ebm_tax_ty_id and self.ebm_tax_ty_id != tax_d:
+                # Force it to D if user tries to select something else
+                self.ebm_tax_ty_id = tax_d
+                return {
+                    'warning': {
+                        'title': 'Non-VAT Company',
+                        'message': 'This company is not VAT registered. Only tax type D (Non-Taxable) is allowed.',
+                    }
+                }
+
+    def _get_ebm_tax_ty_domain(self):
+        """Get the domain for tax type field based on VAT registration status."""
+        domain = [('code_class', '=', '04')]
+        if not self.env.company.ebm_vat_registered:
+            # Only allow tax type D for non-VAT companies
+            domain.append(('code', '=', 'D'))
+        return domain
+
     # ─── Register item with EBM ───────────────────────────────────────────────
 
     def action_register_ebm_item(self):
@@ -255,6 +282,9 @@ class ProductTemplate(models.Model):
                             'Please select one from the EBM tab.')
         if not self.ebm_item_ty_cd:
             raise UserError(f'Product "{self.name}" has no EBM Product Type set.')
+        if not self.list_price or self.list_price <= 0:
+            raise UserError(f'Product "{self.name}" has an invalid price. '
+                            'Please set a selling price greater than 0 before registering to EBM.')
 
         # ── Pre-flight: Detect generic parent codes rejected by RRA ──────────
         # RRA's server returns HTTP 500 (→ error 896) when a level-4 (8-digit)

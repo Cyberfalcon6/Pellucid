@@ -7,12 +7,12 @@
             <form string="B2B EBM Purchase Code Required">
                 <group>
                     <div class="alert alert-warning" role="alert">
-                        This is a B2B sale. RRA requires a valid Purchase Code (obtained via SMS by the buyer) to prevent TIN misuse.
+                        This is a B2B sale. Enter the purchase code provided by the customer.
                     </div>
                 </group>
                 <group>
                     <field name="move_id" invisible="1"/>
-                    <field name="ebm_purchase_code" />
+                    <field name="ebm_purchase_code" placeholder="6-character code"/>
                 </group>
                 <footer>
                     <button name="action_confirm" string="Confirm Invoice" type="object" class="btn-primary"/>
