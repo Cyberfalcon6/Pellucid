@@ -4,7 +4,7 @@ Solutions to common problems and error messages in the RRA EBM Connector.
 
 ---
 
-## 🔴 Critical Issues
+## Critical Issues
 
 ### POS Session Won't Open: "this.config is undefined" or Employee Error
 
@@ -81,9 +81,9 @@ One of these is missing:
 ### VSDC Connection Offline
 
 **Symptoms:**
-- ✅ POS still works
-- ⏳ Receipts print as "PENDING"
-- 🔴 EBM Dashboard shows "Offline" (red)
+- POS still works
+- Receipts print as "PENDING"
+- EBM Dashboard shows "Offline" (red)
 
 **Causes:**
 1. Internet connection lost
@@ -123,9 +123,9 @@ ping vsdc.rra.gov.rw
 4. Wait 30-60 seconds
 
 **When Back Online:**
-- ✅ EBM Dashboard shows "Online" (green)
-- ✅ All pending receipts auto-sign
-- ✅ No data loss
+- EBM Dashboard shows "Online" (green)
+- All pending receipts auto-sign
+- No data loss
 
 ---
 
@@ -156,7 +156,7 @@ ping vsdc.rra.gov.rw
 **If Activation Fails:**
 - [ ] Check internet connection
 - [ ] Verify license key matches your company TIN
-- [ ] Contact: license@yourcompany.com
+- [ ] Contact: license@iconsult.rw
 
 **Grace Period:**
 - System allows **7 days** after expiry before full lock
@@ -164,7 +164,7 @@ ping vsdc.rra.gov.rw
 
 ---
 
-## ⚠️ POS & Receipt Issues
+## POS & Receipt Issues
 
 ### Receipt Shows "PENDING" Instead of Signed
 
@@ -363,7 +363,7 @@ Action: Amount is CORRECT
 
 ---
 
-## 📱 Invoice & Accounting Issues
+## Invoice & Accounting Issues
 
 ### Invoice Shows Wrong Tax Breakdown
 
@@ -502,7 +502,7 @@ Action: Amount is CORRECT
 
 ---
 
-## 📊 Queue & Sync Issues
+## Queue & Sync Issues
 
 ### Queue Shows "Processing" for Hours
 
@@ -581,7 +581,7 @@ Action: Amount is CORRECT
 
 ---
 
-## 🔐 Permission & Access Issues
+## Permission & Access Issues
 
 ### User Can't Access EBM Features
 
@@ -677,7 +677,7 @@ Action: Amount is CORRECT
 
 ---
 
-## 💻 System & Database Issues
+## System & Database Issues
 
 ### Database Migration Failed
 
@@ -749,9 +749,9 @@ tail -f /var/log/odoo/odoo.log
 
 ---
 
-## 📞 When to Contact Support
+## When to Contact Support
 
-**Contact support@yourcompany.com if:**
+**Contact support@iconsult.rw if:**
 - [ ] You've tried all solutions above
 - [ ] Error persists after 2-3 attempts
 - [ ] Issue blocks all transactions
@@ -774,12 +774,12 @@ tail -f /var/log/odoo/odoo.log
 
 ---
 
-## 🆘 Emergency Recovery
+## Emergency Recovery
 
 ### System Locked (License Expired)
 
 **Temporary Access:**
-1. Contact license@yourcompany.com
+1. Contact license@iconsult.rw
 2. Request **emergency temporary key**
 3. Renew full license immediately
 
@@ -803,7 +803,7 @@ tail -f /var/log/odoo/odoo.log
 
 ---
 
-## 📄 Receipt & Calculation Issues
+## Receipt & Calculation Issues
 
 ### Receipt Shows Wrong Totals (Missing Decimals)
 
@@ -827,7 +827,7 @@ Currency **Decimal Places** is set to **0** instead of **2**. This causes Odoo t
    - **Decimal Places**: from `0` → to `2`
 4. Click **Save**
 5. Recreate the invoice
-6. Receipt will now show correct decimals ✅
+6. Receipt will now show correct decimals
 
 **Why This Happens:**
 - Odoo stores prices rounded to the nearest unit specified by Decimal Places
@@ -873,7 +873,7 @@ The `lastReqDt` (last request date) is set to a future time or an old time where
 
 ---
 
-## 🔗 RRA API Issues
+## RRA API Issues
 
 ### Error 910: Request Parameter Error (ocrnDt or custTin)
 

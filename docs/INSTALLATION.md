@@ -4,7 +4,7 @@ Complete step-by-step instructions to install and configure the RRA EBM Connecto
 
 ---
 
-## 📋 Prerequisites
+## Prerequisites
 
 Before installation, verify you have:
 
@@ -21,7 +21,7 @@ Before installation, verify you have:
 
 ---
 
-## 🔧 Step 1: Clone & Install Module
+## Step 1: Clone & Install Module
 
 ### Via Git (Recommended)
 
@@ -30,7 +30,7 @@ Before installation, verify you have:
 cd /opt/odoo-stack/custom_addons
 
 # Clone the repository
-git clone https://github.com/yourusername/rra_ebm_connector.git
+git clone https://github.com/cyberfalcon6/rra_ebm_connector.git
 
 # Verify the structure
 ls -la rra_ebm_connector/
@@ -64,7 +64,7 @@ If not using Git:
 
 ---
 
-## 🚀 Step 2: Restart Odoo & Update Apps
+## Step 2: Restart Odoo & Update Apps
 
 ```bash
 # Restart Odoo server
@@ -75,7 +75,7 @@ docker-compose restart odoo
 
 ---
 
-## 📦 Step 3: Install in Odoo UI
+## Step 3: Install in Odoo UI
 
 1. Open Odoo at `https://your-odoo-instance.com`
 2. Go to **Apps**
@@ -87,7 +87,7 @@ docker-compose restart odoo
 
 ---
 
-## ⚙️ Step 4: Initial Configuration
+## Step 4: Initial Configuration
 
 ### A. Create an EBM User (Optional but Recommended)
 
@@ -120,14 +120,14 @@ docker-compose restart odoo
 
 **Expected output:**
 ```
-✅ EBM Initialized Successfully
+EBM Initialized Successfully
 Status: Ready for use
 VSDC Connection: Online
 ```
 
 ---
 
-## ✅ Step 5: Verification Checklist
+## Step 5: Verification Checklist
 
 After installation, verify everything works:
 
@@ -178,7 +178,7 @@ Verify:
 
 ---
 
-## 🔐 Step 6: License Activation
+## Step 6: License Activation
 
 Your system requires a valid license to operate.
 
@@ -196,14 +196,14 @@ Or through the UI:
 
 **Expected output:**
 ```
-✅ License activated
+License activated
 Valid until: 2027-06-02
 Status: Active
 ```
 
 ---
 
-## 🐛 Troubleshooting Installation
+## Troubleshooting Installation
 
 ### Issue: Module Not Found
 **Solution:**
@@ -238,12 +238,12 @@ sudo systemctl restart odoo
 # Renew license
 python manage.py activate_license NEW_LICENSE_KEY --days 365
 
-# Or contact: license@yourcompany.com
+# Or contact: license@iconsult.rw
 ```
 
 ---
 
-## 📊 Post-Installation Setup (Optional)
+## Post-Installation Setup (Optional)
 
 ### Enable Advanced Features
 
@@ -265,7 +265,7 @@ python manage.py activate_license NEW_LICENSE_KEY --days 365
 
 ---
 
-## ✨ You're Ready!
+## You're Ready!
 
 Your RRA EBM Connector is installed and configured.
 
@@ -276,13 +276,13 @@ Your RRA EBM Connector is installed and configured.
 4. Check [Troubleshooting](../TROUBLESHOOTING.md) if issues arise
 
 ### Support:
-- **Technical Issues**: support@yourcompany.com
+- **Technical Issues**: support@iconsult.rw
 - **RRA Integration**: rra-support@rra.gov.rw
 - **Documentation**: See [FAQ](../FAQ.md)
 
 ---
 
-## 🔄 Updating the Module
+## Updating the Module
 
 To update to a newer version:
 
