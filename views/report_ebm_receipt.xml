@@ -702,7 +702,7 @@
                                         INVOICE NO : <t t-esc="o.ebm_invoice_no or o.name"/>
                                     </div>
                                     <div style="border: 1px solid black; padding: 8px; margin-bottom: 6px;">
-                                        ORIGINAL INV NO : <t t-esc="o.reversed_entry_id.ebm_invoice_no or o.reversed_entry_id.name or o.ref or ''"/>
+                                        REF. NORMAL RECEIPT#: <t t-esc="o.reversed_entry_id.ebm_invoice_no or o.reversed_entry_id.name or o.ref or ''"/>
                                     </div>
                                     <div style="border: 1px solid black; padding: 8px;">
                                         Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/>

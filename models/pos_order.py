@@ -494,11 +494,10 @@ class PosOrder(models.Model):
         if cust_phone:
             payload['custMblNo'] = cust_phone
 
-        # Refund reason: use the order's ebm_refund_reason if set — mirrors account_move.
-        # POS refunds must always carry a reason code; default to '04' (Wasted/Other) only if
-        # none was collected yet (e.g. order processed before the dialog was introduced).
         if is_refund:
-            payload['rfdRsnCd'] = self.ebm_refund_reason or '04'
+            if not self.ebm_refund_reason:
+                raise UserError("Refund reason is required. Please set the EBM refund reason before processing this refund.")
+            payload['rfdRsnCd'] = self.ebm_refund_reason
 
         # receipt sub-object — mirrors account_move._build_sale_payload receipt block exactly.
         co = company
@@ -594,8 +593,8 @@ class PosOrder(models.Model):
         # queue item may have been built with the default '04'. If the user
         # selected a different reason, cancel and re-enqueue with the real one.
         if order.amount_total < 0:
-            queued_refund_reason = queued_payload.get('rfdRsnCd', '04')
-            current_refund_reason = order.ebm_refund_reason or '04'
+            queued_refund_reason = queued_payload.get('rfdRsnCd')
+            current_refund_reason = order.ebm_refund_reason
             if queued_refund_reason != current_refund_reason:
                 if queue_item:
                     queue_item.write({'status': 'cancelled'})
@@ -661,6 +660,7 @@ class PosOrder(models.Model):
             'ebm_sdc_id':          order.ebm_sdc_id or order.company_id.ebm_sdc_id or '',
             'ebm_mrc_no':          order.ebm_mrc_no or order.company_id.ebm_mrc_no or '',
             'ebm_qr_url':          qr_content,
+            'ebm_orig_rcpt_no':    order.ebm_orig_rcpt_no or '',
             'ebm_sales_ty_cd':     order.ebm_sales_ty_cd or 'N',
             'ebm_rcpt_ty':         'REFUND' if order.amount_total < 0 else 'SALE',
             # Tax totals computed server-side and stored on the order

@@ -20,11 +20,11 @@
 
                 <separator string="Products to Migrate"/>
                 <field name="product_line_ids" readonly="0">
-                    <tree editable="bottom">
-                        <field name="product_name" readonly="1" string="Product"/>
+                    <list editable="bottom">
+                        <field name="product_id" readonly="1" string="Product"/>
                         <field name="current_tax_type" readonly="1" string="Current Type"/>
                         <field name="new_tax_type" string="New Tax Type" required="1"/>
-                    </tree>
+                    </list>
                 </field>
 
                 <footer>

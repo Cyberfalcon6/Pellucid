@@ -578,7 +578,11 @@ class AccountMove(models.Model):
         payload['custTin'] = top_cust_tin
         if cust_phone:
             payload['custMblNo'] = cust_phone
-        if is_refund or sales_ty == 'C':
+        if is_refund:
+            if not self.ebm_refund_reason:
+                raise UserError("Refund reason is required. Please set the EBM refund reason before processing this refund.")
+            payload['rfdRsnCd'] = self.ebm_refund_reason
+        elif sales_ty == 'C':
             payload['rfdRsnCd'] = self.ebm_refund_reason or '06'
 
         # receipt sub-object: company display info + customer identifiers for the VSDC receipt.

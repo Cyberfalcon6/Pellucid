@@ -116,16 +116,21 @@
                                 <t t-esc="order.company.name" />
                             </div>
                             <div class="ebm-text-center">
-                                <t t-esc="order.company.street or order.company.city or 'Rwanda'" />
-                            </div>
-                            <div class="ebm-text-center">TIN:
-                                <t t-esc="order.company.vat or order.company.ebm_tin or ''" />
+                                <t t-esc="(order.company.street || '') + (order.company.street and order.company.city ? ', ' : '') + (order.company.city || '')" />
                             </div>
                             <t t-if="order.company.phone">
                                 <div class="ebm-text-center">Tel:
                                     <t t-esc="order.company.phone" />
                                 </div>
                             </t>
+                            <t t-if="order.company.email">
+                                <div class="ebm-text-center">Email:
+                                    <t t-esc="order.company.email" />
+                                </div>
+                            </t>
+                            <div class="ebm-text-center">TIN:
+                                <t t-esc="order.company.vat or order.company.ebm_tin or ''" />
+                            </div>
                             <t t-if="receipt_type_label">
                                 <div class="ebm-text-center ebm-bold" style="margin-top: 4px;">
                                     <t t-esc="receipt_type_label" />
@@ -218,6 +223,10 @@
                         </div>
                         <div class="ebm-dashed" />
                     </t>
+                    <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px;">
+                        <span>TOTAL</span>
+                        <span><t t-esc="formatEbmAmount(sumEbmCents(order.ebm_taxbl_amt_a, order.ebm_taxbl_amt_b, order.ebm_taxbl_amt_c, order.ebm_taxbl_amt_d))" /></span>
+                    </div>
                     <t t-if="order.ebm_taxbl_amt_a != 0">
                         <div class="d-flex justify-content-between">
                             <span>TOTAL A-EX</span>
@@ -244,13 +253,9 @@
                             <span><t t-esc="formatEbmAmount(order.ebm_taxbl_amt_d || 0)" /></span>
                         </div>
                     </t>
-                    <div class="d-flex justify-content-between" style="font-size: 14px; margin-top: 4px;">
+                    <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
                         <span>TOTAL TAX</span>
                         <span><t t-esc="formatEbmAmount(sumEbmCents(order.ebm_tax_amt_a, order.ebm_tax_amt_b, order.ebm_tax_amt_c, order.ebm_tax_amt_d))" /></span>
-                    </div>
-                    <div class="d-flex justify-content-between ebm-bold" style="font-size: 14px; margin-top: 4px;">
-                        <span>TOTAL</span>
-                        <span><t t-esc="formatEbmAmount(sumEbmCents(order.ebm_taxbl_amt_a, order.ebm_taxbl_amt_b, order.ebm_taxbl_amt_c, order.ebm_taxbl_amt_d))" /></span>
                     </div>
 
                     <div class="ebm-dashed" />
@@ -396,6 +401,18 @@
                         <t t-esc="currentOrder.ebm_sales_ty_cd === 'T' ? 'Training' : currentOrder.ebm_sales_ty_cd === 'P' ? 'Proforma' : 'Normal'" />
                     </span>
                 </button>
+                <t t-if="currentOrder.amount_total and currentOrder.amount_total &lt; 0">
+                    <button class="button btn btn-secondary btn-lg w-100 w-md-50 lh-lg"
+                        t-att-class="{ 'highlight active text-action': !currentOrder.ebm_refund_reason }"
+                        t-on-click="() => this.openRefundReasonDialog()">
+                        <i class="fa fa-undo me-2" />
+                        <span>Refund Reason</span>
+                        <span class="ms-2" t-if="currentOrder.ebm_refund_reason">
+                            <t t-esc="this.getRefundReasonLabel(currentOrder.ebm_refund_reason)" />
+                        </span>
+                        <span class="ms-2 text-danger" t-else="">Required</span>
+                    </button>
+                </t>
             </t>
         </xpath>
     </t>

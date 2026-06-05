@@ -50,6 +50,7 @@ class StockPicking(models.Model):
     def _compute_ebm_delivery_blocked(self):
         for picking in self:
             if (picking.picking_type_code == 'outgoing'
+                    and not picking.pos_order_id
                     and picking.sale_id
                     and picking.company_id.ebm_enabled
                     and picking.company_id.ebm_initialized):
@@ -70,7 +71,8 @@ class StockPicking(models.Model):
 
             # RRA Spec: Sales deliveries must have invoice sent to RRA in advance
             # (Purchases/stock-in do not require RRA invoice)
-            if picking.picking_type_code == 'outgoing':
+            # POS pickings are exempt — EBM is handled directly by the POS order sync.
+            if picking.picking_type_code == 'outgoing' and not picking.pos_order_id:
                 # Check 1: Link to SO with confirmed invoice
                 if picking.sale_id:
                     sent = picking.sale_id.invoice_ids.filtered(
@@ -126,7 +128,8 @@ class StockPicking(models.Model):
             return
 
         # RRA Spec: Sales deliveries must have invoice sent before queueing
-        if self.picking_type_code == 'outgoing':
+        # POS pickings are exempt — EBM handled by POS order sync.
+        if self.picking_type_code == 'outgoing' and not self.pos_order_id:
             invoice = self.ebm_invoice_id or (self.sale_id.invoice_ids.filtered(
                 lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
             ) if self.sale_id else None)
