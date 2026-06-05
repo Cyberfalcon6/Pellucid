@@ -58,6 +58,8 @@ class EbmRefundReasonDialog extends Component {
     static components = { Dialog };
     static props = {
         close: Function,
+        onConfirm: { type: Function, optional: true },
+        onCancel:  { type: Function, optional: true },
     };
 
     static REFUND_REASONS = [
@@ -77,8 +79,7 @@ class EbmRefundReasonDialog extends Component {
     ];
 
     setup() {
-        // Default to '04' (Wasted) — same neutral default used server-side fallback.
-        this.state = useState({ reason: '04' });
+        this.state = useState({ reason: null });
         this.reasons = EbmRefundReasonDialog.REFUND_REASONS;
     }
 
@@ -87,11 +88,13 @@ class EbmRefundReasonDialog extends Component {
     }
 
     confirm() {
+        if (this.props.onConfirm) this.props.onConfirm(this.state.reason);
         this.props.close({ confirmed: true, payload: { reason: this.state.reason } });
     }
 
     cancel() {
-        this.props.close({ confirmed: false, payload: { reason: '04' } });
+        if (this.props.onCancel) this.props.onCancel();
+        this.props.close({ confirmed: false, payload: {} });
     }
 }
 
@@ -133,6 +136,32 @@ patch(PosOrder.prototype, {
 });
 
 patch(PaymentScreen.prototype, {
+    async openRefundReasonDialog() {
+        const order = this.currentOrder;
+        if (!order) return;
+
+        const reason = await new Promise((resolve) => {
+            this.dialog.add(EbmRefundReasonDialog, {
+                onConfirm: (code) => resolve(code),
+                onCancel:  ()     => resolve(null),
+            });
+        });
+
+        if (!reason) return;
+
+        order.ebm_refund_reason = reason;
+        if (typeof order.id === 'number') {
+            await this.pos.orm.write('pos.order', [order.id], {
+                ebm_refund_reason: reason,
+            });
+        }
+    },
+
+    getRefundReasonLabel(code) {
+        const found = EbmRefundReasonDialog.REFUND_REASONS.find(r => r.code === code);
+        return found ? found.label : code;
+    },
+
     async openReceiptTypeDialog() {
         const order = this.currentOrder;
         if (!order) return;
@@ -201,7 +230,9 @@ patch(OrderPaymentValidation.prototype, {
             const order = this.order;
             if (!order) return result;
 
-            // ── B2B Purchase Code gate ────────────────────────────────────────
+            const isRefund = (order.amount_total || 0) < 0;
+
+            // ── B2B Purchase Code gate (normal sales + refunds) ───────────────
             if (company.ebm_enforce_purchase_code) {
                 const partner = order.get_partner();
                 if (this._ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
@@ -210,32 +241,26 @@ patch(OrderPaymentValidation.prototype, {
                         { partnerName: partner.name }
                     );
                     if (!confirmed || !payload.code) {
-                        // User cancelled — do not block order (it's already saved),
-                        // but warn; code will be missing from VSDC payload.
-                        console.warn("[EBM] B2B Purchase Code was not provided. VSDC may reject with error 881.");
-                    } else {
-                        order.ebm_purchase_code = payload.code.trim();
-                        // Persist to the server record so the queue picks it up
-                        await this.pos.orm.write('pos.order', [order.id], {
-                            ebm_purchase_code: order.ebm_purchase_code,
-                        });
-                        console.log("[EBM] Purchase Code saved:", order.ebm_purchase_code);
+                        throw new Error("Purchase code is required for business customers. Please provide the EBM purchase code before proceeding.");
                     }
+                    order.ebm_purchase_code = payload.code.trim();
+                    await this.pos.orm.write('pos.order', [order.id], {
+                        ebm_purchase_code: order.ebm_purchase_code,
+                    });
+                    console.log("[EBM] Purchase Code saved:", order.ebm_purchase_code);
                 }
             }
 
             // ── Refund Reason gate ────────────────────────────────────────────
-            // Mirrors the ebm_refund_reason Selection field on account.move credit notes.
-            // The cashier selects the reason; process_ebm_sync detects the mismatch with
-            // the initial '04' default and re-enqueues with the correct rfdRsnCd.
-            const isRefund = (order.amount_total || 0) < 0;
             if (isRefund && !order.ebm_refund_reason) {
                 const { confirmed: rConfirmed, payload: rPayload } = await this.pos.dialog.add(
                     EbmRefundReasonDialog,
                     {}
                 );
-                const selectedReason = (rConfirmed && rPayload.reason) ? rPayload.reason : '04';
-                order.ebm_refund_reason = selectedReason;
+                if (!rConfirmed || !rPayload.reason) {
+                    throw new Error("Refund reason is required. Please select a refund reason before proceeding.");
+                }
+                order.ebm_refund_reason = rPayload.reason;
                 if (typeof order.id === 'number') {
                     await this.pos.orm.write('pos.order', [order.id], {
                         ebm_refund_reason: order.ebm_refund_reason,
@@ -271,6 +296,7 @@ patch(OrderPaymentValidation.prototype, {
             if (data && data.ebm_status === "sent") {
                 order.ebm_status         = "sent";
                 order.ebm_rcpt_no        = data.ebm_rcpt_no;
+                order.ebm_orig_rcpt_no   = data.ebm_orig_rcpt_no;
                 order.ebm_intrl_data     = data.ebm_intrl_data;
                 order.ebm_rcpt_sign      = data.ebm_rcpt_sign;
                 order.ebm_qr_url         = data.ebm_qr_url;
@@ -381,7 +407,12 @@ patch(OrderReceipt.prototype, {
         if (Number.isNaN(value)) {
             return "0.00";
         }
-        return value.toFixed(2);
+        const [int, dec] = value.toFixed(2).split(".");
+        return int.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + dec;
+    },
+
+    sumEbmCents(...amounts) {
+        return amounts.reduce((acc, v) => acc + (Number(v) || 0), 0);
     },
 
     getPhoneTin(phone) {
