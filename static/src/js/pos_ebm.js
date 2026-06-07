@@ -10,6 +10,18 @@ import { Component, useState, useRef, reactive } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 
 /**
+ * Returns true if the POS partner qualifies as a B2B customer for EBM purposes:
+ * a company partner OR any partner with a valid 9-digit Rwandan TIN (not 999999999).
+ * Mirrors the server-side _is_ebm_b2b_customer() / _ebmIsB2BPartner logic.
+ */
+function _ebmIsB2BPartner(partner) {
+    if (!partner) return false;
+    const vat = (partner.vat || '').trim();
+    const isBiz = partner.is_company || (vat.length === 9 && /^\d{9}$/.test(vat));
+    return isBiz && vat !== '999999999';
+}
+
+/**
  * ─────────────────────────────────────────────────────────────
  *  EBM: B2B Purchase Code Dialog
  *
@@ -25,6 +37,8 @@ class EbmPurchaseCodeDialog extends Component {
     static props = {
         partnerName: String,
         close: Function,
+        onConfirm: { type: Function, optional: true },
+        onCancel:  { type: Function, optional: true },
     };
 
     setup() {
@@ -33,11 +47,13 @@ class EbmPurchaseCodeDialog extends Component {
     }
 
     confirm() {
-        this.props.close({ confirmed: true, payload: { code: this.state.code } });
+        if (this.props.onConfirm) this.props.onConfirm(this.state.code.trim());
+        this.props.close();
     }
 
     cancel() {
-        this.props.close({ confirmed: false, payload: { code: "" } });
+        if (this.props.onCancel) this.props.onCancel();
+        this.props.close();
     }
 }
 
@@ -136,6 +152,40 @@ patch(PosOrder.prototype, {
 });
 
 patch(PaymentScreen.prototype, {
+    /**
+     * Purchase-code enforcement gate — runs BEFORE the order is committed.
+     * Returning early (without calling super) aborts the entire validation.
+     *
+     * This is the correct hook for blocking: afterOrderValidation fires AFTER
+     * finalizeValidation has already committed the order, so throwing there
+     * never actually prevents the order from going through.
+     */
+    async validateOrder(isForceValidate) {
+        const order = this.currentOrder;
+        const company = this.pos.company;
+
+        if (company && company.ebm_enabled && order) {
+            const partner = order.get_partner();
+            if (_ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
+                const code = await new Promise((resolve) => {
+                    this.dialog.add(EbmPurchaseCodeDialog, {
+                        partnerName: partner.name,
+                        onConfirm: (c) => resolve(c),
+                        onCancel:  ()  => resolve(null),
+                    });
+                });
+                if (!code) {
+                    // User cancelled — do not proceed. The dialog closing is
+                    // sufficient feedback; the payment screen stays open.
+                    return;
+                }
+                order.ebm_purchase_code = code;
+            }
+        }
+
+        return super.validateOrder(isForceValidate);
+    },
+
     async openRefundReasonDialog() {
         const order = this.currentOrder;
         if (!order) return;
@@ -207,18 +257,6 @@ patch(PaymentScreen.prototype, {
  * ─────────────────────────────────────────────────────────────
  */
 patch(OrderPaymentValidation.prototype, {
-    /**
-     * Identify a B2B customer — mirrors the server-side _is_ebm_b2b_customer() logic.
-     * Returns true if the partner is a company OR has a valid 9-digit TIN
-     * that is NOT the generic B2C placeholder (999999999).
-     */
-    _ebmIsB2BPartner(partner) {
-        if (!partner) return false;
-        const vat = (partner.vat || '').trim();
-        const isBiz = partner.is_company || (vat.length === 9 && /^\d{9}$/.test(vat));
-        return isBiz && vat !== '999999999';
-    },
-
     async afterOrderValidation(...args) {
         // Run original first (handles printing, preparation display, etc.)
         const result = await super.afterOrderValidation(...args);
@@ -232,35 +270,28 @@ patch(OrderPaymentValidation.prototype, {
 
             const isRefund = (order.amount_total || 0) < 0;
 
-            // ── B2B Purchase Code gate (normal sales + refunds) ───────────────
-            if (company.ebm_enforce_purchase_code) {
-                const partner = order.get_partner();
-                if (this._ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
-                    const { confirmed, payload } = await this.pos.dialog.add(
-                        EbmPurchaseCodeDialog,
-                        { partnerName: partner.name }
-                    );
-                    if (!confirmed || !payload.code) {
-                        throw new Error("Purchase code is required for business customers. Please provide the EBM purchase code before proceeding.");
-                    }
-                    order.ebm_purchase_code = payload.code.trim();
-                    await this.pos.orm.write('pos.order', [order.id], {
-                        ebm_purchase_code: order.ebm_purchase_code,
-                    });
-                    console.log("[EBM] Purchase Code saved:", order.ebm_purchase_code);
-                }
+            // ── Persist purchase code to server now that the order has an integer ID ──
+            // The code was collected in validateOrder (before commit). By this point the
+            // order has been synced and has a real server ID, so we can write it.
+            if (order.ebm_purchase_code && typeof order.id === 'number') {
+                await this.pos.orm.write('pos.order', [order.id], {
+                    ebm_purchase_code: order.ebm_purchase_code,
+                });
+                console.log("[EBM] Purchase Code persisted to server:", order.ebm_purchase_code);
             }
 
             // ── Refund Reason gate ────────────────────────────────────────────
             if (isRefund && !order.ebm_refund_reason) {
-                const { confirmed: rConfirmed, payload: rPayload } = await this.pos.dialog.add(
-                    EbmRefundReasonDialog,
-                    {}
-                );
-                if (!rConfirmed || !rPayload.reason) {
+                const reason = await new Promise((resolve) => {
+                    this.pos.dialog.add(EbmRefundReasonDialog, {
+                        onConfirm: (code) => resolve(code),
+                        onCancel:  ()     => resolve(null),
+                    });
+                });
+                if (!reason) {
                     throw new Error("Refund reason is required. Please select a refund reason before proceeding.");
                 }
-                order.ebm_refund_reason = rPayload.reason;
+                order.ebm_refund_reason = reason;
                 if (typeof order.id === 'number') {
                     await this.pos.orm.write('pos.order', [order.id], {
                         ebm_refund_reason: order.ebm_refund_reason,
@@ -366,7 +397,7 @@ patch(PosStore.prototype, {
             const companyId = this.company.id;
             await this.orm.call("res.company", "action_vsdc_heartbeat", [[companyId]]);
             const rows = await this.orm.read("res.company", [companyId], ["ebm_vsdc_status"]);
-            const next = rows?.[0]?.ebm_vsdc_status || 'offline';
+            const next = rows?.[0]?.ebm_vsdc_status || 'unknown';
             this.ebmState.vsdcStatus = next;
 
             if (prev !== 'online' && next === 'online') {

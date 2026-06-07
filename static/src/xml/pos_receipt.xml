@@ -119,18 +119,12 @@
                                 <t t-esc="(order.company.street || '') + (order.company.street and order.company.city ? ', ' : '') + (order.company.city || '')" />
                             </div>
                             <t t-if="order.company.phone">
-                                <div class="ebm-text-center">Tel:
-                                    <t t-esc="order.company.phone" />
-                                </div>
+                                <div class="ebm-text-center">Tel: <t t-esc="order.company.phone" /></div>
                             </t>
                             <t t-if="order.company.email">
-                                <div class="ebm-text-center">Email:
-                                    <t t-esc="order.company.email" />
-                                </div>
+                                <div class="ebm-text-center">Email: <t t-esc="order.company.email" /></div>
                             </t>
-                            <div class="ebm-text-center">TIN:
-                                <t t-esc="order.company.vat or order.company.ebm_tin or ''" />
-                            </div>
+                            <div class="ebm-text-center">TIN: <t t-esc="order.company.vat or order.company.ebm_tin or ''" /></div>
                             <t t-if="receipt_type_label">
                                 <div class="ebm-text-center ebm-bold" style="margin-top: 4px;">
                                     <t t-esc="receipt_type_label" />
@@ -157,7 +151,7 @@
                         <div class="ebm-text-center ebm-bold">ORIGINAL SALES RECEIPT</div>
                         <div class="ebm-dashed" />
                     </t>
-                    <div class="ebm-text-center">Client:
+                    <div class="ebm-text-center">Client Name:
                         <t t-esc="order.partner_id ? order.partner_id.name || 'Walk-in Customer' : 'Walk-in Customer'" />
                     </div>
                     <t t-set="_vat"    t-value="order.partner_id and order.partner_id.vat ? order.partner_id.vat.trim() : ''"/>
@@ -197,7 +191,7 @@
                                 </span>
                                 <span class="ebm-item-total">
                                     <t t-esc="formatEbmAmount(order.amount_total &lt; 0 ? -Math.abs(line.price_subtotal_incl) : line.price_subtotal_incl)" />
-                                    <t t-esc="line.product_id.product_tmpl_id ? (line.product_id.product_tmpl_id.ebm_tax_ty_cd || 'B') : 'B'" />
+                                    <t t-esc="order.company.ebm_vat_registered ? (line.product_id.product_tmpl_id ? (line.product_id.product_tmpl_id.ebm_tax_ty_cd || 'B') : 'B') : 'D'" />
                                 </span>
                             </div>
                             <t t-if="line.discount and line.discount > 0">
@@ -249,7 +243,7 @@
                     </t>
                     <t t-if="order.ebm_taxbl_amt_d != 0">
                         <div class="d-flex justify-content-between">
-                            <span>TOTAL D-0%</span>
+                            <span>TOTAL D</span>
                             <span><t t-esc="formatEbmAmount(order.ebm_taxbl_amt_d || 0)" /></span>
                         </div>
                     </t>

@@ -230,7 +230,7 @@
                 <!-- Category D (0%) -->
                 <t t-if="order.ebm_taxbl_amt_d != 0">
                     <div class="d-flex justify-content-between">
-                        <span>TOTAL D-0%</span>
+                        <span>TOTAL D</span>
                         <span>
                             <t t-esc="formatCurrency(order.ebm_taxbl_amt_d)" />
                         </span>

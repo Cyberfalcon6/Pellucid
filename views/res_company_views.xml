@@ -75,8 +75,16 @@
                                     icon="fa-plug"
                                     invisible="not ebm_enabled"
                                     help="Ping the VSDC to confirm it is reachable before starting a sales session."/>
-                            <newline/>
-                            <field name="ebm_vat_registered" widget="boolean_toggle"/>
+                            <separator/>
+                            <field name="ebm_vat_registered" widget="boolean_toggle"
+                                   readonly="not ebm_allow_vat_toggle_for_testing"/>
+                            <div invisible="ebm_vat_registered">
+                                <button name="action_open_vat_migration_wizard" type="object"
+                                        string="Register for VAT"
+                                        class="btn-warning"
+                                        help="Open the VAT Registration Migration wizard to transition this company to VAT registered status and update product tax types."/>
+                            </div>
+                            <field name="ebm_allow_vat_toggle_for_testing" widget="boolean_toggle"/>
                             <field name="ebm_training_mode" widget="boolean_toggle"/>
                             <field name="ebm_cis_version"/>
                             <field name="ebm_opening_deposit"/>

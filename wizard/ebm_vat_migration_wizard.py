@@ -10,40 +10,51 @@ class EbmVatMigrationWizard(models.TransientModel):
     company_id = fields.Many2one('res.company', required=True)
     product_line_ids = fields.One2many('ebm.vat.migration.line', 'wizard_id', string='Products')
 
-    @api.model
-    def default_get(self, fields_list):
-        res = super().default_get(fields_list)
-        company = self.env.company
-
+    def _populate_lines(self):
+        """Create migration lines for all registered products with non-VAT tax type."""
+        non_vat_code_ids = self.env['ebm.code'].search([
+            ('code_class', '=', '04'),
+            ('code', 'in', ['D', '']),
+        ]).ids
         products = self.env['product.template'].search([
-            ('ebm_tax_ty_cd', 'in', ['D', False, '']),
             ('ebm_registered', '=', True),
+            '|',
+            ('ebm_tax_ty_id', '=', False),
+            ('ebm_tax_ty_id', 'in', non_vat_code_ids),
         ])
-
-        lines = []
         for product in products:
-            lines.append((0, 0, {
+            self.env['ebm.vat.migration.line'].create({
+                'wizard_id': self.id,
                 'product_id': product.id,
-                'current_tax_type': product.ebm_tax_ty_cd or 'D',
+                'current_tax_type': product.ebm_tax_ty_id.code or 'D',
                 'new_tax_type': 'B',
-            }))
-
-        res['product_line_ids'] = lines
-        res['company_id'] = company.id
-        return res
+            })
 
     def action_confirm(self):
         self.ensure_one()
 
-        for line in self.product_line_ids:
+        real_lines = self.product_line_ids.filtered('product_id')
+
+        for line in real_lines:
             if not line.new_tax_type:
                 raise UserError(
                     f'Product "{line.product_id.name}" does not have a tax type selected. '
                     'Please select a tax type for all products before proceeding.'
                 )
 
-        for line in self.product_line_ids:
-            line.product_id.ebm_tax_ty_cd = line.new_tax_type
+        if real_lines:
+            tax_code_map = {
+                rec.code: rec
+                for rec in self.env['ebm.code'].search([('code_class', '=', '04')])
+            }
+            for line in real_lines:
+                tax_rec = tax_code_map.get(line.new_tax_type)
+                if not tax_rec:
+                    raise UserError(
+                        f'Tax type code "{line.new_tax_type}" not found in EBM codes. '
+                        'Please check your EBM code configuration.'
+                    )
+                line.product_id.ebm_tax_ty_id = tax_rec
 
         self.company_id.ebm_vat_registered = True
 
@@ -53,7 +64,7 @@ class EbmVatMigrationWizard(models.TransientModel):
             'params': {
                 'title': 'VAT Registration Completed',
                 'message': f'Company "{self.company_id.name}" is now VAT registered. '
-                          f'{len(self.product_line_ids)} product(s) tax types have been updated.',
+                          f'{len(real_lines)} product(s) tax types have been updated.',
                 'type': 'success',
                 'sticky': False,
             }
@@ -65,23 +76,10 @@ class EbmVatMigrationLine(models.TransientModel):
     _description = 'EBM VAT Migration Line'
 
     wizard_id = fields.Many2one('ebm.vat.migration.wizard', required=True, ondelete='cascade')
-    product_id = fields.Many2one('product.template', required=True, string='Product', readonly=True)
+    product_id = fields.Many2one('product.template', string='Product', readonly=True)
     current_tax_type = fields.Char(string='Current Tax Type', readonly=True)
     new_tax_type = fields.Selection([
         ('A', 'A - Exempt (0%)'),
         ('B', 'B - Standard Rate (18% VAT)'),
         ('C', 'C - Zero Rated (0%)'),
-        ('D', 'D - Non-Taxable (0% - no VAT)'),
     ], string='New Tax Type', required=True)
-
-    @api.onchange('new_tax_type')
-    def _onchange_new_tax_type(self):
-        if self.new_tax_type == 'D' and self.wizard_id.company_id.ebm_vat_registered:
-            self.new_tax_type = 'B'
-            return {
-                'warning': {
-                    'title': 'Tax Type D Not Allowed',
-                    'message': 'Type D (Non-Taxable) is only for non-VAT companies. '
-                              'Setting to B (Standard 18% VAT) instead.',
-                }
-            }

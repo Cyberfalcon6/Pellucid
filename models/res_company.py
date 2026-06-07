@@ -185,6 +185,15 @@ class ResCompany(models.Model):
     })
 
     def write(self, vals):
+        if 'ebm_vat_registered' in vals and not vals['ebm_vat_registered']:
+            for rec in self:
+                if not rec.ebm_allow_vat_toggle_for_testing and rec.ebm_vat_registered:
+                    raise ValidationError(
+                        'Once registered as VAT registered, you cannot revert to non-VAT registered. '
+                        'This is a permanent status change for RRA compliance.\n\n'
+                        'If you need to test VAT/non-VAT scenarios, enable '
+                        '"Allow VAT Toggle (Testing Only)" in the company settings.'
+                    )
         if not self.env.context.get('_bypass_ebm_counter_validation'):
             counter_changes = {k: v for k, v in vals.items() if k in self._EBM_COUNTER_FIELDS}
             if counter_changes:
@@ -291,47 +300,19 @@ class ResCompany(models.Model):
                     f"Format example: STR00000060"
                 )
 
-    @api.onchange('ebm_vat_registered')
-    def _onchange_ebm_vat_registered(self):
-        """Trigger migration wizard when transitioning to VAT registered (unless in testing mode)."""
-        # Skip wizard if testing mode is enabled
-        if self.ebm_allow_vat_toggle_for_testing:
-            return
-
-        if self.ebm_vat_registered:
-            # Check if this is a transition (from False to True)
-            original = self.env['res.company'].browse(self.id)
-            if original.exists() and not original.ebm_vat_registered:
-                # Trigger the migration wizard
-                return {
-                    'type': 'ir.actions.act_window',
-                    'name': 'VAT Registration Migration',
-                    'res_model': 'ebm.vat.migration.wizard',
-                    'view_mode': 'form',
-                    'target': 'new',
-                    'context': {'default_company_id': self.id},
-                }
-
-    @api.constrains('ebm_vat_registered')
-    def _check_ebm_vat_registered_no_revert(self):
-        """Once VAT registered, cannot revert to non-VAT registered (unless testing mode enabled)."""
-        for rec in self:
-            # Skip constraint if testing mode is enabled
-            if rec.ebm_allow_vat_toggle_for_testing:
-                continue
-
-            if not rec.ebm_vat_registered:
-                # Check if this company was previously VAT registered
-                original = self.env['res.company'].browse(rec.id)
-                if original.exists():
-                    original.refresh()
-                    if original.ebm_vat_registered and not rec.ebm_vat_registered:
-                        raise ValidationError(
-                            'Once registered as VAT registered, you cannot revert to non-VAT registered. '
-                            'This is a permanent status change for RRA compliance.\n\n'
-                            'If you need to test VAT/non-VAT scenarios, enable '
-                            '"Allow VAT Toggle (Testing Only)" in the company settings.'
-                        )
+    def action_open_vat_migration_wizard(self):
+        """Pre-create the wizard with lines so the form edits a real record."""
+        self.ensure_one()
+        wizard = self.env['ebm.vat.migration.wizard'].create({'company_id': self.id})
+        wizard._populate_lines()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'VAT Registration Migration',
+            'res_model': 'ebm.vat.migration.wizard',
+            'res_id': wizard.id,
+            'view_mode': 'form',
+            'target': 'new',
+        }
 
     @api.depends('ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_vsdc_url')
     def _compute_ebm_status(self):
