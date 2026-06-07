@@ -167,7 +167,7 @@
                             <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         </t>
                        
-                        <div style="text-align: center;">Client: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
+                        <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
                         <t t-set="ph_digits" t-value="''.join(c for c in (doc.partner_id.phone or '') if c.isdigit())"/>
@@ -195,7 +195,7 @@
                                         <t t-esc="line.quantity" />x&#160;&#160;&#160;<t t-esc="'{0:,.2f}'.format(line.price_unit)" />
                                     </td>
                                     <td style="text-align: right; padding-bottom: 3px; white-space: nowrap;">
-                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'" />
+                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if doc.company_id.ebm_vat_registered else 'D')" />
                                     </td>
                                 </tr>
                                 <t t-if="line.discount">
@@ -248,7 +248,7 @@
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_c)" /></td>
                             </tr>
                             <tr t-if="total_d != 0">
-                                <td style="text-align: left;">TOTAL D-0%</td>
+                                <td style="text-align: left;">TOTAL D</td>
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_d)" /></td>
                             </tr>
                             <tr>
@@ -420,16 +420,16 @@
                             <div style="text-align: center; font-weight: bold;">ORIGINAL SALES RECEIPT</div>
                             <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         </t>
-                        <div style="text-align: center;">Client: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
+                        <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
                         <t t-set="ph_digits" t-value="''.join(c for c in (doc.partner_id.phone or '') if c.isdigit())"/>
                         <t t-set="display_tin" t-value="cust_vat if has_tin else (ph_digits[-9:] if len(ph_digits) >= 9 else '')"/>
                         <t t-if="display_tin">
-                            <div style="text-align: center;">Client TIN: <t t-esc="display_tin"/></div>
+                            <div style="text-align: center;">C TIN: <t t-esc="display_tin"/></div>
                         </t>
                         <t t-if="doc.partner_id.phone">
-                            <div style="text-align: center;">Client Tel: <t t-esc="doc.partner_id.phone"/></div>
+                            <div style="text-align: center;">Customer Tel: <t t-esc="doc.partner_id.phone"/></div>
                         </t>
 
                           <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
@@ -448,7 +448,7 @@
                                         <t t-esc="line.quantity" />x&#160;&#160;<t t-esc="'{0:,.2f}'.format(line.price_unit)" />
                                     </td>
                                     <td style="text-align: right; padding-bottom: 2px; white-space: nowrap;">
-                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'" />
+                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if doc.company_id.ebm_vat_registered else 'D')" />
                                     </td>
                                 </tr>
                                 <t t-if="line.discount">
@@ -502,7 +502,7 @@
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_c)" /></td>
                             </tr>
                             <tr t-if="total_d != 0">
-                                <td style="text-align: left;">TOTAL D-0%</td>
+                                <td style="text-align: left;">TOTAL D</td>
                                 <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(sign * total_d)" /></td>
                             </tr>
                             <tr>
@@ -750,7 +750,7 @@
                                         <t t-esc="int(line.quantity) if line.quantity == int(line.quantity) else line.quantity"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; text-align: center; vertical-align: top;">
-                                        <t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B'"/>
+                                        <t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if o.company_id.ebm_vat_registered else 'D')"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; text-align: right; vertical-align: top;">
                                         <t t-esc="'{:,.0f}'.format(abs(line.price_unit))"/>

@@ -8,7 +8,7 @@ from ..vsdc_client import VSDCClient
 
 _logger = logging.getLogger(__name__)
 
-EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
+EBM_TAX_RATES = {'A': 0, 'B': 18, 'C': 0, 'D': 0}
 
 _CENTS = Decimal('0.01')
 
@@ -382,7 +382,7 @@ class PosOrder(models.Model):
                 'qty': qty,
                 'prc': prc_r,
                 'splyAmt': sply_r,
-                'dcRt': line.discount or 0,
+                'dcRt': float(line.discount or 0),
                 'dcAmt': dc_r,
                 'taxblAmt': taxbl_r, 'taxTyCd': tax_ty,
                 'taxAmt': abs(tax_r), 'totAmt': abs(tot_r), 'itemExprDt': '',
@@ -438,9 +438,15 @@ class PosOrder(models.Model):
                     "Please ensure you use the 'Refund' button in the POS to select a valid, synced original transaction."
                 )
 
-        # prcOrdCd: mandatory for business customers, null for individuals (per RRA spec)
-        is_business = self.partner_id.is_company if self.partner_id else False
-        if is_business and self.ebm_purchase_code:
+        # prcOrdCd: mandatory for B2B — company partner OR valid 9-digit TIN (not 999999999).
+        # Mirrors the JS _ebmIsB2BPartner() logic. Enforcement is at the JS validateOrder
+        # gate; the server just includes it in the payload when present.
+        _cust_vat = ((self.partner_id.vat or '') if self.partner_id else '').strip()
+        is_b2b = (
+            (self.partner_id.is_company if self.partner_id else False)
+            or (len(_cust_vat) == 9 and _cust_vat.isdigit() and _cust_vat != '999999999')
+        )
+        if is_b2b and self.ebm_purchase_code:
             prc_code = self.ebm_purchase_code.replace('/', '').replace('-', '').strip()[:6].ljust(6, '0')
         else:
             prc_code = None

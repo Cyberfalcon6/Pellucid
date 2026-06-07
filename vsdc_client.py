@@ -2,7 +2,7 @@
 """
 RRA VSDC API Client
 ===================
-Implements all 8 VSDC function categories from RRA_VSDC_DOC_v1.0.4:
+Implements all 8 VSDC function categories from RRA_VSDC_DOC_v1.0.5:
   1. Initialization
   2. Code Data
   3. Branch Information
@@ -53,6 +53,7 @@ VSDC_PATHS = {
     'get_purchases':            '/trnsPurchase/selectTrnsPurchaseSales',
     'confirm_purchase':         '/trnsPurchase/savePurchases',
     # 8. Stock
+    'select_stock_items':       '/stock/selectStockItems',
     'save_stock_io':            '/stock/saveStockItems',
     'save_stock_master':        '/stockMaster/saveStockMaster',
 }
@@ -326,6 +327,15 @@ class VSDCClient:
 
     # ─── 8. Stock Information ─────────────────────────────────────────────────
 
+    def select_stock_items(self, last_req_dt=None):
+        """
+        GET /stock/selectStockItems — fetch stock movement list from RRA.
+        Returns shifts between head office and branches for items registered by this TIN.
+        """
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['select_stock_items'], payload)
+
     def save_stock_io(self, stock_data: dict):
         """
         POST /stockMaster/saveStockItems
@@ -405,8 +415,17 @@ class VSDCClient:
 
     # ─── 5. Import Item ──────────────────────────────────────────────────────
 
+    def get_imports(self, last_req_dt=None):
+        """GET /imports/selectImportItems — fetch imported items from RRA customs."""
+        payload = dict(self._base_payload())
+        payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['get_imports'], payload)
+
     def update_import_item(self, import_data: dict):
-        """POST /imports/updateImportItems — register/update a taxpayer's import item."""
+        """
+        POST /imports/updateImportItems — approve or reject an imported item.
+        import_data must include imptItemSttsCd: '3' (Approve) or '4' (Reject).
+        """
         payload = dict(self._base_payload())
         payload.update(import_data)
         result = self._post(VSDC_PATHS['update_imports'], payload)

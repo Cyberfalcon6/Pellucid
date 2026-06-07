@@ -69,7 +69,7 @@ class AccountMove(models.Model):
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date',readonly=True, copy=False)
     ebm_sdc_id         = fields.Char(string='EBM SDC ID',        readonly=True, copy=False)
     ebm_mrc_no         = fields.Char(string='EBM MRC No.',       readonly=True, copy=False)
-    ebm_purchase_code  = fields.Char(string='EBM Purchase Code', help='RRA Purchase Code provided by the B2B customer.')
+    ebm_purchase_code  = fields.Char(string='EBM Purchase Code', copy=False, help='RRA Purchase Code provided by the B2B customer.')
     ebm_refund_reason  = fields.Selection(selection=REFUND_REASON_CODES, string='EBM Refund Reason')
     ebm_payment_method_id = fields.Many2one(
         'ebm.code', string='EBM Payment Method',
@@ -137,6 +137,7 @@ class AccountMove(models.Model):
         vat = (self.partner_id.vat or '').strip()
         # B2B if explicitly a company, or if they have a valid 9-digit TIN that is not the B2C placeholder
         is_b2b = self.partner_id.is_company or (len(vat) == 9 and vat.isdigit())
+        #Here I will need to add the logic to lookup the customer from RRA and if they are valid
         if vat == '999999999':
             is_b2b = False
         return is_b2b
@@ -203,7 +204,7 @@ class AccountMove(models.Model):
                 continue
             company = move.company_id
             # Check purchase code BEFORE skipping POS invoices (B2B customers need it regardless of source)
-            if company.ebm_enabled and company.ebm_enforce_purchase_code and move.move_type in ('out_invoice', 'out_refund'):
+            if company.ebm_enabled and move.move_type in ('out_invoice', 'out_refund'):
                 if move._is_ebm_b2b_customer() and not move.ebm_purchase_code:
                     return {
                         'name': 'EBM Purchase Code Required',
@@ -280,7 +281,8 @@ class AccountMove(models.Model):
             # Type D (Non-Taxable) cannot be mixed with other tax types on the same invoice
             tax_types = set()
             for line in move.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
-                tax_types.add(line.product_id.product_tmpl_id.ebm_tax_ty_cd or 'B')
+                default_ty = 'B' if move.company_id.ebm_vat_registered else 'D'
+                tax_types.add(line.product_id.product_tmpl_id.ebm_tax_ty_cd or default_ty)
             if 'D' in tax_types and len(tax_types) > 1:
                 raise UserError(
                     "Type D (Non-Taxable) items cannot be mixed with other tax types (A, B, C) "
@@ -706,7 +708,7 @@ class AccountMove(models.Model):
         for seq, line in enumerate(self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
             tmpl = line.product_id.product_tmpl_id
-            tax_ty = tmpl.ebm_tax_ty_cd or 'B'
+            tax_ty = tmpl.ebm_tax_ty_cd or ('B' if self.company_id.ebm_vat_registered else 'D')
 
             # Purchase Math Consistency
             taxbl_r = _q(line.price_subtotal)
