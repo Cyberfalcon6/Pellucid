@@ -7,6 +7,7 @@ from . import ebm_log
 from . import ebm_daily_report
 from . import ebm_queue
 from . import account_move
+from . import sale_order
 from . import product_template
 from . import stock_picking
 from . import stock_scrap

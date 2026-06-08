@@ -150,13 +150,18 @@ class AccountMove(models.Model):
             for line in move.invoice_line_ids.filtered(
                     lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable):
                 required_qty[line.product_id.id] = required_qty.get(line.product_id.id, 0.0) + line.quantity
+            insufficient = []
             for product_id, qty in required_qty.items():
                 product = self.env['product.product'].browse(product_id)
                 if qty > product.qty_available:
-                    raise UserError(
-                        f"Cannot post invoice because '{product.display_name}' has insufficient stock "
-                        f"({product.qty_available} available, {qty} required)."
+                    insufficient.append(
+                        f"  • {product.display_name}: {product.qty_available} available, {qty} required"
                     )
+            if insufficient:
+                raise UserError(
+                    "Cannot post invoice due to insufficient stock:\n\n"
+                    + "\n".join(insufficient)
+                )
 
     def _check_vsdc_reachable(self):
         """Raise UserError if the VSDC is not reachable for this company."""
@@ -239,15 +244,28 @@ class AccountMove(models.Model):
                         })
                         continue
                 if move.move_type in ('out_invoice', 'out_refund') and company.ebm_auto_submit_sales:
-                    if move.move_type == 'out_invoice' and company.ebm_ask_sales_ty_before_submit:
+                    if move.move_type == 'out_invoice' and not company.ebm_vat_registered:
+                        non_d_lines = [
+                            inv_line.product_id.display_name
+                            for inv_line in move.invoice_line_ids
+                            if inv_line.product_id and inv_line.display_type == 'product'
+                            and inv_line.product_id.ebm_effective_tax_ty_cd != 'D'
+                        ]
+                        if non_d_lines:
+                            raise UserError(
+                                "Your company is not VAT registered. Only Type D (Non-Taxable) products can be sold.\n\n"
+                                "The following products have a non-D tax type:\n"
+                                + "\n".join(f"  • {name}" for name in non_d_lines)
+                            )
+                if move.move_type == 'out_invoice' and company.ebm_ask_sales_ty_before_submit:
                         action = self.env.ref('rra_ebm_connector.action_ebm_sales_type_wizard').read()[0]
                         action['context'] = {
                             'default_move_id': move.id,
                             'default_ebm_sales_ty_cd': move.ebm_sales_ty_cd or company.ebm_default_sales_ty_cd or 'N',
                         }
                         return action
-                    queue_item = move._enqueue_to_ebm()
-                    if queue_item:
+                queue_item = move._enqueue_to_ebm()
+                if queue_item:
                         try:
                             queue_item.write({'status': 'processing'})
                             queue_item._dispatch_item()
@@ -426,7 +444,7 @@ class AccountMove(models.Model):
         for seq, line in enumerate(self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'), start=1):
             tmpl = line.product_id.product_tmpl_id
-            tax_ty = 'D' if not self.company_id.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
+            tax_ty = tmpl.ebm_effective_tax_ty_cd
             if not line.quantity:
                 raise UserError(f"Product {line.product_id.name} has 0 quantity. Cannot send to EBM. You can reset the invoice to draft and set quantity")
             qty = Decimal(str(line.quantity))
@@ -616,7 +634,7 @@ class AccountMove(models.Model):
 
         for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
             tmpl = line.product_id.product_tmpl_id
-            tax_ty = 'D' if not self.company_id.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
+            tax_ty = tmpl.ebm_effective_tax_ty_cd
             ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
             ebm_rate_d = Decimal(str(ebm_rate))
             qty = Decimal(str(line.quantity))

@@ -7,7 +7,7 @@ Quick answers to common questions about using the RRA EBM Connector.
 ## POS & Sales Questions
 
 ### Q: Why does POS show "this.config is undefined" error or employee error?
-
+ 
 **A:** You (or the user) don't have a proper Employee record set up in Odoo.
 
 **This only happens if:**
