@@ -79,6 +79,12 @@ class ProductTemplate(models.Model):
         compute='_compute_ebm_tax_ty_cd',
         store=False,
     )
+    ebm_effective_tax_ty_cd = fields.Char(
+        string='Effective EBM Tax Type',
+        compute='_compute_ebm_effective_tax_ty_cd',
+        store=False,
+        help='Resolved tax type: explicit value if set, else B for VAT-registered companies or D for non-VAT.',
+    )
     ebm_pkg_unit_id = fields.Many2one(
         'ebm.code', string='EBM Package Unit',
         domain=[('code_class', '=', '17')],
@@ -158,6 +164,16 @@ class ProductTemplate(models.Model):
         for rec in self:
             rec.ebm_tax_ty_cd = rec.ebm_tax_ty_id.code if rec.ebm_tax_ty_id else ''
 
+    @api.depends('ebm_tax_ty_id', 'ebm_tax_ty_id.code')
+    @api.depends_context('company')
+    def _compute_ebm_effective_tax_ty_cd(self):
+        vat_registered = self.env.company.ebm_vat_registered
+        for rec in self:
+            if rec.ebm_tax_ty_cd:
+                rec.ebm_effective_tax_ty_cd = rec.ebm_tax_ty_cd
+            else:
+                rec.ebm_effective_tax_ty_cd = 'B' if vat_registered else 'D'
+
     @api.depends('ebm_pkg_unit_id', 'ebm_pkg_unit_id.code')
     def _compute_ebm_pkg_unit_cd(self):
         for rec in self:
@@ -199,6 +215,7 @@ class ProductTemplate(models.Model):
     def _load_pos_data_fields(self, config):
         fields = super()._load_pos_data_fields(config)
         fields.append('ebm_tax_ty_cd')
+        fields.append('ebm_effective_tax_ty_cd')
         return fields
 
     @api.model_create_multi
@@ -368,7 +385,7 @@ class ProductTemplate(models.Model):
             'orgnNatCd': self.ebm_orign_nat_cd or 'RW',
             'pkgUnitCd': self.ebm_pkg_unit_cd or 'NT',
             'qtyUnitCd': self.ebm_qty_unit_cd or 'U',
-            'taxTyCd': self.ebm_tax_ty_cd or 'B',
+            'taxTyCd': self.ebm_effective_tax_ty_cd,
             'dftPrc': round(self.list_price or 0.0, 2),
             'isrcAplcbYn': 'N',  # Insurance Applicable Y/N
             'useYn': 'Y',

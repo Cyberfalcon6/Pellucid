@@ -3,71 +3,81 @@
     <record id="product_template_form_ebm" model="ir.ui.view">
         <field name="name">product.template.form.ebm</field>
         <field name="model">product.template</field>
-        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="inherit_id" ref="product.product_template_form_view" />
         <field name="arch" type="xml">
             <xpath expr="//div[@class='oe_button_box']" position="inside">
                 <button name="action_register_ebm_item"
-                        type="object"
-                        class="oe_stat_button"
-                        icon="fa-barcode"
-                        invisible="ebm_registered == True or not ebm_company_initialized"
-                        groups="base.group_user">
+                    type="object"
+                    class="oe_stat_button"
+                    icon="fa-barcode"
+                    invisible="ebm_registered == True or not ebm_company_initialized"
+                    groups="base.group_user">
                     <div class="o_stat_info">
                         <span class="o_stat_text">Register on EBM</span>
                     </div>
                 </button>
                 <button type="object"
-                        name="action_register_ebm_item"
-                        class="oe_stat_button btn-success"
-                        icon="fa-check"
-                        invisible="ebm_registered == False or not ebm_company_initialized"
-                        groups="base.group_user">
+                    name="action_register_ebm_item"
+                    class="oe_stat_button btn-success"
+                    icon="fa-check"
+                    invisible="ebm_registered == False or not ebm_company_initialized"
+                    groups="base.group_user">
                     <div class="o_stat_info">
                         <span class="o_stat_text">EBM Registered</span>
                     </div>
                 </button>
             </xpath>
             <xpath expr="//notebook" position="inside">
-                <page string="RRA EBM" name="ebm_tab" invisible="not ebm_company_initialized" groups="base.group_user">
+                <page string="RRA EBM" name="ebm_tab" invisible="not ebm_company_initialized"
+                    groups="base.group_user">
                     <group string="EBM Classification" col="2">
                         <group>
                             <field name="ebm_item_cls_id"
-                                   options="{'no_create': True, 'no_open': True}"
-                                   placeholder="Search by code or description…"/>
-                            <field name="ebm_item_ty_id" options="{'no_create': True}" domain="[('code_class', '=', '24')]"/>
-                            <field name="ebm_tax_ty_id" options="{'no_create': True}" domain="[('code_class', '=', '04'), ('code', '!=', 'D')]"
-                                   readonly="not ebm_vat_registered"/>
-                            <div invisible="ebm_vat_registered" class="alert alert-warning" role="alert">
+                                options="{'no_create': True, 'no_open': True}"
+                                placeholder="Search by code or description…" />
+                            <field name="ebm_item_ty_id" options="{'no_create': True}"
+                                domain="[('code_class', '=', '24')]" />
+                            <field name="ebm_tax_ty_id" options="{'no_create': True}"
+                                domain="[('code_class', '=', '04'), ('code', '!=', 'D')]"
+                                readonly="not ebm_vat_registered" />
+                            <div invisible="ebm_vat_registered" class="alert alert-warning"
+                                role="alert">
                                 Tax type is fixed to D — company is not VAT registered.
                             </div>
-                            <field name="ebm_orign_nat_id" options="{'no_create': True, 'no_open': True}" domain="[('code_class', '=', '05')]"/>
                         </group>
                         <group>
-                            <field name="ebm_pkg_unit_id" options="{'no_create': True}" domain="[('code_class', '=', '17')]"/>
-                            <field name="ebm_qty_unit_id" options="{'no_create': True}" domain="[('code_class', '=', '10')]"/>
-                            <field name="ebm_bcd"/>
+                            <field name="ebm_pkg_unit_id" options="{'no_create': True}"
+                                domain="[('code_class', '=', '17')]" />
+                            <field name="ebm_qty_unit_id" options="{'no_create': True}"
+                                domain="[('code_class', '=', '10')]" />
+                            <field name="ebm_bcd" />
+                        </group>
+                        <group colspan="2">
+                            <field name="ebm_orign_nat_id"
+                                options="{'no_create': True, 'no_open': True}"
+                                domain="[('code_class', '=', '05')]" />
                         </group>
                     </group>
                     <group string="EBM Registration &amp; Composition">
                         <group>
-                            <field name="ebm_registered" readonly="1"/>
-                            <field name="ebm_item_cd" readonly="1" string="EBM Item Code"/>
-                            <field name="ebm_stock_master_sent" readonly="1"/>
+                            <field name="ebm_registered" readonly="1" />
+                            <field name="ebm_item_cd" readonly="1" string="EBM Item Code" />
+                            <field name="ebm_stock_master_sent" readonly="1" />
                         </group>
                         <group>
                             <button name="action_sync_ebm_registration_status"
-                                    string="Sync EBM Status"
-                                    type="object" class="btn-info"
-                                    invisible="ebm_registered == True"
-                                    help="Check with RRA if this product was already registered."/>
-                            <button name="action_push_initial_ebm_stock" 
-                                    string="Push Initial EBM Stock" 
-                                    type="object" class="btn-secondary" 
-                                    invisible="ebm_stock_master_sent == True or ebm_registered == False"/>
+                                string="Sync EBM Status"
+                                type="object" class="btn-info"
+                                invisible="ebm_registered == True"
+                                help="Check with RRA if this product was already registered." />
+                            <button name="action_push_initial_ebm_stock"
+                                string="Push Initial EBM Stock"
+                                type="object" class="btn-secondary"
+                                invisible="ebm_stock_master_sent == True or ebm_registered == False" />
                             <button name="action_sync_composition_to_ebm"
-                                    string="Sync Composition (BoM)"
-                                    type="object" class="btn-secondary"
-                                    invisible="ebm_registered == False"/>
+                                string="Sync Composition (BoM)"
+                                type="object" class="btn-secondary"
+                                invisible="ebm_registered == False" />
                         </group>
                     </group>
                 </page>
@@ -78,35 +88,36 @@
     <record id="product_template_tree_ebm" model="ir.ui.view">
         <field name="name">product.template.tree.ebm</field>
         <field name="model">product.template</field>
-        <field name="inherit_id" ref="product.product_template_tree_view"/>
+        <field name="inherit_id" ref="product.product_template_tree_view" />
         <field name="arch" type="xml">
             <xpath expr="//field[@name='list_price']" position="after">
-                <field name="ebm_registered" optional="show" string="EBM" widget="boolean_toggle"/>
-                <field name="ebm_tax_ty_cd" optional="hide" string="Tax Type"/>
+                <field name="ebm_registered" optional="show" string="EBM" widget="boolean_toggle" />
+                <field name="ebm_tax_ty_cd" optional="hide" string="Tax Type" />
             </xpath>
         </field>
     </record>
 
     <record id="action_bulk_push_ebm_stock" model="ir.actions.server">
         <field name="name">Push Initial EBM Stock</field>
-        <field name="model_id" ref="product.model_product_template"/>
-        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="model_id" ref="product.model_product_template" />
+        <field name="binding_model_id" ref="product.model_product_template" />
         <field name="binding_view_types">list</field>
         <field name="state">code</field>
         <field name="code">
-for record in records.filtered(lambda r: r.ebm_registered and not r.ebm_stock_master_sent):
-    record.action_push_initial_ebm_stock()
+            for record in records.filtered(lambda r: r.ebm_registered and not
+            r.ebm_stock_master_sent):
+            record.action_push_initial_ebm_stock()
         </field>
     </record>
 
     <record id="action_bulk_sync_ebm_registration" model="ir.actions.server">
         <field name="name">Sync EBM Registration (All)</field>
-        <field name="model_id" ref="product.model_product_template"/>
-        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="model_id" ref="product.model_product_template" />
+        <field name="binding_model_id" ref="product.model_product_template" />
         <field name="binding_view_types">list</field>
         <field name="state">code</field>
         <field name="code">
-action = model.action_bulk_sync_ebm_registration_status()
+            action = model.action_bulk_sync_ebm_registration_status()
         </field>
     </record>
 </odoo>
