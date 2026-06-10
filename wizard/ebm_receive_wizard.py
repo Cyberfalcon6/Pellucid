@@ -225,11 +225,15 @@ class EbmReceiveWizard(models.TransientModel):
             vals['po_id'] = po.id
         if self.source == 'purchase' and self.purchase_inbox_id:
             self.purchase_inbox_id.write(vals)
+            # Implicit approval: receiving the stock approves the purchase with RRA.
+            self.purchase_inbox_id._auto_approve_with_rra()
         elif self.source == 'import' and self.import_inbox_id:
             first_product = self.line_ids.filtered(lambda l: l.product_id)[:1].product_id
             if first_product:
                 vals['product_id'] = first_product.id
             self.import_inbox_id.write(vals)
+            # Implicit approval: receiving the stock approves the import with RRA.
+            self.import_inbox_id._auto_approve_with_rra()
 
     def _create_import_bill(self, partner, mapped_lines):
         """Create a vendor bill for import items."""

@@ -36,8 +36,11 @@
                         <setting string="Use PO Flow for RRA Receipts" help="Creates a Purchase Order + Receipt when receiving RRA purchases, instead of a direct incoming shipment.">
                             <field name="ebm_use_po_flow"/>
                         </setting>
-                        <setting string="Auto-Confirm Purchases with RRA on Bill" help="Automatically calls savePurchases to notify RRA when a vendor bill is created from the purchase inbox.">
+                        <setting string="Auto-Confirm Purchases with RRA on Bill" help="Automatically calls savePurchases to approve with RRA when a vendor bill is created or stock is received from the purchase inbox.">
                             <field name="ebm_auto_confirm_purchases"/>
+                        </setting>
+                        <setting string="Auto-Confirm Imports with RRA on Bill/Receipt" help="Automatically calls updateImportItems to approve with RRA when a vendor bill is created or stock is received from the import inbox (requires a mapped product).">
+                            <field name="ebm_auto_confirm_imports"/>
                         </setting>
                         <setting string="Default Receipt Type" help="Choose the default EBM receipt type for newly created sales invoices.">
                             <field name="ebm_default_sales_ty_cd"/>

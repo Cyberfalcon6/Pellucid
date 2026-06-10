@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- SO form: surface reported vs delivered on each order line -->
+    <record id="sale_order_form_ebm" model="ir.ui.view">
+        <field name="name">sale.order.form.ebm</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='order_line']/list/field[@name='qty_delivered']" position="after">
+                <field name="ebm_qty_reported" optional="show" string="RRA Reported"
+                       readonly="1" />
+                <field name="ebm_qty_to_deliver" optional="show" string="Reported Not Delivered"
+                       readonly="1" decoration-warning="ebm_qty_to_deliver &gt; 0" />
+            </xpath>
+        </field>
+    </record>
+
+    <!-- SO list: reconciliation status column -->
+    <record id="sale_order_tree_ebm" model="ir.ui.view">
+        <field name="name">sale.order.list.ebm</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_tree" />
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='state']" position="before">
+                <field name="ebm_stock_reconciliation" optional="show" string="EBM Stock"
+                       widget="badge"
+                       decoration-warning="ebm_stock_reconciliation == 'pending'"
+                       decoration-info="ebm_stock_reconciliation == 'partial'"
+                       decoration-success="ebm_stock_reconciliation == 'reconciled'" />
+            </xpath>
+        </field>
+    </record>
+
+    <!-- SO search: filter for orders reported to RRA but not fully delivered -->
+    <record id="sale_order_search_ebm" model="ir.ui.view">
+        <field name="name">sale.order.search.ebm</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_sales_order_filter" />
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <separator />
+                <filter name="ebm_pending_delivery" string="EBM: Pending Delivery"
+                        domain="[('ebm_stock_reconciliation', '=', 'pending')]" />
+                <filter name="ebm_partial_delivery" string="EBM: Partially Delivered"
+                        domain="[('ebm_stock_reconciliation', '=', 'partial')]" />
+            </xpath>
+        </field>
+    </record>
+</odoo>

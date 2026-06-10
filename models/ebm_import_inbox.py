@@ -190,8 +190,7 @@ class EbmImportInbox(models.Model):
                 'Use "Receive into Stock" to assign a product first.'
             )
 
-        from ..vsdc_client import EBMConnectionError, EBMAPIError
-        client = self.company_id._get_vsdc_client()
+        company = self.company_id
         user = self.env.user
 
         product = self.product_id
@@ -213,29 +212,42 @@ class EbmImportInbox(models.Model):
             'modrId': user.login[:20],
         }
 
-        try:
-            client.update_import_item(payload)
-        except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(f'RRA Decision failed: {e}') from e
+        # Route through the queue: fire immediately, fall back to the cron on failure.
+        # The record is marked confirmed/ignored by the queue's write-back only once
+        # RRA actually accepts the decision (see ebm.queue._write_back_to_source).
+        old = self.env['ebm.queue'].sudo().search([
+            ('import_inbox_id', '=', self.id),
+            ('status', 'in', ['dead', 'retry', 'pending']),
+        ])
+        if old:
+            old.write({'status': 'cancelled'})
 
-        # Determine status label
+        ref_prefix = 'ImportApprove' if status_code == '3' else 'ImportReject'
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='import_item',
+            ref=f'{ref_prefix}:{self.declaration_no}/{self.item_seq}',
+            payload=payload,
+            import_inbox=self,
+            company=company,
+        )
+        queue_item._try_dispatch_now()
+
         status_label = 'Approved ✅' if status_code == '3' else 'Rejected ❌'
-        status_desc = 'Approved' if status_code == '3' else 'Rejected'
-
-        self.write({
-            'rra_confirmed': True,
-            'status': status_desc.lower(),
-            'impt_item_stts_cd': status_code,
-        })
+        if queue_item.status == 'sent':
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {'title': f'Import {status_label}',
+                           'message': f'Decision sent to RRA: {status_label}',
+                           'type': 'success', 'sticky': False},
+            }
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {
-                'title': f'Import {status_label}',
-                'message': f'Sent decision to RRA: {status_label}',
-                'type': 'success',
-                'sticky': False,
-            },
+            'params': {'title': 'Queued for RRA',
+                       'message': 'Could not reach RRA right now — the decision is queued '
+                                  'and will be retried automatically.',
+                       'type': 'warning', 'sticky': False},
         }
 
     def action_approve_import(self):
@@ -245,6 +257,34 @@ class EbmImportInbox(models.Model):
     def action_reject_import(self):
         """Reject/cancel the import with RRA (status 4)."""
         return self._send_import_decision_to_rra('4')
+
+    def _auto_approve_with_rra(self):
+        """Implicitly approve imports with RRA on bill creation or stock receipt.
+
+        Honours the company's ebm_auto_confirm_imports toggle. Requires a mapped
+        product (RRA's updateImportItems needs the item/class codes); records
+        without a product are skipped for manual approval later. Never blocks the
+        originating operation — failures are logged for manual retry via the
+        "Approve with RRA" button.
+        """
+        for rec in self:
+            if not rec.company_id.ebm_auto_confirm_imports:
+                continue
+            if rec.rra_confirmed or rec.status == 'ignored':
+                continue
+            if not rec.product_id:
+                _logger.info(
+                    'EBM: skipping implicit import approval for %s — no product mapped yet.',
+                    rec.declaration_no,
+                )
+                continue
+            try:
+                rec.action_approve_import()
+            except Exception as e:
+                _logger.warning(
+                    'EBM: implicit import approval failed for %s: %s',
+                    rec.declaration_no, e,
+                )
 
     @api.model
     def action_approve_all(self):
@@ -339,7 +379,15 @@ class EbmImportInbox(models.Model):
             'ref': self.declaration_no,
             'invoice_line_ids': invoice_lines,
         })
-        self.write({'move_id': move.id})
+        vals = {'move_id': move.id}
+        # Persist the matched product so implicit approval has the codes it needs.
+        if product and not self.product_id:
+            vals['product_id'] = product.id
+        self.write(vals)
+
+        # Implicit approval: creating the bill approves the import with RRA.
+        self._auto_approve_with_rra()
+
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'account.move',
