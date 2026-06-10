@@ -67,6 +67,7 @@ class AccountMove(models.Model):
     ebm_intrl_data     = fields.Char(string='EBM Internal Data',readonly=True, copy=False)
     ebm_rcpt_sign      = fields.Char(string='EBM Signature',    readonly=True, copy=False)
     ebm_vsdc_rcpt_date = fields.Char(string='VSDC Receipt Date',readonly=True, copy=False)
+    ebm_confirm_datetime = fields.Datetime(string='EBM Confirm Date', readonly=True, copy=False)
     ebm_sdc_id         = fields.Char(string='EBM SDC ID',        readonly=True, copy=False)
     ebm_mrc_no         = fields.Char(string='EBM MRC No.',       readonly=True, copy=False)
     ebm_purchase_code  = fields.Char(string='EBM Purchase Code', copy=False, help='RRA Purchase Code provided by the B2B customer.')
@@ -99,7 +100,7 @@ class AccountMove(models.Model):
     )
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
 
-    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_rcpt_no', 'company_id.ebm_sdc_id', 'create_date')
+    @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_rcpt_no', 'company_id.ebm_sdc_id', 'ebm_confirm_datetime', 'create_date')
     def _compute_ebm_qr(self):
         import pytz
         rw_tz = pytz.timezone('Africa/Kigali')
@@ -107,7 +108,7 @@ class AccountMove(models.Model):
             if not rec.ebm_rcpt_sign:
                 rec.ebm_qr_url = ''
                 continue
-            local_dt = (rec.create_date or fields.Datetime.now()).astimezone(rw_tz)
+            local_dt = (rec.ebm_confirm_datetime or rec.create_date or fields.Datetime.now()).astimezone(rw_tz)
             ddmmyyyy = local_dt.strftime('%d%m%Y')
             hhmmss = local_dt.strftime('%H%M%S')
             sdc_no = rec.company_id.ebm_sdc_id or ''
@@ -141,6 +142,29 @@ class AccountMove(models.Model):
         if vat == '999999999':
             is_b2b = False
         return is_b2b
+
+    def _check_ebm_line_prices(self):
+        """Validate product lines have a non-zero unit price (and quantity).
+
+        Runs at the very start of action_post — before the purchase-code and
+        sales-type wizards — so a zero-price/zero-qty error surfaces first
+        instead of after the user has clicked through the dialogs.
+        """
+        for move in self:
+            if move.move_type not in ('out_invoice', 'out_refund'):
+                continue
+            for line in move.invoice_line_ids.filtered(
+                    lambda l: l.product_id and l.display_type == 'product'):
+                if not line.quantity:
+                    raise UserError(
+                        f"Product {line.product_id.name} has 0 quantity. "
+                        "Set a valid quantity before posting — EBM does not accept zero-quantity lines."
+                    )
+                if not line.price_unit:
+                    raise UserError(
+                        f"Product {line.product_id.name} has a price of 0. "
+                        "Set a valid price before posting — EBM does not accept zero-priced lines."
+                    )
 
     def _check_ebm_stock_availability(self):
         for move in self:
@@ -208,6 +232,9 @@ class AccountMove(models.Model):
             if move.move_type == 'entry':
                 continue
             company = move.company_id
+            # Validate prices/quantities FIRST — before any EBM wizard pops up.
+            if company.ebm_enabled and move.move_type in ('out_invoice', 'out_refund'):
+                move._check_ebm_line_prices()
             # Check purchase code BEFORE skipping POS invoices (B2B customers need it regardless of source)
             if company.ebm_enabled and move.move_type in ('out_invoice', 'out_refund'):
                 if move._is_ebm_b2b_customer() and not move.ebm_purchase_code:
@@ -228,6 +255,10 @@ class AccountMove(models.Model):
                 move._check_ebm_stock_availability()
 
         res = super().action_post()
+        now = fields.Datetime.now()
+        for move in self:
+            if move.state == 'posted' and not move.ebm_confirm_datetime:
+                move.ebm_confirm_datetime = now
         for move in self:
             if move.move_type == 'entry':
                 continue
@@ -447,6 +478,8 @@ class AccountMove(models.Model):
             tax_ty = tmpl.ebm_effective_tax_ty_cd
             if not line.quantity:
                 raise UserError(f"Product {line.product_id.name} has 0 quantity. Cannot send to EBM. You can reset the invoice to draft and set quantity")
+            if not line.price_unit:
+                raise UserError(f"Product {line.product_id.name} has a price of 0. Cannot send to EBM. Reset the invoice to draft and set a valid price.")
             qty = Decimal(str(line.quantity))
             # Use EBM tax rate, not the Odoo line tax — A/C/D are always 0%, B is 18%
             ebm_rate = EBM_TAX_RATES.get(tax_ty, 0)
@@ -826,6 +859,120 @@ class AccountMove(models.Model):
             payload=payload, move=self, company=self.company_id,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+
+    def _enqueue_synthetic_stock_io(self):
+        """Enqueue a synthetic stock_io to RRA based on invoice lines.
+
+        Called after sale_invoice is confirmed sent to EBM.
+        Skips proforma, training, and invoices with no storable products.
+        """
+        self.ensure_one()
+        company = self.company_id
+        if self.move_type != 'out_invoice':
+            return
+        sales_ty = self.ebm_sales_ty_cd or 'N'
+        if sales_ty in ('P', 'T') or company.ebm_training_mode:
+            return
+
+        storable_lines = self.invoice_line_ids.filtered(
+            lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
+        )
+        if not storable_lines:
+            return
+
+        item_list = []
+        for seq, line in enumerate(storable_lines, start=1):
+            tmpl = line.product_id.product_tmpl_id
+            tax_ty = tmpl.ebm_effective_tax_ty_cd or 'B'
+            tax_rt = EBM_TAX_RATES.get(tax_ty, 0.0)
+            qty = line.quantity
+            discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
+
+            sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(qty)))
+            if company.ebm_price_type == 'inclusive':
+                dc_r = _q(Decimal(str(sply_r)) * Decimal(str(discount_pct)) / Decimal('100'))
+                taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
+                ebm_rate_d = Decimal(str(tax_rt))
+                tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if tax_rt else 0.0
+                tot_r = taxbl_r
+            else:
+                taxbl_r = _q(line.price_subtotal)
+                dc_r = _q(Decimal(str(sply_r)) - Decimal(str(taxbl_r)))
+                tax_r = _q(Decimal(str(taxbl_r)) * Decimal(str(tax_rt)) / Decimal('100'))
+                tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
+
+            prc_r = _q(Decimal(str(tot_r)) / Decimal(str(qty))) if qty else 0.0
+
+            item_list.append({
+                'itemSeq': seq,
+                'itemCd': (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20],
+                'itemClsCd': tmpl.ebm_item_cls_cd or '5000000000',
+                'itemNm': line.product_id.name,
+                'bcd': (tmpl.ebm_bcd or line.product_id.barcode or '')[:20],
+                'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT',
+                'pkg': 1,
+                'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
+                'qty': qty,
+                'prc': prc_r,
+                'splyAmt': sply_r,
+                'totDcAmt': dc_r,
+                'taxblAmt': taxbl_r,
+                'taxTyCd': tax_ty,
+                'taxAmt': tax_r,
+                'totAmt': tot_r,
+            })
+
+        tot_taxable = sum(i['taxblAmt'] for i in item_list)
+        tot_tax = sum(i['taxAmt'] for i in item_list)
+
+        cust_tin = (self.partner_id.vat or '').strip() if self.partner_id else ''
+        if cust_tin == '999999999':
+            cust_tin = ''
+
+        payload = {
+            'sarNo': self.ebm_invoice_no or self.id,
+            'orgSarNo': 0,
+            'regTyCd': 'M',
+            'custNm': (self.partner_id.name or 'Walk-in') if self.partner_id else 'Walk-in',
+            'custBhfId': '00',
+            'sarTyCd': '11',
+            'ocrnDt': VSDCClient.format_date(self.invoice_date or self.date),
+            'totItemCnt': len(item_list),
+            'totTaxblAmt': round(tot_taxable, 2),
+            'totTaxAmt': round(tot_tax, 2),
+            'totAmt': round(sum(i['totAmt'] for i in item_list), 2),
+            'remark': self.name or '',
+            'regrId': (self.env.user.login or 'system')[:20],
+            'regrNm': (self.env.user.name or 'System')[:20],
+            'modrId': (self.env.user.login or 'system')[:20],
+            'modrNm': (self.env.user.name or 'System')[:20],
+            'itemList': item_list,
+        }
+        if cust_tin:
+            payload['custTin'] = cust_tin
+
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='stock_io',
+            ref=f'SyntheticIO:{self.name}',
+            payload=payload,
+            move=self,
+            company=company,
+        )
+        # Fire immediately; cron remains the fallback on failure.
+        queue_item._try_dispatch_now()
+
+    def _mark_so_lines_reported(self):
+        """Update ebm_qty_reported on SO lines after synthetic stock IO is confirmed sent."""
+        self.ensure_one()
+        now = fields.Datetime.now()
+        for line in self.invoice_line_ids.filtered(
+            lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
+        ):
+            for so_line in line.sale_line_ids:
+                so_line.sudo().write({
+                    'ebm_qty_reported': so_line.ebm_qty_reported + line.quantity,
+                    'ebm_report_date': now,
+                })
 
     def button_draft(self):
         submitted = self.filtered(lambda m: m.ebm_status == 'sent')

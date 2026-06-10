@@ -182,9 +182,7 @@ class EbmPurchaseInbox(models.Model):
         if self.rra_confirmed:
             raise UserError('This purchase has already been decided (approved or rejected) with RRA.')
 
-        from ..vsdc_client import EBMConnectionError, EBMAPIError
         company = self.company_id
-        client = company._get_vsdc_client()
         user = self.env.user
 
         raw = json.loads(self.raw_json or '{}')
@@ -265,21 +263,42 @@ class EbmPurchaseInbox(models.Model):
             'itemList': item_list,
         }
 
-        try:
-            client.confirm_purchase(payload)
-        except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(f'RRA Decision failed: {e}') from e
+        # Route through the queue: fire immediately, fall back to the cron on failure.
+        # The record is marked approved/ignored by the queue's write-back only once
+        # RRA actually accepts the decision (see ebm.queue._write_back_to_source).
+        old = self.env['ebm.queue'].sudo().search([
+            ('purchase_inbox_id', '=', self.id),
+            ('status', 'in', ['dead', 'retry', 'pending']),
+        ])
+        if old:
+            old.write({'status': 'cancelled'})
 
-        # Determine status label
+        ref_prefix = 'PurchaseApprove' if status_code == '02' else 'PurchaseReject'
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='purchase',
+            ref=f'{ref_prefix}:{self.rra_invc_no}',
+            payload=payload,
+            purchase_inbox=self,
+            company=company,
+        )
+        queue_item._try_dispatch_now()
+
         status_label = 'Approved ✅' if status_code == '02' else 'Rejected ❌'
-        status_desc = 'approved' if status_code == '02' else 'rejected'
-
-        self.write({'rra_confirmed': True, 'status': status_desc})
+        if queue_item.status == 'sent':
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {'title': f'Purchase {status_label}',
+                           'message': f'Decision sent to RRA: {status_label}',
+                           'type': 'success', 'sticky': False},
+            }
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {'title': f'Purchase {status_label}', 'message': f'Sent decision to RRA: {status_label}',
-                       'type': 'success', 'sticky': False},
+            'params': {'title': 'Queued for RRA',
+                       'message': 'Could not reach RRA right now — the decision is queued '
+                                  'and will be retried automatically.',
+                       'type': 'warning', 'sticky': False},
         }
 
     def action_approve_purchase(self):
@@ -289,6 +308,26 @@ class EbmPurchaseInbox(models.Model):
     def action_reject_purchase(self):
         """Reject/cancel the purchase with RRA (status 04)."""
         return self._send_purchase_decision_to_rra('04')
+
+    def _auto_approve_with_rra(self):
+        """Implicitly approve purchases with RRA on bill creation or stock receipt.
+
+        Honours the company's ebm_auto_confirm_purchases toggle and never blocks the
+        originating operation — a failed RRA call is logged and left for manual retry
+        via the "Approve with RRA" button.
+        """
+        for rec in self:
+            if not rec.company_id.ebm_auto_confirm_purchases:
+                continue
+            if rec.rra_confirmed or rec.status == 'ignored':
+                continue
+            try:
+                rec.action_approve_purchase()
+            except Exception as e:
+                _logger.warning(
+                    'EBM: implicit purchase approval failed for %s: %s',
+                    rec.rra_invc_no, e,
+                )
 
     @api.model
     def action_approve_all(self):
@@ -393,12 +432,8 @@ class EbmPurchaseInbox(models.Model):
         })
         self.write({'move_id': move.id, 'status': 'converted'})
 
-        # Auto-confirm with RRA if the setting is on and not yet confirmed
-        if self.company_id.ebm_auto_confirm_purchases and not self.rra_confirmed:
-            try:
-                self.action_confirm_with_rra()
-            except Exception as e:
-                _logger.warning('Auto-confirm purchase with RRA failed: %s', e)
+        # Implicit approval: creating the bill approves the purchase with RRA.
+        self._auto_approve_with_rra()
 
         return {
             'type': 'ir.actions.act_window',
@@ -451,7 +486,7 @@ class ResCompanyPurchaseFetch(models.Model):
         confirmed, errors = 0, []
         for rec in unconfirmed:
             try:
-                rec.action_confirm_with_rra()
+                rec.action_approve_purchase()
                 confirmed += 1
             except Exception as e:
                 errors.append(f'[{rec.rra_invc_no}] {e}')

@@ -284,7 +284,7 @@
                         </t>
 
                         <!-- SDC INFORMATION -->
-                        <t t-set="local_dt" t-value="context_timestamp(doc.create_date or datetime.datetime.now())"/>
+                        <t t-set="local_dt" t-value="context_timestamp(doc.ebm_confirm_datetime or doc.create_date or datetime.datetime.now())"/>
                         <t t-set="formatted_date" t-value="local_dt.strftime('%d/%m/%Y')"/>
                         <t t-set="formatted_time" t-value="local_dt.strftime('%H:%M:%S')"/>
                         <t t-set="sig" t-value="(doc.ebm_rcpt_sign or '').replace('-', '')"/>
@@ -323,7 +323,7 @@
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
 
                         <!-- CIS Footer -->
-                        <t t-set="local_dt_footer" t-value="context_timestamp(doc.create_date or datetime.datetime.now())"/>
+                        <t t-set="local_dt_footer" t-value="context_timestamp(doc.ebm_confirm_datetime or doc.create_date or datetime.datetime.now())"/>
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
@@ -538,7 +538,7 @@
                         </t>
 
                         <!-- SDC INFORMATION -->
-                        <t t-set="local_dt" t-value="context_timestamp(doc.create_date or datetime.datetime.now())"/>
+                        <t t-set="local_dt" t-value="context_timestamp(doc.ebm_confirm_datetime or doc.create_date or datetime.datetime.now())"/>
                         <t t-set="formatted_date" t-value="local_dt.strftime('%d/%m/%Y')"/>
                         <t t-set="formatted_time" t-value="local_dt.strftime('%H:%M:%S')"/>
                         <t t-set="sig" t-value="(doc.ebm_rcpt_sign or '').replace('-', '')"/>
@@ -577,7 +577,7 @@
                         <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
 
                         <!-- CIS Footer -->
-                        <t t-set="local_dt_footer" t-value="context_timestamp(doc.create_date or datetime.datetime.now())"/>
+                        <t t-set="local_dt_footer" t-value="context_timestamp(doc.ebm_confirm_datetime or doc.create_date or datetime.datetime.now())"/>
                         <table style="width: 100%; border-collapse: collapse;">
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
@@ -615,6 +615,8 @@
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="o">
                 <t t-set="formatted_date" t-value="o.invoice_date and o.invoice_date.strftime('%d-%m-%Y') or ''"/>
+                <t t-set="confirm_local_dt" t-value="context_timestamp(o.ebm_confirm_datetime or o.create_date or datetime.datetime.now())"/>
+                <t t-set="formatted_confirm_time" t-value="confirm_local_dt.strftime('%H:%M:%S')"/>
                 <t t-set="ebm_t" t-value="o._get_ebm_receipt_totals()"/>
                 <t t-set="total_a" t-value="ebm_t['taxable']['A']"/>
                 <t t-set="total_b" t-value="ebm_t['taxable']['B']"/>
@@ -705,7 +707,7 @@
                                         REF. NORMAL RECEIPT#: <t t-esc="o.reversed_entry_id.ebm_invoice_no or o.reversed_entry_id.name or o.ref or ''"/>
                                     </div>
                                     <div style="border: 1px solid black; padding: 8px;">
-                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/>
+                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <t t-esc="formatted_confirm_time"/>
                                     </div>
                                 </t>
                                 <t t-else="">
@@ -713,7 +715,7 @@
                                         INVOICE NO : <t t-esc="o.ebm_invoice_no or o.name"/>
                                     </div>
                                     <div style="border: 1px solid black; padding: 8px;">
-                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/>
+                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <t t-esc="formatted_confirm_time"/>
                                     </div>
                                 </t>
                             </td>
@@ -793,7 +795,7 @@
                             <td style="width: 45%; vertical-align: top; padding-right: 5px;">
                                 <div style="font-size: 14px; margin-bottom: 4px;">SDC INFORMATION</div>
                                 <div style="border-top: 1px solid black; margin: 4px 0; width: 100%;"></div>
-                                <div>Date : <t t-esc="formatted_date"/>  time: <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/></div>
+                                <div>Date : <t t-esc="formatted_date"/>  time: <t t-esc="formatted_confirm_time"/></div>
                                 <div>SDC ID : <t t-esc="o.ebm_sdc_id or o.company_id.ebm_sdc_id"/></div>
                                 <div>RECEIPT NUMBER : <t t-esc="o.ebm_rcpt_no"/></div>
                                 <t t-if="not is_training and orig_sales_ty != 'P'">
@@ -804,7 +806,7 @@
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 
                                 <div>RECEIPT NUMBER : <t t-esc="o.ebm_invoice_no or o.name"/></div>
-                                <div>Date : <t t-esc="formatted_date"/>  time: <span t-field="o.create_date" t-options="{'widget': 'datetime', 'format': 'HH:mm:ss'}"/></div>
+                                <div>Date : <t t-esc="formatted_date"/>  time: <t t-esc="formatted_confirm_time"/></div>
                                 <div t-if="o.company_id.ebm_mrc_no or o.ebm_mrc_no">MRC:<t t-esc="o.ebm_mrc_no or o.company_id.ebm_mrc_no"/></div>
                                 
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.0.5',
+    'version': '3.0.6',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
@@ -27,6 +27,7 @@
         'views/res_company_views.xml',
         'views/report_ebm_receipt.xml',
         'views/account_move_views.xml',
+        'views/sale_order_views.xml',
         'views/product_views.xml',
         'views/res_partner_views.xml',
         'views/stock_picking_views.xml',

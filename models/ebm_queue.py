@@ -73,6 +73,16 @@ class EbmQueue(models.Model):
             ON ebm_queue (pos_order_id, operation)
             WHERE pos_order_id IS NOT NULL AND status IN ('pending', 'processing');
         """)
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_purchase_inbox
+            ON ebm_queue (purchase_inbox_id, operation)
+            WHERE purchase_inbox_id IS NOT NULL AND status IN ('pending', 'processing');
+        """)
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_import_inbox
+            ON ebm_queue (import_inbox_id, operation)
+            WHERE import_inbox_id IS NOT NULL AND status IN ('pending', 'processing');
+        """)
 
     # ── Identity ─────────────────────────────────────────────────────────────
     ref = fields.Char(string='Reference', required=True, index=True)
@@ -87,6 +97,7 @@ class EbmQueue(models.Model):
             ('stock_io',      'Stock Movement'),
             ('stock_master',  'Stock Master Update'),
             ('pos_sale',      'POS Sale'),
+            ('import_item',   'Import Item Approval'),
         ],
         required=True,
         string='Operation',
@@ -98,6 +109,8 @@ class EbmQueue(models.Model):
     picking_id = fields.Many2one('stock.picking', string='Stock Picking',    index=True, ondelete='set null')
     pos_order_id = fields.Many2one('pos.order',   string='POS Order',        index=True, ondelete='set null')
     stock_move_id = fields.Many2one('stock.move', string='Stock Move (Adj)', index=True, ondelete='set null')
+    purchase_inbox_id = fields.Many2one('ebm.purchase.inbox', string='Purchase Inbox', index=True, ondelete='set null')
+    import_inbox_id   = fields.Many2one('ebm.import.inbox',   string='Import Inbox',   index=True, ondelete='set null')
 
     # ── Queue state ───────────────────────────────────────────────────────────
     status = fields.Selection(
@@ -133,7 +146,8 @@ class EbmQueue(models.Model):
 
     @api.model
     def enqueue(self, operation, ref, payload: dict,
-                move=None, picking=None, pos_order=None, stock_move=None, company=None):
+                move=None, picking=None, pos_order=None, stock_move=None,
+                purchase_inbox=None, import_inbox=None, company=None):
         """
         Add one item to the queue.  Safe to call from any worker – only
         writes a DB row, never talks to VSDC.
@@ -146,10 +160,12 @@ class EbmQueue(models.Model):
             'retry_count':  0,
             'payload_json': json.dumps(payload, default=str),
         }
-        if move:        vals['move_id']       = move.id
-        if picking:     vals['picking_id']    = picking.id
-        if pos_order:   vals['pos_order_id']  = pos_order.id
-        if stock_move:  vals['stock_move_id'] = stock_move.id
+        if move:            vals['move_id']           = move.id
+        if picking:         vals['picking_id']        = picking.id
+        if pos_order:       vals['pos_order_id']      = pos_order.id
+        if stock_move:      vals['stock_move_id']     = stock_move.id
+        if purchase_inbox:  vals['purchase_inbox_id'] = purchase_inbox.id
+        if import_inbox:    vals['import_inbox_id']   = import_inbox.id
         record = self.sudo().create(vals)
         _logger.info('EBM queue: enqueued %s [%s] id=%s', operation, ref, record.id)
         return record
@@ -296,6 +312,8 @@ class EbmQueue(models.Model):
                 result = client.save_sale(payload)
             elif self.operation == 'purchase':
                 result = client.confirm_purchase(payload)
+            elif self.operation == 'import_item':
+                result = client.update_import_item(payload)
             elif self.operation == 'stock_io':
                 result = client.save_stock_io(payload)
             elif self.operation == 'stock_master':
@@ -312,6 +330,31 @@ class EbmQueue(models.Model):
             return
 
         self._mark_sent(result)
+
+    def _try_dispatch_now(self):
+        """Best-effort synchronous dispatch, with the cron as fallback.
+
+        Fires the item immediately (e.g. a synthetic stock_io / stock_master
+        right after the invoice is signed) instead of waiting for the next cron
+        tick. Wrapped in a savepoint so a downstream VSDC/DB failure can never
+        roll back the already-signed parent document — on any failure the row
+        simply stays in the queue and the cron retries it later.
+
+        Never raises.
+        """
+        self.ensure_one()
+        company = self.company_id
+        if not (company.ebm_enabled and company.ebm_initialized):
+            return
+        try:
+            with self.env.cr.savepoint():
+                self.write({'status': 'processing'})
+                self._dispatch_item()
+        except Exception as e:
+            _logger.warning(
+                'EBM: immediate dispatch failed for %s [%s], will retry via cron: %s',
+                self.operation, self.ref, e,
+            )
 
     def _mark_sent(self, result):
         """Write success + receipt data back to queue row and source document."""
@@ -403,26 +446,46 @@ class EbmQueue(models.Model):
             'ebm_rcpt_sign':     rcpt.get('rcptSign', ''),
         }
         if self.move_id:
-            move_vals = {
-                **vals,
-                'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
-                'ebm_sdc_id':         rcpt.get('sdcId', ''),
-            }
-            # Never use response MRC — invoice MRC must be the configured MRC at send time only
-            # Write-once duplicate-send guard: stamp the Odoo invoice name on first send.
-            if not self.move_id.ebm_first_sent_ref:
-                move_vals['ebm_first_sent_ref'] = self.move_id.name
-            self.move_id.sudo().write(move_vals)
-            # Persist to company for future loads
-            if rcpt.get('sdcId') or rcpt.get('mrcNo'):
-                co = self.move_id.company_id.sudo()
-                update = {}
-                if rcpt.get('sdcId') and not co.ebm_sdc_id:
-                    update['ebm_sdc_id'] = rcpt['sdcId']
-                if rcpt.get('mrcNo') and not co.ebm_mrc_no:
-                    update['ebm_mrc_no'] = rcpt['mrcNo']
-                if update:
-                    co.write(update)
+            if self.operation in ('stock_io', 'stock_master'):
+                # Synthetic stock op linked to an invoice — don't overwrite invoice receipt fields.
+                # VSDC has already accepted this movement; downstream bookkeeping must never throw,
+                # or the savepoint would roll back this row's 'sent' status and the cron would re-send.
+                if self.operation == 'stock_io':
+                    try:
+                        self._enqueue_stock_master_for_invoice(self.move_id)
+                    except Exception as e:
+                        _logger.warning('EBM: stock master enqueue failed for %s: %s', self.move_id.name, e)
+                    try:
+                        self.move_id._mark_so_lines_reported()
+                    except Exception as e:
+                        _logger.warning('EBM: SO reconciliation update failed for %s: %s', self.move_id.name, e)
+                # stock_master: nothing to write back
+            else:
+                move_vals = {
+                    **vals,
+                    'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
+                    'ebm_sdc_id':         rcpt.get('sdcId', ''),
+                }
+                # Never use response MRC — invoice MRC must be the configured MRC at send time only
+                # Write-once duplicate-send guard: stamp the Odoo invoice name on first send.
+                if not self.move_id.ebm_first_sent_ref:
+                    move_vals['ebm_first_sent_ref'] = self.move_id.name
+                self.move_id.sudo().write(move_vals)
+                # Persist to company for future loads
+                if rcpt.get('sdcId') or rcpt.get('mrcNo'):
+                    co = self.move_id.company_id.sudo()
+                    update = {}
+                    if rcpt.get('sdcId') and not co.ebm_sdc_id:
+                        update['ebm_sdc_id'] = rcpt['sdcId']
+                    if rcpt.get('mrcNo') and not co.ebm_mrc_no:
+                        update['ebm_mrc_no'] = rcpt['mrcNo']
+                    if update:
+                        co.write(update)
+                if self.operation == 'sale_invoice':
+                    try:
+                        self.move_id._enqueue_synthetic_stock_io()
+                    except Exception as e:
+                        _logger.warning('EBM: synthetic stock IO failed for %s: %s', self.move_id.name, e)
         elif self.picking_id:
             if self.operation == 'stock_io':
                 self.picking_id.sudo().write({
@@ -457,6 +520,21 @@ class EbmQueue(models.Model):
                 'ebm_status': 'sent',
                 'ebm_sar_no': rcpt.get('sarNo', self.ref),
             })
+        elif self.purchase_inbox_id:
+            # Inbox approval/rejection — the decision is encoded in the payload.
+            payload = json.loads(self.payload_json or '{}')
+            inbox_vals = {'rra_confirmed': True}
+            if payload.get('pchsSttsCd') == '04':
+                inbox_vals['status'] = 'ignored'
+            self.purchase_inbox_id.sudo().write(inbox_vals)
+        elif self.import_inbox_id:
+            payload = json.loads(self.payload_json or '{}')
+            code = payload.get('imptItemSttsCd')
+            self.import_inbox_id.sudo().write({
+                'rra_confirmed': True,
+                'status': 'ignored' if code == '4' else 'confirmed',
+                'impt_item_stts_cd': code,
+            })
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent."""
@@ -486,9 +564,41 @@ class EbmQueue(models.Model):
                 company=picking.company_id,
             )
 
+    def _enqueue_stock_master_for_invoice(self, move):
+        """Enqueue one saveStockMaster per distinct storable product on the invoice."""
+        parent_payload = json.loads(self.payload_json or '{}')
+        user_id = parent_payload.get('regrId') or (self.env.user.login or 'system')[:20]
+        user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
+        seen = set()
+        for line in move.invoice_line_ids.filtered(
+            lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
+        ):
+            product = line.product_id
+            if product.id in seen:
+                continue
+            seen.add(product.id)
+            tmpl = product.product_tmpl_id
+            item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+            queue_item = self.env['ebm.queue'].sudo().enqueue(
+                operation='stock_master',
+                ref=f'StockMaster:{item_cd}@{move.name}',
+                payload={
+                    'itemCd': item_cd,
+                    'rsdQty': round(product.qty_available, 2),
+                    'regrId': user_id,
+                    'regrNm': user_name,
+                },
+                # No document link — avoids unique index conflicts for multi-product invoices
+                company=move.company_id,
+            )
+            # Fire immediately; cron remains the fallback on failure.
+            queue_item._try_dispatch_now()
+
     def _write_status_to_source(self, status):
         if self.move_id:
-            self.move_id.sudo().write({'ebm_status': status})
+            # Don't overwrite invoice status for synthetic stock ops — invoice is already sent
+            if self.operation not in ('stock_io', 'stock_master'):
+                self.move_id.sudo().write({'ebm_status': status})
         elif self.picking_id:
             self.picking_id.sudo().write({'ebm_status': status})
         elif self.pos_order_id:

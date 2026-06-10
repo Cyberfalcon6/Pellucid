@@ -40,7 +40,14 @@ class ResCompany(models.Model):
     ebm_auto_confirm_purchases = fields.Boolean(
         string='Auto-Confirm Purchases with RRA on Bill',
         default=True,
-        help='When enabled, creating a vendor bill from an RRA purchase automatically calls savePurchases to notify RRA.',
+        help='When enabled, creating a vendor bill or receiving stock from an RRA purchase '
+             'automatically calls savePurchases to approve it with RRA.',
+    )
+    ebm_auto_confirm_imports = fields.Boolean(
+        string='Auto-Confirm Imports with RRA on Bill/Receipt',
+        default=True,
+        help='When enabled, creating a vendor bill or receiving stock from an RRA import '
+             'automatically calls updateImportItems to approve it with RRA (requires a mapped product).',
     )
     ebm_auto_submit_stock = fields.Boolean(
         string='Auto-Submit Stock Moves',
