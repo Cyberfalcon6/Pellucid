@@ -152,40 +152,6 @@ patch(PosOrder.prototype, {
 });
 
 patch(PaymentScreen.prototype, {
-    /**
-     * Purchase-code enforcement gate — runs BEFORE the order is committed.
-     * Returning early (without calling super) aborts the entire validation.
-     *
-     * This is the correct hook for blocking: afterOrderValidation fires AFTER
-     * finalizeValidation has already committed the order, so throwing there
-     * never actually prevents the order from going through.
-     */
-    async validateOrder(isForceValidate) {
-        const order = this.currentOrder;
-        const company = this.pos.company;
-
-        if (company && company.ebm_enabled && order) {
-            const partner = order.get_partner();
-            if (_ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
-                const code = await new Promise((resolve) => {
-                    this.dialog.add(EbmPurchaseCodeDialog, {
-                        partnerName: partner.name,
-                        onConfirm: (c) => resolve(c),
-                        onCancel:  ()  => resolve(null),
-                    });
-                });
-                if (!code) {
-                    // User cancelled — do not proceed. The dialog closing is
-                    // sufficient feedback; the payment screen stays open.
-                    return;
-                }
-                order.ebm_purchase_code = code;
-            }
-        }
-
-        return super.validateOrder(isForceValidate);
-    },
-
     async openRefundReasonDialog() {
         const order = this.currentOrder;
         if (!order) return;
@@ -257,6 +223,42 @@ patch(PaymentScreen.prototype, {
  * ─────────────────────────────────────────────────────────────
  */
 patch(OrderPaymentValidation.prototype, {
+    /**
+     * B2B purchase-code gate — THE universal hook. Both the normal PaymentScreen
+     * flow and restaurant fast-pay (pos_store.validateOrderFast) funnel through
+     * OrderPaymentValidation.validateOrder, so patching here (unlike the old
+     * PaymentScreen.validateOrder patch) fires on every payment path.
+     *
+     * Runs BEFORE the order is committed. The collected code is a synced
+     * pos.order field (see pos_order._load_pos_data_fields), so it reaches the
+     * server with the order — in time for the EBM submission (no [881]).
+     *
+     * Respects company.ebm_enforce_purchase_code. NOTE: the VSDC bridge itself
+     * rejects B2B sales with no purchase code ([881]); keep this setting ON or
+     * B2B orders will fail at the bridge.
+     */
+    async validateOrder(isForceValidate) {
+        const company = this.pos.company;
+        const order = this.order;
+        if (company && company.ebm_enabled && company.ebm_enforce_purchase_code && order) {
+            const partner = order.getPartner();
+            if (_ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
+                const code = await new Promise((resolve) => {
+                    this.pos.dialog.add(EbmPurchaseCodeDialog, {
+                        partnerName: partner.name,
+                        onConfirm: (c) => resolve(c),
+                        onCancel:  ()  => resolve(null),
+                    });
+                });
+                if (!code) {
+                    return;   // cancelled — abort before the order is committed
+                }
+                order.ebm_purchase_code = code;
+            }
+        }
+        return super.validateOrder(isForceValidate);
+    },
+
     async afterOrderValidation(...args) {
         // Run original first (handles printing, preparation display, etc.)
         const result = await super.afterOrderValidation(...args);
@@ -340,7 +342,22 @@ patch(OrderPaymentValidation.prototype, {
                 console.warn("[EBM] process_ebm_sync returned non-sent status:", data);
             }
         } catch (err) {
-            console.error("[EBM] Immediate VSDC sync failed (cron will retry):", err);
+            // Odoo RPC UserErrors arrive with the message in err.message or err.data.message
+            const msg = err?.data?.message || err?.message || String(err);
+            if (/\[88[1-4]\]/.test(msg)) {
+                // Purchase-code rejection — clear the bad code so the next validateOrder
+                // call sees no code and re-shows the dialog with an empty field.
+                order.ebm_purchase_code = null;
+                if (typeof order.id === 'number') {
+                    try {
+                        await this.pos.orm.write('pos.order', [order.id], { ebm_purchase_code: false });
+                    } catch (_) { /* best-effort — main concern is the frontend state */ }
+                }
+                console.warn("[EBM] Purchase code rejected, code cleared:", msg);
+                this.pos.notification.add(msg, { type: 'danger', sticky: true });
+            } else {
+                console.error("[EBM] Immediate VSDC sync failed (cron will retry):", err);
+            }
         }
 
         return result;

@@ -48,7 +48,10 @@ PROCESSING_TIMEOUT_MIN = 15       # orphaned 'processing' items older than this 
 class EbmQueue(models.Model):
     _name = 'ebm.queue'
     _description = 'EBM Submission Queue'
-    _order = 'create_date asc'
+    # Tie-break by id: rows enqueued in the same transaction (e.g. a sale_invoice and
+    # its synthetic stock_io/stock_master) share an identical create_date because
+    # PostgreSQL now() is the transaction start time. id preserves true creation order.
+    _order = 'create_date asc, id asc'
     _rec_name = 'ref'
 
     def init(self):
@@ -339,10 +342,8 @@ class EbmQueue(models.Model):
                 pc_code = extract_purchase_code_error(err)
                 if pc_code:
                     reason = EBM_RESPONSE_CODES.get(pc_code, 'Purchase code rejected by RRA')
-                    submitted = (payload or {}).get('prcOrdCd') or '—'
                     raise UserError(
-                        f"RRA rejected this sale — {reason} (code {pc_code}).\n\n"
-                        f"Purchase code submitted: {submitted}\n\n"
+                        f"[{pc_code}] {reason}\n\n"
                         "Correct the EBM Purchase Code on the invoice and post again."
                     )
             return
@@ -530,26 +531,41 @@ class EbmQueue(models.Model):
                 self._enqueue_stock_master_for_picking(self.picking_id)
             # stock_master: picking already marked sent by its parent stock_io — nothing to write
         elif self.pos_order_id:
-            pos_vals = {
-                **vals,
-                'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
-                'ebm_sdc_id':         rcpt.get('sdcId', ''),
-                'ebm_mrc_no':         rcpt.get('mrcNo', ''),
-            }
-            # Write-once duplicate-send guard — mirrors the account.move ebm_first_sent_ref logic.
-            if not self.pos_order_id.ebm_first_sent_ref:
-                pos_vals['ebm_first_sent_ref'] = self.pos_order_id.pos_reference or self.pos_order_id.name
-            self.pos_order_id.sudo().write(pos_vals)
-            # Also persist sdcId/mrcNo to the company so future POS sessions load them
-            if rcpt.get('sdcId') or rcpt.get('mrcNo'):
-                co = self.pos_order_id.company_id.sudo()
-                update = {}
-                if rcpt.get('sdcId') and not co.ebm_sdc_id:
-                    update['ebm_sdc_id'] = rcpt['sdcId']
-                if rcpt.get('mrcNo') and not co.ebm_mrc_no:
-                    update['ebm_mrc_no'] = rcpt['mrcNo']
-                if update:
-                    co.write(update)
+            if self.operation in ('stock_io', 'stock_master'):
+                # Synthetic stock op linked to a POS order — don't overwrite POS receipt fields.
+                # VSDC already accepted the movement; downstream bookkeeping must never throw.
+                if self.operation == 'stock_io':
+                    try:
+                        self._enqueue_stock_master_for_pos(self.pos_order_id)
+                    except Exception as e:
+                        _logger.warning('EBM: POS stock master enqueue failed for %s: %s', self.pos_order_id.name, e)
+                # stock_master: nothing to write back
+            else:
+                pos_vals = {
+                    **vals,
+                    'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
+                    'ebm_sdc_id':         rcpt.get('sdcId', ''),
+                    'ebm_mrc_no':         rcpt.get('mrcNo', ''),
+                }
+                # Write-once duplicate-send guard — mirrors the account.move ebm_first_sent_ref logic.
+                if not self.pos_order_id.ebm_first_sent_ref:
+                    pos_vals['ebm_first_sent_ref'] = self.pos_order_id.pos_reference or self.pos_order_id.name
+                self.pos_order_id.sudo().write(pos_vals)
+                # Also persist sdcId/mrcNo to the company so future POS sessions load them
+                if rcpt.get('sdcId') or rcpt.get('mrcNo'):
+                    co = self.pos_order_id.company_id.sudo()
+                    update = {}
+                    if rcpt.get('sdcId') and not co.ebm_sdc_id:
+                        update['ebm_sdc_id'] = rcpt['sdcId']
+                    if rcpt.get('mrcNo') and not co.ebm_mrc_no:
+                        update['ebm_mrc_no'] = rcpt['mrcNo']
+                    if update:
+                        co.write(update)
+                if self.operation == 'pos_sale':
+                    try:
+                        self.pos_order_id._enqueue_synthetic_stock_io()
+                    except Exception as e:
+                        _logger.warning('EBM: synthetic POS stock IO failed for %s: %s', self.pos_order_id.name, e)
         elif self.stock_move_id:
             self.stock_move_id.sudo().write({
                 'ebm_status': 'sent',
@@ -629,6 +645,36 @@ class EbmQueue(models.Model):
             # Fire immediately; cron remains the fallback on failure.
             queue_item._try_dispatch_now()
 
+    def _enqueue_stock_master_for_pos(self, pos_order):
+        """Enqueue one saveStockMaster per distinct storable product on the POS order."""
+        parent_payload = json.loads(self.payload_json or '{}')
+        user_id = parent_payload.get('regrId') or (self.env.user.login or 'system')[:20]
+        user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
+        seen = set()
+        for line in pos_order.lines.filtered(
+            lambda l: l.product_id and l.product_id.is_storable and l.qty > 0
+        ):
+            product = line.product_id
+            if product.id in seen:
+                continue
+            seen.add(product.id)
+            tmpl = product.product_tmpl_id
+            item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+            queue_item = self.env['ebm.queue'].sudo().enqueue(
+                operation='stock_master',
+                ref=f'StockMaster:{item_cd}@{pos_order.pos_reference or pos_order.name}',
+                payload={
+                    'itemCd': item_cd,
+                    'rsdQty': round(product.qty_available, 2),
+                    'regrId': user_id,
+                    'regrNm': user_name,
+                },
+                # No document link — avoids unique index conflicts for multi-product orders
+                company=pos_order.company_id,
+            )
+            # Fire immediately; cron remains the fallback on failure.
+            queue_item._try_dispatch_now()
+
     def _write_status_to_source(self, status):
         if self.move_id:
             # Don't overwrite invoice status for synthetic stock ops — invoice is already sent
@@ -637,7 +683,9 @@ class EbmQueue(models.Model):
         elif self.picking_id:
             self.picking_id.sudo().write({'ebm_status': status})
         elif self.pos_order_id:
-            self.pos_order_id.sudo().write({'ebm_status': status})
+            # Don't overwrite POS status for synthetic stock ops — the order is already sent
+            if self.operation not in ('stock_io', 'stock_master'):
+                self.pos_order_id.sudo().write({'ebm_status': status})
         elif self.stock_move_id:
             self.stock_move_id.sudo().write({'ebm_status': status})
 

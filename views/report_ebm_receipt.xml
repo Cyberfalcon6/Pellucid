@@ -342,7 +342,7 @@
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
-                        <div style="text-align: center; margin-top: 4px;">Pellucid <t t-esc="doc.company_id.ebm_cis_version or '3.0.3'"/> Powered by RRA_VSDC EBM V2.1</div>
+                        <div style="text-align: center; margin-top: 4px;">Pellucid <t t-esc="doc.company_id.ebm_cis_version or '3.0.3'"/> Powered by EBM V2.1 RRA_VSDC </div>
                         
                         <!-- Record the print event to track COPY status -->
                         <t t-set="dummy" t-value="doc.action_record_ebm_print()"/>
@@ -596,7 +596,7 @@
                         <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
-                        <div style="text-align: center; margin-top: 2px;">Pellucid <t t-esc="doc.company_id.ebm_cis_version or '3.0.3'"/> Powered by RRA_VSDC EBM V2.1</div>
+                        <div style="text-align: center; margin-top: 2px;">Pellucid <t t-esc="doc.company_id.ebm_cis_version or '3.0.3'"/> Powered by EBM V2.1 RRA_VSDC </div>
                         
                         <!-- Record the print event to track COPY status -->
                         <t t-set="dummy" t-value="doc.action_record_ebm_print()"/>
@@ -811,7 +811,7 @@
                                 
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 
-                                <div>Pellucid <t t-esc="o.company_id.ebm_cis_version or '3.0.3'"/> Powered by RRA_VSDC EBM V2.1</div>
+                                <div>Pellucid <t t-esc="o.company_id.ebm_cis_version or '3.0.3'"/> Powered by EBM V2.1 RRA_VSDC </div>
                             </td>
 
                             <!-- QR Code (Center) -->

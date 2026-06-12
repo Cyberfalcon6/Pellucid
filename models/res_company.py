@@ -54,6 +54,13 @@ class ResCompany(models.Model):
         default=True,
         help='Automatically submit Inventory Transfers/Deliveries to RRA EBM when validated.',
     )
+    ebm_allow_delivery_without_invoice = fields.Boolean(
+        string='Allow Delivery Without Confirmed Invoice',
+        default=False,
+        help='When enabled, an outgoing delivery can be validated even if its sales order/invoice '
+             'has not yet been confirmed to RRA. Leave off to require the invoice (which reports '
+             'the stock to RRA) before the goods physically leave.',
+    )
     ebm_tin = fields.Char(
         string='TIN',
         help='Taxpayer Identification Number registered with RRA.',

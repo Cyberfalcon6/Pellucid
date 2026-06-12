@@ -72,7 +72,9 @@ class StockPicking(models.Model):
             # RRA Spec: Sales deliveries must have invoice sent to RRA in advance
             # (Purchases/stock-in do not require RRA invoice)
             # POS pickings are exempt — EBM is handled directly by the POS order sync.
-            if picking.picking_type_code == 'outgoing' and not picking.pos_order_id:
+            # Companies can opt out of this gate to decouple delivery from invoicing.
+            if (picking.picking_type_code == 'outgoing' and not picking.pos_order_id
+                    and not company.ebm_allow_delivery_without_invoice):
                 # Check 1: Link to SO with confirmed invoice
                 if picking.sale_id:
                     sent = picking.sale_id.invoice_ids.filtered(
@@ -127,14 +129,15 @@ class StockPicking(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
-        # Sales deliveries (outgoing, non-POS) are ALREADY reported to RRA at invoice
-        # confirmation via the synthetic stock IO + stock master
-        # (account.move._enqueue_synthetic_stock_io). Re-submitting on delivery validation
-        # would double-count the outgoing movement, so we skip it here.
-        #   • Incoming receipts (purchases)  → NOT covered by the invoice path → still report.
-        #   • POS pickings (pos_order_id)     → reported via the POS picking path → still report.
+        # Outgoing sales movements are ALREADY reported to RRA at the fiscal event via a
+        # synthetic stock IO + stock master:
+        #   • Customer invoices → account.move._enqueue_synthetic_stock_io
+        #   • POS sales         → pos.order._enqueue_synthetic_stock_io
+        # Re-submitting on delivery validation would double-count, so all outgoing pickings
+        # are skipped here.
+        #   • Incoming receipts (purchases, POS refund returns) → NOT covered → still report.
         #   • Internal transfers / adjustments → still report.
-        if self.picking_type_code == 'outgoing' and not self.pos_order_id:
+        if self.picking_type_code == 'outgoing':
             self.ebm_status = 'not_required'
             return
 
