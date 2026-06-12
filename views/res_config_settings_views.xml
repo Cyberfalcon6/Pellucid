@@ -30,6 +30,9 @@
                         <setting string="Auto-Submit Stock" help="Automatically submit Stock Movements to RRA EBM on validation.">
                             <field name="ebm_auto_submit_stock"/>
                         </setting>
+                        <setting string="Allow Delivery Without Confirmed Invoice" help="Permit validating an outgoing delivery before its sales order/invoice has been confirmed to RRA. Off = require the invoice (which reports the stock) first.">
+                            <field name="ebm_allow_delivery_without_invoice"/>
+                        </setting>
                         <setting string="Enforce Purchase Code (B2B)" help="Require a valid EBM Purchase Code when confirming an invoice or POS order for a business customer.">
                             <field name="ebm_enforce_purchase_code"/>
                         </setting>

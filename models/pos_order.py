@@ -223,7 +223,7 @@ class PosOrder(models.Model):
                         if pc_code:
                             reason = EBM_RESPONSE_CODES.get(pc_code, 'Purchase code rejected by RRA')
                             raise UserError(
-                                f"RRA rejected this sale — {reason} (code {pc_code}).\n\n"
+                                f"[{pc_code}] {reason}\n\n"
                                 "Correct the customer's purchase code and try again."
                             )
                         if 'itemClsCd' in (err_msg or ''):
@@ -552,6 +552,98 @@ class PosOrder(models.Model):
             'ebm_taxbl_amt_d': sign * _q(incl_totals['D']),
             'ebm_tax_amt_d':   sign * _q(tax_totals['D']),
         })
+
+    def _enqueue_synthetic_stock_io(self):
+        """Enqueue a synthetic outgoing stock_io from POS order lines — mirrors
+        account.move._enqueue_synthetic_stock_io. Fires after the POS sale is
+        confirmed sent, so the stock movement is reported to RRA at the fiscal
+        event (the sale), exactly like invoices. The POS picking is suppressed
+        from reporting (see stock.picking._enqueue_stock_to_ebm) to avoid a
+        double-count. Refunds are skipped — their stock returns via the incoming
+        picking, matching the invoice-refund behaviour.
+        """
+        self.ensure_one()
+        company = self.company_id
+        if self.amount_total < 0:
+            return
+        sales_ty = self.ebm_sales_ty_cd or 'N'
+        if sales_ty in ('P', 'T') or company.ebm_training_mode:
+            return
+
+        storable = self.lines.filtered(
+            lambda l: l.product_id and l.product_id.is_storable and l.qty > 0
+        )
+        if not storable:
+            return
+
+        item_list = []
+        for seq, line in enumerate(storable, start=1):
+            tmpl = line.product_id.product_tmpl_id
+            tax_ty = 'D' if not company.ebm_vat_registered else (tmpl.ebm_tax_ty_cd or 'B')
+            tax_rt = self._get_pos_line_tax_rate(line, tax_ty)
+            tax_rt_d = Decimal(str(tax_rt))
+            qty = abs(line.qty)
+            sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(qty)))
+            if company.ebm_price_type == 'inclusive':
+                taxbl_r = _q(abs(line.price_subtotal_incl))
+                tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
+                tot_r = taxbl_r
+            else:
+                taxbl_r = _q(abs(line.price_subtotal))
+                tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
+                tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
+            dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
+            prc_r = _q(Decimal(str(tot_r)) / Decimal(str(qty))) if qty else 0.0
+            item_list.append({
+                'itemSeq': seq,
+                'itemCd': (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20],
+                'itemClsCd': tmpl.ebm_item_cls_cd or '5000000000',
+                'itemNm': line.product_id.name,
+                'bcd': (tmpl.ebm_bcd or line.product_id.barcode or '')[:20],
+                'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT', 'pkg': 1,
+                'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
+                'qty': qty, 'prc': prc_r, 'splyAmt': sply_r, 'totDcAmt': dc_r,
+                'taxblAmt': taxbl_r, 'taxTyCd': tax_ty, 'taxAmt': tax_r, 'totAmt': tot_r,
+            })
+
+        if not item_list:
+            return
+
+        tot_taxable = sum(i['taxblAmt'] for i in item_list)
+        tot_tax = sum(i['taxAmt'] for i in item_list)
+        cust_tin = ((self.partner_id.vat or '') if self.partner_id else '').strip()
+        if cust_tin == '999999999':
+            cust_tin = ''
+
+        payload = {
+            'sarNo': self.ebm_invoice_no or self.id,
+            'orgSarNo': 0, 'regTyCd': 'M',
+            'custNm': (self.partner_id.name or 'Walk-in') if self.partner_id else 'Walk-in',
+            'custBhfId': '00', 'sarTyCd': '11',
+            'ocrnDt': VSDCClient.format_date(self.date_order),
+            'totItemCnt': len(item_list),
+            'totTaxblAmt': round(tot_taxable, 2),
+            'totTaxAmt': round(tot_tax, 2),
+            'totAmt': round(sum(i['totAmt'] for i in item_list), 2),
+            'remark': self.pos_reference or self.name or '',
+            'regrId': (self.env.user.login or 'system')[:20],
+            'regrNm': (self.env.user.name or 'System')[:20],
+            'modrId': (self.env.user.login or 'system')[:20],
+            'modrNm': (self.env.user.name or 'System')[:20],
+            'itemList': item_list,
+        }
+        if cust_tin:
+            payload['custTin'] = cust_tin
+
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='stock_io',
+            ref=f'SyntheticIO:{self.pos_reference or self.name}',
+            payload=payload,
+            pos_order=self,
+            company=company,
+        )
+        # Fire immediately; cron remains the fallback on failure.
+        queue_item._try_dispatch_now()
 
     @api.model
     def process_ebm_sync(self, order_id):

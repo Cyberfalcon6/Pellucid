@@ -26,7 +26,7 @@
                         class="form-control form-control-lg text-center fw-bold font-monospace"
                         t-ref="codeInput"
                         t-model="state.code"
-                        placeholder="e.g. ABC123"
+                        placeholder="e.g. 456789"
                         autofocus="autofocus"
                     />
                     <div class="form-text">

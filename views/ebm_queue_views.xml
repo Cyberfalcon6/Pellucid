@@ -6,7 +6,7 @@
         <field name="name">ebm.queue.list</field>
         <field name="model">ebm.queue</field>
         <field name="arch" type="xml">
-            <list string="EBM Queue" default_order="create_date asc"
+            <list string="EBM Queue" default_order="create_date asc, id asc"
                   decoration-danger="status == 'dead'"
                   decoration-warning="status in ('retry','processing')"
                   decoration-success="status == 'sent'"
