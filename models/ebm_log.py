@@ -35,6 +35,18 @@ class EbmLog(models.Model):
     payload_json = fields.Text(string='Payload JSON', help='The raw sale payload used to generate the EJ.')
     receipt_type = fields.Char(string='Receipt Type', help='E.g. NS, NR, CS, CR, TS, TR, PS')
 
+    def get_formatted_vsdc_date(self):
+        """Format the VSDC receipt date (raw 'YYYYMMDDHHMMSS') as 'dd/MM/yyyy HH:mm:ss'.
+
+        The VSDC returns vsdcRcptPbctDate as a 14-digit string (RRA spec example:
+        '20211027162114'). Returns the raw value unchanged if it isn't that shape.
+        """
+        self.ensure_one()
+        raw = (self.ebm_vsdc_rcpt_pbct_date or '').strip()
+        if len(raw) == 14 and raw.isdigit():
+            return f"{raw[6:8]}/{raw[4:6]}/{raw[0:4]} {raw[8:10]}:{raw[10:12]}:{raw[12:14]}"
+        return raw or ''
+
     def get_payload_data(self):
         """Return the parsed payload dict for use in QWeb EJ templates.
         If the log record itself doesn't have the payload (e.g. older logs),

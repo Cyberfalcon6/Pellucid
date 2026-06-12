@@ -127,17 +127,16 @@ class StockPicking(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
-        # RRA Spec: Sales deliveries must have invoice sent before queueing
-        # POS pickings are exempt — EBM handled by POS order sync.
+        # Sales deliveries (outgoing, non-POS) are ALREADY reported to RRA at invoice
+        # confirmation via the synthetic stock IO + stock master
+        # (account.move._enqueue_synthetic_stock_io). Re-submitting on delivery validation
+        # would double-count the outgoing movement, so we skip it here.
+        #   • Incoming receipts (purchases)  → NOT covered by the invoice path → still report.
+        #   • POS pickings (pos_order_id)     → reported via the POS picking path → still report.
+        #   • Internal transfers / adjustments → still report.
         if self.picking_type_code == 'outgoing' and not self.pos_order_id:
-            invoice = self.ebm_invoice_id or (self.sale_id.invoice_ids.filtered(
-                lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
-            ) if self.sale_id else None)
-            if not invoice:
-                raise UserError(
-                    f'Cannot send stock movement: no invoice found.\n'
-                    f'RRA Spec requires invoice to be sent to RRA BEFORE sales delivery.'
-                )
+            self.ebm_status = 'not_required'
+            return
 
         sar_type = STOCK_IO_TYPES.get(self.picking_type_code, '12')
         item_list = []

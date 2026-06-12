@@ -299,7 +299,12 @@ class AccountMove(models.Model):
                 if queue_item:
                         try:
                             queue_item.write({'status': 'processing'})
-                            queue_item._dispatch_item()
+                            queue_item._dispatch_item(raise_user_errors=True)
+                        except UserError:
+                            # Terminal validation error (e.g. invalid/used/wrong-TIN purchase
+                            # code). Surface it to the user — rolling back the post — instead
+                            # of leaving it to retry silently in the queue.
+                            raise
                         except Exception as e:
                             _logger.warning(
                                 'EBM: synchronous dispatch failed for %s, '

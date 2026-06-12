@@ -35,6 +35,7 @@ import logging
 from datetime import timedelta
 from odoo import api, fields, models
 from odoo.exceptions import UserError
+from ..vsdc_client import EBM_RESPONSE_CODES, extract_purchase_code_error
 
 _logger = logging.getLogger(__name__)
 
@@ -290,8 +291,14 @@ class EbmQueue(models.Model):
                 except Exception:
                     _logger.exception('EBM queue: could not mark item %s as failed', item.id)
 
-    def _dispatch_item(self):
-        """Route one queue item to the correct VSDC method."""
+    def _dispatch_item(self, raise_user_errors=False):
+        """Route one queue item to the correct VSDC method.
+
+        raise_user_errors: when True (synchronous submission from a user action),
+        a terminal purchase-code rejection (881–884) is re-raised as a UserError
+        so the user sees the reason immediately, instead of being left in the
+        queue. The cron path leaves it False so it never raises at the user.
+        """
         self.ensure_one()
         company = self.company_id
 
@@ -326,7 +333,18 @@ class EbmQueue(models.Model):
             else:
                 raise ValueError(f'Unknown operation: {self.operation}')
         except Exception as e:
-            self._mark_failed(str(e))
+            err = str(e)
+            self._mark_failed(err)
+            if raise_user_errors:
+                pc_code = extract_purchase_code_error(err)
+                if pc_code:
+                    reason = EBM_RESPONSE_CODES.get(pc_code, 'Purchase code rejected by RRA')
+                    submitted = (payload or {}).get('prcOrdCd') or '—'
+                    raise UserError(
+                        f"RRA rejected this sale — {reason} (code {pc_code}).\n\n"
+                        f"Purchase code submitted: {submitted}\n\n"
+                        "Correct the EBM Purchase Code on the invoice and post again."
+                    )
             return
 
         self._mark_sent(result)
@@ -401,10 +419,27 @@ class EbmQueue(models.Model):
         """Increment retry counter or mark as dead if max retries exceeded."""
         new_count = self.retry_count + 1
 
-        # If purchase code error (881-884), clear it so user can re-enter
-        is_purchase_code_error = any(code in error_msg for code in ['881', '882', '883', '884'])
-        if is_purchase_code_error and self.move_id:
-            self.move_id.sudo().write({'ebm_purchase_code': False})
+        # Purchase-code rejection (881-884) is TERMINAL — retrying the same code can
+        # never succeed. Mark it dead immediately with the human reason so it is never
+        # silently retried; the synchronous caller raises a UserError to the user.
+        pc_code = extract_purchase_code_error(error_msg)
+        if pc_code:
+            reason = EBM_RESPONSE_CODES.get(pc_code, 'Purchase code rejected by RRA')
+            self.write({
+                'status': 'dead',
+                'retry_count': new_count,
+                'last_error': f'[{pc_code}] {reason}',
+            })
+            self._write_status_to_source('error')
+            self.env['ebm.log'].sudo().create_log(
+                company=self.company_id,
+                operation=self.operation,
+                status='error',
+                message=f'[Purchase code rejected] {self.ref} - [{pc_code}] {reason}',
+                move=self.move_id if self.move_id else None,
+                pos_order=self.pos_order_id if self.pos_order_id else None,
+            )
+            return
 
         if new_count >= MAX_RETRIES:
             self.write({'status': 'dead', 'retry_count': new_count,
