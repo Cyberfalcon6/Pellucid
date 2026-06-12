@@ -41,10 +41,13 @@
                                 </td>
                                 <td style="width: 50%; padding: 10px; vertical-align: top;">
                                     <strong>TRANSACTION:</strong><br/>
+                                    Invoice No: <t t-esc="payload.get('invcNo', '')"/><br/>
                                     Receipt No: <t t-esc="doc.ebm_rcpt_no"/><br/>
                                     Type: <t t-esc="r_type"/><br/>
                                     Operation: <t t-esc="doc.operation"/><br/>
-                                    VSDC Date: <t t-esc="doc.ebm_vsdc_rcpt_pbct_date"/>
+                                    Customer TIN: <t t-esc="payload.get('custTin') or '-'"/><br/>
+                                    Customer Mobile: <t t-esc="payload.get('custMblNo') or '-'"/><br/>
+                                    Receipt Date: <t t-esc="doc.get_formatted_vsdc_date()"/>
                                 </td>
                             </tr>
                         </table>
@@ -128,6 +131,8 @@
                         <div style="width: 50%; float: right; padding-top: 10px;">
                             <strong>SDC Information</strong><br/>
                             <div style="font-size: 10px; word-wrap: break-word; font-family: monospace;">
+                                <div>SDC ID: <t t-esc="doc.company_id.ebm_sdc_id or '-'"/></div>
+                                <div>Receipt Date: <t t-esc="doc.get_formatted_vsdc_date()"/></div>
                                 <div>Intl Data: <t t-esc="doc.ebm_intrl_data"/></div>
                                 <div>Signature: <t t-esc="doc.ebm_rcpt_sign"/></div>
                                 <div>MRC: <t t-esc="doc.company_id.ebm_mrc_no"/></div>

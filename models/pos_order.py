@@ -4,7 +4,7 @@ import logging
 from decimal import Decimal, ROUND_HALF_UP
 from odoo import api, fields, models
 from odoo.exceptions import UserError
-from ..vsdc_client import VSDCClient
+from ..vsdc_client import VSDCClient, EBM_RESPONSE_CODES, extract_purchase_code_error
 
 _logger = logging.getLogger(__name__)
 
@@ -219,6 +219,13 @@ class PosOrder(models.Model):
                         queue_item = order.ebm_queue_id
                         err_msg = queue_item.last_error if queue_item else "Unknown Error"
                         payload_dump = queue_item.payload_json if queue_item else "{}"
+                        pc_code = extract_purchase_code_error(err_msg or '')
+                        if pc_code:
+                            reason = EBM_RESPONSE_CODES.get(pc_code, 'Purchase code rejected by RRA')
+                            raise UserError(
+                                f"RRA rejected this sale — {reason} (code {pc_code}).\n\n"
+                                "Correct the customer's purchase code and try again."
+                            )
                         if 'itemClsCd' in (err_msg or ''):
                             raise UserError(
                                 "One or more products in this order are not registered for EBM.\n\n"

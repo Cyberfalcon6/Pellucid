@@ -18,6 +18,7 @@ All calls are JSON REST.
 
 import json
 import logging
+import re
 import socket
 import requests
 import pytz
@@ -80,6 +81,22 @@ EBM_RESPONSE_CODES = {
     '900': 'Unknown Error',
     '902': 'Already Registered',
 }
+
+# RRA purchase-code rejections — terminal validation errors, not transient failures.
+PURCHASE_CODE_ERROR_CODES = ('881', '882', '883', '884')
+
+
+def extract_purchase_code_error(error_msg):
+    """Return the 88x RRA purchase-code error code in error_msg, else None.
+
+    Matches the structured '[88x]' form produced by _check_result
+    ("EBM error [882]: ...") so an unrelated '882' inside an amount or TIN
+    can't be misclassified.
+    """
+    if not error_msg:
+        return None
+    m = re.search(r'\[(88[1-4])\]', error_msg)
+    return m.group(1) if m else None
 
 
 class VSDCClient:
