@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_ebm_stock_line_list" model="ir.ui.view">
+        <field name="name">ebm.stock.line.list</field>
+        <field name="model">ebm.stock.line</field>
+        <field name="arch" type="xml">
+            <!-- danger = not yet confirmed by VSDC -->
+            <!-- warning = confirmed but undelivered_qty > 0 (physical delivery pending or short) -->
+            <list string="EBM Stock Movements"
+                  decoration-danger="not vsdc_confirmed"
+                  decoration-warning="vsdc_confirmed and undelivered_qty > 0"
+                  decoration-success="vsdc_confirmed and undelivered_qty == 0">
+                <field name="date"/>
+                <field name="ref"/>
+                <field name="product_id"/>
+                <field name="sar_ty_label" string="Type"/>
+                <field name="qty" string="EBM Qty"/>
+                <field name="physical_qty" string="Physical Qty"/>
+                <field name="undelivered_qty" string="Delta"/>
+                <field name="rsd_qty" string="Remaining (EBM)" optional="show"/>
+                <field name="picking_state" widget="badge"
+                       decoration-success="picking_state == 'done'"
+                       decoration-warning="picking_state == 'pending'"
+                       decoration-danger="picking_state == 'none'"/>
+                <field name="move_id" optional="show"/>
+                <field name="pos_order_id" optional="show"/>
+                <field name="sale_id" optional="show"/>
+                <field name="picking_id" optional="show"/>
+                <field name="vsdc_confirmed" widget="boolean" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ebm_stock_line_form" model="ir.ui.view">
+        <field name="name">ebm.stock.line.form</field>
+        <field name="model">ebm.stock.line</field>
+        <field name="arch" type="xml">
+            <form string="EBM Stock Movement" create="false">
+                <sheet>
+                    <group>
+                        <group string="Movement">
+                            <field name="ref"/>
+                            <field name="date"/>
+                            <field name="product_id"/>
+                            <field name="sar_ty_label" string="Type"/>
+                            <field name="qty" string="EBM Qty (signed)"/>
+                            <field name="rsd_qty" string="Remaining Qty (EBM)"/>
+                            <field name="vsdc_confirmed"/>
+                        </group>
+                        <group string="Physical Delivery">
+                            <field name="picking_id"/>
+                            <field name="picking_state"/>
+                            <field name="physical_qty"/>
+                            <field name="undelivered_qty" string="Delta (EBM − Physical)"/>
+                            <field name="move_id"/>
+                            <field name="pos_order_id"/>
+                            <field name="sale_id"/>
+                            <field name="ebm_queue_id"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ebm_stock_line" model="ir.actions.act_window">
+        <field name="name">EBM Stock Movements</field>
+        <field name="res_model">ebm.stock.line</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{}</field>
+    </record>
+
+</odoo>

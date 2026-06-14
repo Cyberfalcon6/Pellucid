@@ -6,6 +6,14 @@
         <field name="model">sale.order</field>
         <field name="inherit_id" ref="sale.view_order_form" />
         <field name="arch" type="xml">
+            <xpath expr="//div[@class='oe_button_box']" position="inside">
+                <button name="action_view_ebm_stock_lines" type="object"
+                        class="oe_stat_button" icon="fa-truck"
+                        invisible="ebm_stock_line_count == 0"
+                        groups="base.group_user">
+                    <field name="ebm_stock_line_count" widget="statinfo" string="EBM Stock"/>
+                </button>
+            </xpath>
             <xpath expr="//field[@name='order_line']/list/field[@name='qty_delivered']" position="after">
                 <field name="ebm_qty_reported" optional="show" string="RRA Reported"
                        readonly="1" />

@@ -4,6 +4,103 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.0.10] - 2026-06-12
+
+### POS Purchase Code — Clear on 88x Rejection
+
+**Problem:** After RRA rejected a purchase code with `[882] Purchase Code is invalid`, the bad
+code remained on the order in the POS frontend. The next payment attempt would skip the dialog
+entirely (because `order.ebm_purchase_code` was already set), making it impossible to retry with
+a correct code without special intervention.
+
+**Fix (`static/src/js/pos_ebm.js`):**
+- In `afterOrderValidation`, the `catch` block now detects `[881–884]` patterns in the RPC error
+  message.
+- On detection: clears `order.ebm_purchase_code = null` on the frontend, writes `false` back to
+  the server (best-effort), and shows a sticky danger notification with the exact RRA error text.
+- Non-purchase-code errors continue to fall through to the silent `console.error` path (cron
+  retries those).
+- The next `validateOrder` call sees no purchase code → re-opens the dialog with an empty field.
+
+**Files:** `static/src/js/pos_ebm.js`, `__manifest__.py` (version bump to 3.0.10)
+
+---
+
+## [3.0.9] - 2026-06-09
+
+### Major Architectural Changes
+
+#### 1. Synthetic Stock IO & Stock Master at Fiscal Event
+- **Change:** Stock IO and Stock Master are now submitted to RRA at **invoice confirmation** and
+  **POS order payment**, not at physical delivery.
+- **Why:** RRA EBM 2.1 requires stock reporting tied to the fiscal event (the receipt), not the
+  warehouse movement.
+- **Files:** `models/account_move.py` (`_enqueue_synthetic_stock_io`),
+  `models/pos_order.py` (`_enqueue_synthetic_stock_io`),
+  `models/ebm_queue.py` (`_write_back_to_source`, `_enqueue_stock_master_for_invoice`,
+  `_enqueue_stock_master_for_pos`)
+- **Delivery pickings suppressed:** `models/stock_picking.py` — all outgoing pickings now set
+  `ebm_status = 'not_required'` and return early to prevent double-counting.
+
+#### 2. Immediate Dispatch with Queue Fallback
+- **Change:** EBM submissions now attempt immediate dispatch (`_try_dispatch_now`) in a savepoint.
+  The cron job is a fallback, not the primary path.
+- **Why:** Cashiers and accountants see the EBM result synchronously; the PENDING state is now
+  the exception rather than the rule.
+- **Files:** `models/ebm_queue.py`
+
+#### 3. Purchase Code Errors Surface Immediately (881–884)
+- **Change:** When RRA rejects a purchase code, the error is raised as a `UserError` immediately
+  to the user instead of being silently retried by cron.
+- **Why:** Purchase code errors (881–884) are terminal — retrying with the same bad code will
+  never succeed. The user must act.
+- **Implementation:** `extract_purchase_code_error()` in `vsdc_client.py` uses
+  `re.search(r'\[(88[1-4])\]', ...)` to detect structured 88x codes only (avoids false positives
+  from amounts). `_mark_failed()` in the queue marks 88x items as `dead` immediately with no
+  retry schedule.
+- **Files:** `vsdc_client.py`, `models/ebm_queue.py`, `models/account_move.py`
+
+#### 4. POS B2B Purchase Code Gate — Universal Hook
+- **Change:** Moved from `PaymentScreen.validateOrder` to `OrderPaymentValidation.validateOrder`.
+- **Why:** Fast-pay (restaurant mode) bypasses `PaymentScreen.validateOrder`, so the gate was
+  silently skipped. `OrderPaymentValidation.validateOrder` is the universal payment hook in
+  Odoo 19 POS.
+- **API note:** `order.getPartner()` (camelCase) — not `get_partner()`.
+- **Files:** `static/src/js/pos_ebm.js`
+
+#### 5. Inbox Auto-Approval
+- **Change:** Receiving a purchase (confirming receipt) or import now implicitly approves the
+  RRA inbox entry — no separate approval step required.
+- **Files:** `models/ebm_purchase_inbox.py`, `models/ebm_import_inbox.py`
+
+#### 6. Zero-Price Invoice Validation
+- **Change:** Invoices with a zero price on any line are blocked at post time with a clear
+  `UserError` before any wizard fires.
+- **Files:** `models/account_move.py` (`_check_ebm_line_prices`)
+
+#### 7. SO Reconciliation Tracking
+- **Change:** Added `ebm_qty_reported`, `ebm_qty_to_deliver`, and `ebm_stock_reconciliation`
+  fields on SO lines/orders so staff can see what RRA thinks has been delivered vs what
+  physically shipped.
+- **Files:** `models/sale_order.py`, `views/sale_order_views.xml`
+
+#### 8. Electronic Journal Compliance
+- **Change:** EBM journal report now includes Invoice No, Customer TIN, Customer Mobile, formatted
+  Receipt Date (`dd/MM/yyyy HH:mm:ss`), and SDC ID.
+- **Files:** `views/report_ebm_journal.xml`, `models/ebm_log.py` (`get_formatted_vsdc_date`)
+
+#### 9. Company Settings Additions
+- `ebm_auto_confirm_imports` (default True)
+- `ebm_allow_delivery_without_invoice` (default False)
+- **Files:** `models/res_company.py`
+
+#### 10. Test Suite Foundation
+- `tests/common.py` — `EBMTestCommon` base class with fixtures, `mock_vsdc` context manager
+- `tests/test_smoke.py` — smoke tests for fixture integrity and invoice → stock chain
+- **Files:** `tests/common.py`, `tests/test_smoke.py`, `tests/__init__.py`
+
+---
+
 ## [Latest] - 2026-06-03
 
 ### 🔧 Critical Fixes

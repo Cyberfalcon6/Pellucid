@@ -63,6 +63,7 @@
                             <field name="ebm_registered" readonly="1" />
                             <field name="ebm_item_cd" readonly="1" string="EBM Item Code" />
                             <field name="ebm_stock_master_sent" readonly="1" />
+                            <field name="ebm_rsd_qty" readonly="1" string="EBM Remaining Qty" />
                         </group>
                         <group>
                             <button name="action_sync_ebm_registration_status"

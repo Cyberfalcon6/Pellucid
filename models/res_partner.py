@@ -1,10 +1,7 @@
 # -*- coding: utf-8 -*-
-import logging
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 from ..vsdc_client import EBMConnectionError, EBMAPIError
-
-_logger = logging.getLogger(__name__)
 
 
 class ResPartner(models.Model):
@@ -43,59 +40,78 @@ class ResPartner(models.Model):
         help='Reason for tax exemption (e.g. diplomatic, government, NGO).',
     )
 
-    def action_validate_tin_ebm(self):
-        """Look up partner TIN(s) in the RRA customer list.
+    @api.model
+    def check_tin_with_rra(self, tin, company=None):
+        """Global TIN validity check against RRA. Callable from any model.
 
-        Calls /customers/selectCustomer, finds the matching record, updates
-        the TIN validity status, and shows the name as registered with RRA.
-        This is the primary way the CIS consumes the Customer API.
+        Returns a dict: {'valid': bool, 'name': str|None, 'error': str|None}
+
+        'error' is set only when the RRA call itself failed (connection, API error).
+        'valid' False with error=None means the TIN was not found in RRA's database.
+
+        TO ACTIVATE THE PER-TIN ENDPOINT once RRA fixes it (spec §3.3.2.3):
+          Replace the entire "# --- fallback ---" block below with:
+
+            result = client.get_customer_by_tin(tin)
+            cust_list = (result or {}).get('data', {}).get('custList', []) or []
+            match = next((c for c in cust_list if (c.get('tin') or '').strip() == tin), None)
+            name = (match or {}).get('taxprNm') or None
+            return {'valid': bool(match), 'name': name, 'error': None}
         """
-        self.ensure_one()
-        company = self.env.company
+        company = company or self.env.company
         if not company.ebm_initialized:
-            raise UserError('EBM is not initialized for this company.')
-        if not self.vat:
-            raise UserError('Please set a TIN on this contact first.')
+            return {'valid': False, 'name': None, 'error': 'EBM not initialized for this company'}
+
+        tin = (tin or '').strip()
+        if not tin:
+            return {'valid': False, 'name': None, 'error': 'No TIN provided'}
+
         client = company._get_vsdc_client()
+
+        # --- fallback: bulk list scan (remove once get_customer_by_tin is active) ---
         try:
             result = client.get_tin_list()
         except (EBMConnectionError, EBMAPIError) as e:
-            raise UserError(f'Could not fetch customer list from RRA: {e}')
+            return {'valid': False, 'name': None, 'error': str(e)}
 
-        tin_records = []
-        
-        if result and result.get('data'):
-            tin_records = result['data'].get('tinList', [])
-
-        tin = (self.vat or '').strip()
+        tin_records = (result or {}).get('data', {}).get('tinList', []) or []
         match = next((t for t in tin_records if (t.get('tin') or '').strip() == tin), None)
+        # --- end fallback ---
 
         if match:
+            name = match.get('taxprNm') or match.get('custNm') or match.get('name') or None
+            return {'valid': True, 'name': name, 'error': None}
+        return {'valid': False, 'name': None, 'error': None}
+
+    def action_validate_tin_ebm(self):
+        """Button action: validate this partner's TIN against RRA and update ebm_tin_valid."""
+        self.ensure_one()
+        if not self.vat:
+            raise UserError('Please set a TIN on this contact first.')
+
+        check = self.check_tin_with_rra(self.vat)
+
+        if check['error']:
+            raise UserError(f"Could not reach RRA: {check['error']}")
+
+        if check['valid']:
             self.ebm_tin_valid = 'valid'
-            rra_name = match.get('taxprNm') or match.get('custNm') or match.get('name') or ''
-            msg = f'TIN {tin} is registered with RRA.'
-            if rra_name:
-                msg += f'\nRegistered name: {rra_name}'
+            msg = f"TIN {self.vat} is registered with RRA."
+            if check['name']:
+                msg += f"\nRegistered name: {check['name']}"
             return {
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
-                'params': {
-                    'title': 'RRA Customer Found',
-                    'message': msg,
-                    'type': 'success',
-                    'sticky': False,
-                }
+                'params': {'title': 'RRA Customer Found', 'message': msg,
+                           'type': 'success', 'sticky': False},
             }
         else:
             self.ebm_tin_valid = 'invalid'
-            return {  
+            return {
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
-                'params': {
-                    'title': 'TIN Not Found',
-                    'message': f'TIN {tin} is not found in the RRA customer database.',
-                    'type': 'danger',
-                    'sticky': False,
-                }
+                'params': {'title': 'TIN Not Found',
+                           'message': f"TIN {self.vat} is not found in the RRA customer database.",
+                           'type': 'danger', 'sticky': False},
             }
 

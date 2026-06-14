@@ -35,6 +35,8 @@ VSDC_PATHS = {
     # 2. Code Data
     'codes':                    '/code/selectCodes',
     'item_cls':                 '/itemClass/selectItemsClass',
+    # Both bulk sync and per-TIN lookup use the same path.
+    # Bulk: payload has lastReqDt.  Per-TIN: payload has custmTin (spec §3.3.2.3).
     'tin_list':                 '/customers/selectCustomer',
     'notices':                  '/notices/selectNotices',
     # 3. Branch Information
@@ -261,6 +263,20 @@ class VSDCClient:
     def get_tin_list(self, last_req_dt=None):
         payload = dict(self._base_payload())
         payload['lastReqDt'] = last_req_dt or '20000101000000'
+        return self._get(VSDC_PATHS['tin_list'], payload)
+
+    def get_customer_by_tin(self, custm_tin):
+        """POST /customers/selectCustomer — look up a single customer by TIN (spec §3.3.2.3).
+
+        Same path as get_tin_list but uses custmTin instead of lastReqDt.
+        Response: data.custList (list of matching taxpayer records).
+
+        NOTE: RRA has not yet activated this lookup mode — it currently returns empty
+        data or errors. Once RRA confirms it is working, call this from
+        ResPartner.check_tin_with_rra() by replacing the get_tin_list() fallback block.
+        """
+        payload = dict(self._base_payload())
+        payload['custmTin'] = custm_tin
         return self._get(VSDC_PATHS['tin_list'], payload)
 
     def get_branch_list(self, last_req_dt=None):

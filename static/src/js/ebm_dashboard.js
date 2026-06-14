@@ -32,6 +32,7 @@ class EbmDashboard extends Component {
             kpis:      {},
             companies: [],
             failing:   [],
+            stock:     { diverged: [], diverged_count: 0, unmatched_count: 0 },
             lastRefresh: null,
         });
 
@@ -59,6 +60,7 @@ class EbmDashboard extends Component {
             this.state.kpis      = data.kpis;
             this.state.companies = data.companies;
             this.state.failing   = data.failing;
+            this.state.stock     = data.stock || { diverged: [], diverged_count: 0, unmatched_count: 0 };
             this.state.lastRefresh = new Date().toLocaleTimeString([], {
                 hour: '2-digit', minute: '2-digit', second: '2-digit'
             });
@@ -106,6 +108,28 @@ class EbmDashboard extends Component {
                         String(start.getUTCMinutes()).padStart(2, '0') + ":" +
                         String(start.getUTCSeconds()).padStart(2, '0');
         this.openQueue([["status", "=", "sent"], ["write_date", ">=", dateStr]]);
+    }
+
+    openUnmatchedStockLines() {
+        this.action.doAction({
+            type: 'ir.actions.act_window',
+            name: 'Unmatched EBM Stock Movements',
+            res_model: 'ebm.stock.line',
+            view_mode: 'list,form',
+            domain: [['vsdc_confirmed', '=', true], ['has_physical_move', '=', false], ['pos_order_id', '=', false]],
+            views: [[false, 'list'], [false, 'form']],
+        });
+    }
+
+    openDivergedProduct(productId) {
+        this.action.doAction({
+            type: 'ir.actions.act_window',
+            name: 'EBM Stock Movements',
+            res_model: 'ebm.stock.line',
+            view_mode: 'list,form',
+            domain: [['product_id.product_tmpl_id', '=', productId], ['vsdc_confirmed', '=', true]],
+            views: [[false, 'list'], [false, 'form']],
+        });
     }
 
     fmtDate(dtStr) { return fmtDate(dtStr); }

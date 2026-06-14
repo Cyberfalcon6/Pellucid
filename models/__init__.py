@@ -17,6 +17,7 @@ from . import pos_session
 from . import pos_payment_method
 from . import stock_move
 from . import ebm_purchase_inbox
+from . import ebm_stock_line
 from . import ebm_code
 from . import ebm_import_inbox
 from . import ebm_notice
