@@ -41,6 +41,21 @@ class SaleOrder(models.Model):
        compute='_compute_ebm_stock_reconciliation',
        store=True,
     )
+    ebm_stock_line_ids = fields.One2many('ebm.stock.line', 'sale_id', string='EBM Stock Movements', readonly=True)
+    ebm_stock_line_count = fields.Integer(compute='_compute_ebm_stock_line_count')
+
+    def _compute_ebm_stock_line_count(self):
+        for order in self:
+            order.ebm_stock_line_count = len(order.ebm_stock_line_ids)
+
+    def action_view_ebm_stock_lines(self):
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'EBM Stock Movements',
+            'res_model': 'ebm.stock.line',
+            'view_mode': 'list,form',
+            'domain': [('sale_id', '=', self.id)],
+        }
 
     @api.depends(
         'order_line.ebm_qty_reported',

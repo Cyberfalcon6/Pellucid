@@ -728,7 +728,7 @@ See [Installation Guide](INSTALLATION.md) for setup steps.
 ---
 
 **Last Updated**: June 2026  
-**Module Version**: 3.0.5
+**Module Version**: 3.0.10
 
 
 ---
@@ -764,16 +764,22 @@ Most Rwanda retailers use **Inclusive** pricing. Configure in **Settings → Com
 ### Q: What's a Purchase Code and when do I need it?
 
 **A:** A **6-character Purchase Code** is:
-- **Required** for B2B sales (selling to businesses)
-- **Optional** for B2C sales (selling to individuals/consumers)
+- **Required** for B2B sales (selling to businesses with a valid TIN)
+- **Not required** for B2C sales (walk-in individuals)
 
-RRA uses it to track orders between your business and the buyer's business.
+RRA uses it to link your sales receipt to the buyer's purchase record.
 
-**How it works:**
-1. When you sell to a **Business Customer** (marked as Company in Odoo)
-2. A **Purchase Code wizard** appears
-3. Enter or let system auto-generate a code (e.g., `PO1234`)
-4. Code is sent to RRA with receipt
+**How it works in POS:**
+1. When you tap **Validate Payment** for a **Business Customer** (company or valid 9-digit TIN)
+2. A dialog appears: **"Enter RRA Purchase Code"**
+3. Enter the 6-character code provided by the customer
+4. Tap **Confirm** — the code is sent to RRA with the receipt
+
+**If RRA rejects the code (error 882/883/884):**
+- A red notification shows the exact error
+- The bad code is automatically cleared from the order
+- Tap **Validate** again — the dialog reappears with an empty field
+- Enter the correct code and try again
 
 For individual customers, purchase code is automatically left blank.
 

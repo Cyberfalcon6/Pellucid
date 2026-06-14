@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_pos_order_ebm_stock_form" model="ir.ui.view">
+        <field name="name">pos.order.ebm.stock.form</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+
+            <!-- Smart button: EBM Stock Movements -->
+            <xpath expr="//div[@class='oe_button_box']" position="inside">
+                <button name="action_view_ebm_stock_lines" type="object"
+                        class="oe_stat_button" icon="fa-exchange"
+                        invisible="ebm_stock_line_count == 0">
+                    <field name="ebm_stock_line_count" widget="statinfo" string="EBM Stock"/>
+                </button>
+            </xpath>
+
+            <!-- EBM Stock tab: inline list showing delta between synthetic and physical -->
+            <xpath expr="//notebook" position="inside">
+                <page string="EBM Stock Movements" name="ebm_stock_lines"
+                      invisible="ebm_stock_line_count == 0">
+                    <field name="ebm_stock_line_ids" readonly="1"
+                           decoration-danger="not vsdc_confirmed"
+                           decoration-warning="vsdc_confirmed and undelivered_qty > 0"
+                           decoration-success="vsdc_confirmed and undelivered_qty == 0">
+                        <list>
+                            <field name="product_id" readonly="1"/>
+                            <field name="sar_ty_label" string="Type" readonly="1"/>
+                            <field name="qty" string="EBM Qty" readonly="1"/>
+                            <field name="physical_qty" string="Physical Qty" readonly="1"/>
+                            <field name="undelivered_qty" string="Delta" readonly="1"/>
+                            <field name="picking_state" widget="badge" readonly="1"
+                                   decoration-success="picking_state == 'done'"
+                                   decoration-warning="picking_state == 'pending'"
+                                   decoration-danger="picking_state == 'none'"/>
+                            <field name="picking_id" readonly="1"/>
+                            <field name="rsd_qty" string="Remaining (EBM)" readonly="1"/>
+                            <field name="vsdc_confirmed" widget="boolean" readonly="1"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+
+        </field>
+    </record>
+
+    <record id="action_pos_order_view_ebm_stock_lines" model="ir.actions.act_window">
+        <field name="name">EBM Stock Movements</field>
+        <field name="res_model">ebm.stock.line</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+</odoo>

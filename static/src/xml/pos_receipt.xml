@@ -122,7 +122,7 @@
                                 <div class="ebm-text-center">Tel: <t t-esc="order.company.phone" /></div>
                             </t>
                             <t t-if="order.company.email">
-                                <div class="ebm-text-center">Email: <t t-esc="order.company.email" /></div>
+                                <div class="ebm-text-center" style="word-break: break-all;">Email: <t t-esc="order.company.email" /></div>
                             </t>
                             <div class="ebm-text-center">TIN: <t t-esc="order.company.vat or order.company.ebm_tin or ''" /></div>
                             <t t-if="receipt_type_label">
@@ -283,17 +283,17 @@
                     <t t-if="order.ebm_rcpt_no">
                         <div class="ebm-text-center ebm-bold">SDC INFORMATION</div>
 
-                        <div class="d-flex justify-content-between" style="gap: 8px;">
+                        <div class="d-flex justify-content-between" style="width: 100%; gap: 8px;">
                             <span style="white-space: nowrap;">Date: <t t-esc="getReceiptDate()" /></span>
                             <span style="white-space: nowrap;">Time: <t t-esc="getReceiptTime()" /></span>
                         </div>
-                        <div class="d-flex justify-content-between">
+                        <div class="d-flex justify-content-between" style="width: 100%;">
                             <span>SDC ID</span>
-                            <span><t t-esc="order.ebm_sdc_id or order.company.ebm_sdc_id or ''" /></span>
+                            <span style="text-align: right;"><t t-esc="order.ebm_sdc_id or order.company.ebm_sdc_id or ''" /></span>
                         </div>
-                        <div class="d-flex justify-content-between">
+                        <div class="d-flex justify-content-between" style="width: 100%;">
                             <span>RECEIPT NUMBER</span>
-                            <span class="ebm-bold">
+                            <span class="ebm-bold" style="text-align: right;">
                                 <t t-esc="order.ebm_rcpt_no || 'PENDING'" />
                             </span>
                         </div>
@@ -318,19 +318,19 @@
 
                         <div class="ebm-dashed" />
 
-                        <div>
-                            <div class="ebm-bold">RECEIPT NUMBER</div>
-                            <div class="ebm-bold" style="text-align: right; white-space: nowrap; overflow: hidden;">
+                        <div class="d-flex justify-content-between" style="width: 100%;">
+                            <span class="ebm-bold">RECEIPT NUMBER</span>
+                            <span class="ebm-bold" style="text-align: right;">
                                 <t t-esc="order.ebm_invoice_no || order.name" />
-                            </div>
+                            </span>
                         </div>
-                        <div class="d-flex justify-content-between" style="gap: 8px;">
+                        <div class="d-flex justify-content-between" style="width: 100%; gap: 8px;">
                             <span style="white-space: nowrap;">DATE: <t t-esc="getReceiptDate()" /></span>
                             <span style="white-space: nowrap;">TIME: <t t-esc="getReceiptTime()" /></span>
                         </div>
-                        <div class="d-flex justify-content-between">
+                        <div class="d-flex justify-content-between" style="width: 100%;">
                             <span>MRC</span>
-                            <span><t t-esc="order.company.ebm_mrc_no or order.ebm_mrc_no or ''" /></span>
+                            <span style="text-align: right;"><t t-esc="order.company.ebm_mrc_no or order.ebm_mrc_no or ''" /></span>
                         </div>
                     </t>
                     <t t-else="">

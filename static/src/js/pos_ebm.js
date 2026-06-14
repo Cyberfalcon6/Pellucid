@@ -167,7 +167,7 @@ patch(PaymentScreen.prototype, {
 
         order.ebm_refund_reason = reason;
         if (typeof order.id === 'number') {
-            await this.pos.orm.write('pos.order', [order.id], {
+            await this.env.services.orm.write('pos.order', [order.id], {
                 ebm_refund_reason: reason,
             });
         }
@@ -197,7 +197,7 @@ patch(PaymentScreen.prototype, {
         order.ebm_sales_ty_cd = ebmType;
 
         if (typeof order.id === "number") {
-            await this.pos.orm.write("pos.order", [order.id], {
+            await this.env.services.orm.write("pos.order", [order.id], {
                 ebm_sales_ty_cd: ebmType,
             });
         }
@@ -240,20 +240,61 @@ patch(OrderPaymentValidation.prototype, {
     async validateOrder(isForceValidate) {
         const company = this.pos.company;
         const order = this.order;
-        if (company && company.ebm_enabled && company.ebm_enforce_purchase_code && order) {
-            const partner = order.getPartner();
-            if (_ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
-                const code = await new Promise((resolve) => {
-                    this.pos.dialog.add(EbmPurchaseCodeDialog, {
-                        partnerName: partner.name,
-                        onConfirm: (c) => resolve(c),
-                        onCancel:  ()  => resolve(null),
+
+        if (company && company.ebm_enabled && order) {
+            const isRefund = (order.amount_total || 0) < 0;
+
+            if (isRefund) {
+                // ── Refund reason gate: before committing so it's on the order at sync time ──
+                if (!order.ebm_refund_reason) {
+                    const reason = await new Promise((resolve) => {
+                        this.pos.dialog.add(EbmRefundReasonDialog, {
+                            onConfirm: (code) => resolve(code),
+                            onCancel:  ()     => resolve(null),
+                        });
                     });
-                });
-                if (!code) {
-                    return;   // cancelled — abort before the order is committed
+                    if (!reason) return;   // cancelled — abort
+                    order.ebm_refund_reason = reason;
                 }
-                order.ebm_purchase_code = code;
+
+                // ── Purchase code for B2B refunds: auto-populate from original order ──
+                if (company.ebm_enforce_purchase_code && !order.ebm_purchase_code) {
+                    const partner = order.getPartner();
+                    if (_ebmIsB2BPartner(partner)) {
+                        const refundLine = order.lines.find(l => l.refunded_orderline_id);
+                        const originalOrder = refundLine?.refunded_orderline_id?.order_id;
+                        if (originalOrder?.ebm_purchase_code) {
+                            order.ebm_purchase_code = originalOrder.ebm_purchase_code;
+                        } else {
+                            // Original had no code or can't be resolved — ask cashier
+                            const code = await new Promise((resolve) => {
+                                this.pos.dialog.add(EbmPurchaseCodeDialog, {
+                                    partnerName: partner.name,
+                                    onConfirm: (c) => resolve(c),
+                                    onCancel:  ()  => resolve(null),
+                                });
+                            });
+                            if (!code) return;
+                            order.ebm_purchase_code = code;
+                        }
+                    }
+                }
+            } else {
+                // ── Normal sale: B2B purchase code gate ──
+                if (company.ebm_enforce_purchase_code) {
+                    const partner = order.getPartner();
+                    if (_ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
+                        const code = await new Promise((resolve) => {
+                            this.pos.dialog.add(EbmPurchaseCodeDialog, {
+                                partnerName: partner.name,
+                                onConfirm: (c) => resolve(c),
+                                onCancel:  ()  => resolve(null),
+                            });
+                        });
+                        if (!code) return;   // cancelled — abort before the order is committed
+                        order.ebm_purchase_code = code;
+                    }
+                }
             }
         }
         return super.validateOrder(isForceValidate);
@@ -272,34 +313,14 @@ patch(OrderPaymentValidation.prototype, {
 
             const isRefund = (order.amount_total || 0) < 0;
 
-            // ── Persist purchase code to server now that the order has an integer ID ──
-            // The code was collected in validateOrder (before commit). By this point the
-            // order has been synced and has a real server ID, so we can write it.
-            if (order.ebm_purchase_code && typeof order.id === 'number') {
-                await this.pos.orm.write('pos.order', [order.id], {
-                    ebm_purchase_code: order.ebm_purchase_code,
-                });
-                console.log("[EBM] Purchase Code persisted to server:", order.ebm_purchase_code);
-            }
-
-            // ── Refund Reason gate ────────────────────────────────────────────
-            if (isRefund && !order.ebm_refund_reason) {
-                const reason = await new Promise((resolve) => {
-                    this.pos.dialog.add(EbmRefundReasonDialog, {
-                        onConfirm: (code) => resolve(code),
-                        onCancel:  ()     => resolve(null),
-                    });
-                });
-                if (!reason) {
-                    throw new Error("Refund reason is required. Please select a refund reason before proceeding.");
-                }
-                order.ebm_refund_reason = reason;
-                if (typeof order.id === 'number') {
-                    await this.pos.orm.write('pos.order', [order.id], {
-                        ebm_refund_reason: order.ebm_refund_reason,
-                    });
-                    console.log("[EBM] Refund reason saved:", order.ebm_refund_reason);
-                }
+            // ── Persist EBM fields to server now that the order has an integer ID ──
+            // Both codes were collected in validateOrder (before commit). By this point
+            // the order has been synced and has a real server ID, so we can write them.
+            const fieldsToWrite = {};
+            if (order.ebm_purchase_code)  fieldsToWrite.ebm_purchase_code  = order.ebm_purchase_code;
+            if (order.ebm_refund_reason)  fieldsToWrite.ebm_refund_reason  = order.ebm_refund_reason;
+            if (Object.keys(fieldsToWrite).length && typeof order.id === 'number') {
+                await this.pos.orm.write('pos.order', [order.id], fieldsToWrite);
             }
 
             // The order must have been saved to the server already (integer ID).

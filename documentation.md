@@ -11,6 +11,8 @@ The module is built to:
 - Maintain audit-safe EBM queue records and retry failed submissions.
 - Provide configurable default receipt types and optional user prompt before auto-submit.
 - Enforce B2B purchase code requirements and stock availability rules before document confirmation.
+- Submit synthetic Stock IO and Stock Master to RRA at the fiscal event (invoice/POS confirmation),
+  not at physical delivery, to match EBM 2.1 spec.
 - Provide EBM notice tracking, dashboard metrics, and report generation.
 
 ## Dependencies
@@ -43,9 +45,13 @@ Required Odoo modules:
 
 ### Queue-Based EBM Submission
 - All EBM-bound documents are enqueued in `ebm.queue` with safe concurrency control.
-- `ebm.queue` is implemented with PostgreSQL partial unique indexes and advisory locks.
-- A cron-based scheduler processes pending queue items and retries failed items.
+- `ebm.queue` is implemented with PostgreSQL partial unique indexes and advisory locks
+  (`pg_try_advisory_xact_lock`).
+- Submissions attempt **immediate dispatch** (`_try_dispatch_now`) in a savepoint; the cron job
+  is a fallback, not the primary path.
 - Queue states include `pending`, `processing`, `sent`, `retry`, `dead`, and `cancelled`.
+- Purchase-code rejection errors (RRA codes 881–884) are **terminal**: the queue item is marked
+  `dead` immediately with no retry, and a `UserError` is raised to the user at the point of sale.
 - Audit persistence is preserved by cancelling old queue entries instead of deleting them.
 
 ### Sales Invoice / Customer Invoice Integration
@@ -72,6 +78,8 @@ Required Odoo modules:
 - POS orders automatically enqueue to EBM when state transitions to `paid`, `done`, or `invoiced`.
 - Full receipt signing is attempted in the same UX transaction where possible, so receipt data is available immediately.
 - POS receipts are rendered through a custom XML receipt template in `static/src/xml/pos_receipt.xml`.
+- **Synthetic Stock IO/Master**: fired at POS order confirmation, not at session close or delivery.
+  Outgoing POS pickings are suppressed to avoid double-counting.
 
 ### Stock Availability Validation
 - Sales invoices and POS receipts validate product availability before posting/confirmation.
@@ -80,7 +88,13 @@ Required Odoo modules:
 
 ### B2B Purchase Code Enforcement
 - The module can require a valid Purchase Code for business customers, controlled by `ebm_enforce_purchase_code`.
-- If a B2B transaction is confirmed without a purchase code, a popup wizard prompts for it before proceeding.
+- On POS, the gate lives in `OrderPaymentValidation.validateOrder` — the universal hook that fires
+  on both normal and restaurant fast-pay flows. Uses `order.getPartner()` (Odoo 19 camelCase API).
+- If a B2B transaction is confirmed without a purchase code, a dialog (`EbmPurchaseCodeDialog`)
+  prompts for it before the order is committed.
+- When RRA rejects a purchase code with an 88x error, the bad code is automatically cleared from
+  the frontend (`order.ebm_purchase_code = null`) and synced to the server so the next payment
+  attempt shows an empty dialog field rather than the rejected code.
 
 ### VSDC Notices
 - Adds a new model `ebm.notice` for VSDC notices.
@@ -244,12 +258,19 @@ Required Odoo modules:
 - `models/pos_order.py` — POS order EBM lifecycle, queue enqueue, and receipt signing.
 - `models/ebm_notice.py` — VSDC notice import and record storage.
 
-### New features added in this version
+### New features added in v3.0.9–3.0.10
 - VSDC notice viewer and fetch action.
 - Default receipt type and ask-before-submit prompt.
 - Stock availability enforcement at invoice/post and POS confirm.
 - Separate EBM receipt sequences for sales and refunds.
-- Enhanced queue diagnostics and synchronous dispatch fallback.
+- Immediate dispatch (`_try_dispatch_now`) with cron as fallback.
+- Synthetic Stock IO + Stock Master at fiscal event; delivery pickings suppressed.
+- SO reconciliation fields (`ebm_qty_reported`, `ebm_qty_to_deliver`, `ebm_stock_reconciliation`).
+- Purchase code 88x errors surfaced immediately; auto-clear on POS rejection.
+- Inbox auto-approval when purchase/import is received.
+- Zero-price invoice gate before wizards.
+- Electronic journal compliance (formatted date, TIN, SDC ID).
+- Test suite foundation (`EBMTestCommon`, smoke tests).
 
 ## Troubleshooting
 

@@ -39,3 +39,5 @@ access_ebm_receive_wizard_line_manager,EBM Receive Wizard Line Manager,model_ebm
 access_ebm_reset_req_dt_wizard_manager,EBM Reset Fetch Date Wizard,model_ebm_reset_req_dt_wizard,account.group_account_manager,1,1,1,1
 access_ebm_vat_migration_wizard_manager,EBM VAT Migration Wizard,model_ebm_vat_migration_wizard,account.group_account_manager,1,1,1,1
 access_ebm_vat_migration_line_manager,EBM VAT Migration Line,model_ebm_vat_migration_line,account.group_account_manager,1,1,1,1
+access_ebm_stock_line_user,ebm.stock.line user,model_ebm_stock_line,account.group_account_user,1,0,0,0
+access_ebm_stock_line_manager,ebm.stock.line manager,model_ebm_stock_line,account.group_account_manager,1,1,1,1

@@ -58,6 +58,20 @@
                     <div class="o_ebm_kpi_label">Active Companies</div>
                 </div>
 
+                <div class="o_ebm_kpi_card o_ebm_kpi_warning" t-on-click="openUnmatchedStockLines">
+                    <div class="o_ebm_kpi_value">
+                        <t t-esc="state.stock.unmatched_count ?? 0"/>
+                    </div>
+                    <div class="o_ebm_kpi_label">Unmatched Stock Moves</div>
+                </div>
+
+                <div class="o_ebm_kpi_card o_ebm_kpi_info">
+                    <div class="o_ebm_kpi_value">
+                        <t t-esc="state.stock.diverged_count ?? 0"/>
+                    </div>
+                    <div class="o_ebm_kpi_label">Stock Divergences</div>
+                </div>
+
             </div>
 
             <!-- ── Per-company table ──────────────────────────────────────── -->
@@ -180,6 +194,38 @@
                         </button>
                     </div>
                 </t>
+            </div>
+
+            <!-- ── Stock Divergences ──────────────────────────────────────── -->
+            <div class="o_ebm_section" t-if="state.stock.diverged.length > 0">
+                <h4 class="o_ebm_section_title">
+                    EBM vs Actual Stock Divergences
+                    <span class="o_ebm_badge o_ebm_badge_danger">
+                        <t t-esc="state.stock.diverged_count"/>
+                    </span>
+                </h4>
+                <table class="o_ebm_table">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th class="o_ebm_num">EBM Qty (RRA)</th>
+                            <th class="o_ebm_num">Actual Qty (Odoo)</th>
+                            <th class="o_ebm_num">Difference</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <t t-foreach="state.stock.diverged" t-as="row" t-key="row.id">
+                            <tr t-on-click="() => openDivergedProduct(row.id)" style="cursor:pointer">
+                                <td><t t-esc="row.name"/></td>
+                                <td class="o_ebm_num"><t t-esc="row.ebm_qty"/></td>
+                                <td class="o_ebm_num"><t t-esc="row.actual_qty"/></td>
+                                <td t-attf-class="o_ebm_num {{row.diff !== 0 ? 'o_ebm_danger' : ''}}">
+                                    <t t-esc="row.diff"/>
+                                </td>
+                            </tr>
+                        </t>
+                    </tbody>
+                </table>
             </div>
 
         </t>

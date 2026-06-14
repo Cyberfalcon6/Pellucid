@@ -488,6 +488,10 @@ class EbmQueue(models.Model):
                 # or the savepoint would roll back this row's 'sent' status and the cron would re-send.
                 if self.operation == 'stock_io':
                     try:
+                        self._update_ebm_shadow_qty()
+                    except Exception as e:
+                        _logger.warning('EBM: shadow qty update failed: %s', e)
+                    try:
                         self._enqueue_stock_master_for_invoice(self.move_id)
                     except Exception as e:
                         _logger.warning('EBM: stock master enqueue failed for %s: %s', self.move_id.name, e)
@@ -520,6 +524,7 @@ class EbmQueue(models.Model):
                 if self.operation == 'sale_invoice':
                     try:
                         self.move_id._enqueue_synthetic_stock_io()
+                        self.move_id._enqueue_synthetic_stock_refund_io()
                     except Exception as e:
                         _logger.warning('EBM: synthetic stock IO failed for %s: %s', self.move_id.name, e)
         elif self.picking_id:
@@ -535,6 +540,10 @@ class EbmQueue(models.Model):
                 # Synthetic stock op linked to a POS order — don't overwrite POS receipt fields.
                 # VSDC already accepted the movement; downstream bookkeeping must never throw.
                 if self.operation == 'stock_io':
+                    try:
+                        self._update_ebm_shadow_qty()
+                    except Exception as e:
+                        _logger.warning('EBM: shadow qty update failed: %s', e)
                     try:
                         self._enqueue_stock_master_for_pos(self.pos_order_id)
                     except Exception as e:
@@ -564,6 +573,7 @@ class EbmQueue(models.Model):
                 if self.operation == 'pos_sale':
                     try:
                         self.pos_order_id._enqueue_synthetic_stock_io()
+                        self.pos_order_id._enqueue_synthetic_stock_refund_io()
                     except Exception as e:
                         _logger.warning('EBM: synthetic POS stock IO failed for %s: %s', self.pos_order_id.name, e)
         elif self.stock_move_id:
@@ -630,12 +640,13 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_qty >= 0 else product.qty_available
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{move.name}',
                 payload={
                     'itemCd': item_cd,
-                    'rsdQty': round(product.qty_available, 2),
+                    'rsdQty': round(rsd_qty, 2),
                     'regrId': user_id,
                     'regrNm': user_name,
                 },
@@ -652,7 +663,7 @@ class EbmQueue(models.Model):
         user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
         seen = set()
         for line in pos_order.lines.filtered(
-            lambda l: l.product_id and l.product_id.is_storable and l.qty > 0
+            lambda l: l.product_id and l.product_id.is_storable and l.qty != 0
         ):
             product = line.product_id
             if product.id in seen:
@@ -660,12 +671,13 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_qty >= 0 else product.qty_available
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{pos_order.pos_reference or pos_order.name}',
                 payload={
                     'itemCd': item_cd,
-                    'rsdQty': round(product.qty_available, 2),
+                    'rsdQty': round(rsd_qty, 2),
                     'regrId': user_id,
                     'regrNm': user_name,
                 },
@@ -674,6 +686,22 @@ class EbmQueue(models.Model):
             )
             # Fire immediately; cron remains the fallback on failure.
             queue_item._try_dispatch_now()
+
+    def _update_ebm_shadow_qty(self):
+        """Update product.ebm_rsd_qty and confirm ebm.stock.line records
+        after a stock_io is confirmed by VSDC. Called inside the advisory lock,
+        so updates are serialised and the shadow qty is always consistent."""
+        stock_lines = self.env['ebm.stock.line'].sudo().search([
+            ('ebm_queue_id', '=', self.id),
+            ('vsdc_confirmed', '=', False),
+        ])
+        for sl in stock_lines:
+            tmpl = sl.product_id.product_tmpl_id
+            # Seed from actual stock on first-ever confirmation
+            base = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_qty >= 0 else sl.product_id.qty_available
+            new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
+            tmpl.sudo().write({'ebm_rsd_qty': new_rsd})
+            sl.sudo().write({'rsd_qty': new_rsd, 'vsdc_confirmed': True})
 
     def _write_status_to_source(self, status):
         if self.move_id:
@@ -779,10 +807,41 @@ class EbmQueue(models.Model):
                 'write_date':  fields.Datetime.to_string(item.write_date),
             })
 
+        # ── Stock divergence: products where EBM qty ≠ actual stock ────────────
+        diverged = []
+        storable_products = self.env['product.template'].sudo().search([
+            ('is_storable', '=', True),
+            ('ebm_rsd_qty', '>=', 0),
+        ])
+        for tmpl in storable_products:
+            actual = tmpl.qty_available
+            ebm_q  = tmpl.ebm_rsd_qty
+            if abs(actual - ebm_q) > 0.001:
+                diverged.append({
+                    'id':          tmpl.id,
+                    'name':        tmpl.name,
+                    'ebm_qty':     round(ebm_q, 2),
+                    'actual_qty':  round(actual, 2),
+                    'diff':        round(actual - ebm_q, 2),
+                })
+
+        # ── Unmatched: synthetic stock lines without a physical counterpart ──
+        # (POS lines excluded because POS pickings are auto-created at session close)
+        unmatched_count = self.env['ebm.stock.line'].sudo().search_count([
+            ('vsdc_confirmed', '=', True),
+            ('has_physical_move', '=', False),
+            ('pos_order_id', '=', False),
+        ])
+
         return {
             'kpis':      kpis,
             'companies': companies,
             'failing':   failing,
+            'stock': {
+                'diverged':        diverged,
+                'diverged_count':  len(diverged),
+                'unmatched_count': unmatched_count,
+            },
         }
 
     # ─────────────────────────────────────────────────────────────────────────

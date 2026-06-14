@@ -108,6 +108,18 @@ class StockPicking(models.Model):
                     picking._enqueue_stock_to_ebm()
                 except Exception as e:
                     _logger.warning('EBM stock enqueue failed for %s: %s', picking.name, e)
+            # Link unmatched ebm.stock.line records for this sale's invoices
+            if picking.sale_id:
+                try:
+                    unmatched = self.env['ebm.stock.line'].sudo().search([
+                        ('sale_id', '=', picking.sale_id.id),
+                        ('picking_id', '=', False),
+                        ('vsdc_confirmed', '=', True),
+                    ])
+                    if unmatched:
+                        unmatched.write({'picking_id': picking.id})
+                except Exception as e:
+                    _logger.warning('EBM: stock line picking link failed for %s: %s', picking.name, e)
         return res
 
     def action_send_stock_to_ebm(self):

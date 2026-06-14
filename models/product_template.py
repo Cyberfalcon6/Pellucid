@@ -146,6 +146,13 @@ class ProductTemplate(models.Model):
         copy=False,
         help='Indicates if the initial absolute stock count has been pushed to RRA Stock Master.',
     )
+    ebm_rsd_qty = fields.Float(
+        string='EBM Remaining Qty',
+        digits='Product Unit of Measure',
+        default=-1.0,
+        help='Quantity as last confirmed to RRA. -1 = not yet initialized '
+             '(seeds from actual stock on first EBM stock submission).',
+    )
 
     # ─── Compute helpers ─────────────────────────────────────────────────────
 

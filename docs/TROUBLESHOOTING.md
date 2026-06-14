@@ -458,47 +458,48 @@ Action: Amount is CORRECT
 ### Purchase Code Rejected
 
 **Symptoms:**
-- Error: "Invalid purchase code"
-- B2B sale won't process
-- Dialog appears asking for purchase code
+- POS shows a sticky red notification: `[881] Purchase Code is mandatory` or
+  `[882] Purchase Code is invalid (not found on RRA)`
+- B2B sale doesn't complete
+- Dialog reappears with an **empty field** on the next payment attempt
 
-**Cause:**
-- Code doesn't exist in system
-- Code expired
-- Code format wrong (not 6 characters)
-- Code already used max times
+**Error codes:**
 
-**Solution:**
+| Code | Meaning |
+|------|---------|
+| 881 | Purchase code is mandatory (B2B customer, no code entered) |
+| 882 | Purchase code is invalid / not found on RRA |
+| 883 | Purchase code already used / expired |
+| 884 | Purchase code mismatch |
 
-**Step 1: Get Code from Customer**
-- Ask customer for their **RRA Purchase Code**
-- Should be exactly **6 characters**
+**What happens automatically:**
+When RRA rejects a purchase code (any 88x error), the system:
+1. Shows the exact RRA error in a red sticky notification
+2. **Clears the bad code** from the order so the next attempt starts with an empty field
+3. Marks the queue item as permanently failed (no auto-retry — retrying the same bad code
+   would never succeed)
 
-**Step 2: Verify Code Format**
-- Code must be: **XXXXXX** (6 alphanumeric characters)
-- No spaces, dashes, or special characters
+**Step 1: Read the exact error shown**
+- `[881]` → no code was entered (enforcement is on, B2B customer detected)
+- `[882]` → the code you entered doesn't exist in RRA's system
+- `[883/884]` → code is expired or linked to a different buyer
 
-**Step 3: Add Code to System**
-1. Go to **Settings → EBM → Purchase Codes**
-2. Click **New**
-3. Enter **Code**: exactly as provided by customer
-4. Enter **Supplier Name**: customer's business name
-5. Set **Valid Until**: when code expires
-6. Click **Save**
+**Step 2: Verify the code with the customer**
+- Ask customer for their **current RRA Purchase Code** (exactly 6 characters)
+- Verify it hasn't been used up or expired
+- Confirm it belongs to their business TIN
 
-**Step 4: Retry Sale**
-1. Go back to POS
-2. Retry the B2B sale
-3. When prompted for purchase code:
-   - Enter the code you just added
-   - Click **Confirm**
-4. Sale should process
+**Step 3: Retry the payment**
+1. Tap **Validate** again on the POS
+2. The purchase code dialog appears with an **empty field**
+3. Enter the correct code
+4. Tap **Confirm**
+5. Sale processes if the code is valid
 
-**If Code Still Rejected:**
-- [ ] Verify code is exactly 6 characters
-- [ ] Check code isn't expired
-- [ ] Contact RRA to verify code is valid
-- [ ] Ask customer for updated code
+**If code is still rejected:**
+- [ ] Verify code is exactly 6 alphanumeric characters (no spaces or dashes)
+- [ ] Contact RRA to confirm the code is active for the customer's TIN
+- [ ] Ask customer for an updated/replacement code
 
 ---
 

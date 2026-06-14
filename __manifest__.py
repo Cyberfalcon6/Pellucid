@@ -35,6 +35,8 @@
         'views/report_ebm_journal.xml',
         'views/ebm_log_views.xml',
         'views/ebm_queue_views.xml',
+        'views/ebm_stock_line_views.xml',
+        'views/pos_order_views.xml',
         'views/ebm_item_class_views.xml',
         'views/ebm_notice_views.xml',
         'views/ebm_dashboard_views.xml',
