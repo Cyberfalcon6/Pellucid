@@ -150,11 +150,28 @@ class ProductTemplate(models.Model):
         string='EBM Remaining Qty',
         digits='Product Unit of Measure',
         default=-1.0,
-        help='Quantity as last confirmed to RRA. -1 = not yet initialized '
-             '(seeds from actual stock on first EBM stock submission).',
+        help='Quantity as last confirmed to RRA. Meaningless until ebm_rsd_initialized is True.',
+    )
+    ebm_rsd_initialized = fields.Boolean(
+        string='EBM Qty Initialized',
+        default=False,
+        copy=False,
+        help='True once the first VSDC-confirmed stockIO has seeded ebm_rsd_qty. '
+             'Until then, ebm_rsd_qty holds the -1 sentinel and must not be reported.',
+    )
+    ebm_rsd_qty_display = fields.Char(
+        string='Qty (RRA)',
+        compute='_compute_ebm_rsd_qty_display',
+        help='Human-readable EBM remaining qty. Shows — until first VSDC-confirmed stockIO.',
     )
 
     # ─── Compute helpers ─────────────────────────────────────────────────────
+
+    @api.depends('ebm_rsd_qty', 'ebm_rsd_initialized')
+    def _compute_ebm_rsd_qty_display(self):
+        for rec in self:
+            rec.ebm_rsd_qty_display = '—' if not rec.ebm_rsd_initialized else f'{rec.ebm_rsd_qty:,.2f}'
+
 
     @api.depends('ebm_item_cls_id', 'ebm_item_cls_id.code')
     def _compute_ebm_item_cls_cd(self):

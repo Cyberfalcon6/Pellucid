@@ -233,6 +233,24 @@ class ResCompany(models.Model):
         help='Daily opening cash balance required on X/Z reports (§18.1.12 / §19.1.12). '
              'For POS users this is drawn from the POS session; for non-POS this is set manually.',
     )
+    ebm_pos_receipt_width = fields.Selection(
+        selection=[
+            ('80mm', '80mm (Thermal Printer)'),
+            ('58mm', '58mm (Mobile Thermal)'),
+            ('100mm', '100mm (Wide Thermal)'),
+            ('a4', 'A4 (Full Page)'),
+            ('custom', 'Custom (CSS)'),
+        ],
+        string='POS Receipt Paper Width',
+        default='80mm',
+        help='Physical width of POS receipt paper. Used for CSS formatting and print preview. '
+             'Thermal printers typically use 58mm or 80mm.',
+    )
+    ebm_pos_receipt_custom_width = fields.Char(
+        string='Custom Receipt Width (CSS)',
+        default='80mm',
+        help='CSS width value (e.g. "70mm", "280px") when "Custom" is selected above.',
+    )
     
     ebm_vsdc_status = fields.Selection(
         selection=[

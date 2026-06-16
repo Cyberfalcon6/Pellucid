@@ -116,13 +116,30 @@ You can manually sync pending receipts: **Settings → RRA EBM Connector → Syn
 **Steps:**
 1. Click **Refund** button in POS
 2. Select original receipt OR create new refund order
-3. Enter **Refund Reason**:
+3. Tap **Validate Payment** — a **Refund Reason** dialog appears immediately:
    - Missing Quantity
    - Damaged
    - Wrong Item
    - Other
-4. Click **Refund**
+4. Select the reason and click **Confirm** (or Cancel to abort without committing)
 5. Receipt prints as "REFUND" with negative amounts
+
+**If the original sale was B2B (business customer with purchase code):**
+The refund automatically inherits the purchase code from the original order — you won't be asked
+to re-enter it.
+
+---
+
+### Q: Why wasn't I prompted for a refund reason when I tried to refund?
+
+**A:** This was a known issue in versions before 3.1.0 where the dialog appeared after the order
+was already committed (over the receipt screen), making it invisible.
+
+In v3.1.0 and later, the dialog appears immediately when you tap **Validate Payment** — before
+anything is committed. If you're still not seeing it, check that:
+- The customer's order total is negative (< 0), confirming it is recognised as a refund.
+- You are running v3.1.0 or later (check **Settings → Apps → Pellucid EBM Connector**).
+- The POS JavaScript assets have been refreshed (hold Shift and reload the POS browser tab).
 
 ---
 
@@ -728,7 +745,7 @@ See [Installation Guide](INSTALLATION.md) for setup steps.
 ---
 
 **Last Updated**: June 2026  
-**Module Version**: 3.0.10
+**Module Version**: 3.1.0
 
 
 ---
@@ -891,5 +908,151 @@ If you see a small discrepancy (0.1-0.5 RWF), this is normal due to rounding ord
    - Contact RRA support
    - Provide both numbers
    - Ask which one is correct in their system
+
+---
+
+## Stock Reporting & EBM Shadow Stock
+
+### Q: Why did every StockMaster I sent report the same remaining quantity?
+
+**A:** Before v3.1.0, the `rsdQty` (remaining quantity) in StockMaster payloads was read directly
+from Odoo's physical stock (`stock.quant`). Since synthetic Stock IO fires at invoice/POS
+confirmation — before the physical delivery — the actual stock hadn't changed. Every consecutive
+sale therefore sent the same `rsdQty` to RRA.
+
+In v3.1.0, the module maintains a shadow quantity `ebm_rsd_qty` on each product. This is updated
+after each VSDC-confirmed Stock IO, so consecutive sales correctly decrement the RRA ledger even
+before any delivery happens.
+
+**To initialize the shadow quantity for existing products:**
+- The first Stock IO confirmed after upgrading to v3.1.0+ automatically seeds `ebm_rsd_qty` from
+  `stock.quant` at that moment and sets `ebm_rsd_initialized = True`.
+- No manual action is needed. In the **Stock → Products** list, uninitialized products show `—`
+  in the Qty (RRA) column (tinted yellow) until their first VSDC-confirmed Sale. This is not an
+  error — it means no stock movement has been reported for that product yet under the new system.
+
+---
+
+### Q: What is "EBM Shadow Stock" and how is it different from the product's "On Hand" quantity?
+
+**A:** 
+
+| | **On Hand (`qty_available`)** | **EBM Shadow (`ebm_rsd_qty`)** |
+|---|---|---|
+| Source | Odoo `stock.quant` | Updated by this module after VSDC confirmation |
+| When updated | When physical delivery is validated | When VSDC confirms a Stock IO |
+| What it represents | Physical stock in the warehouse | What RRA's ledger believes you have |
+| Displayed as | Decimal number | `—` until first confirmed Stock IO, then formatted number |
+
+The two values should converge once deliveries catch up to invoices. The gap is visible in the
+**EBM Dashboard → Stock Divergences** section and on each product's EBM tab.
+
+**Note on negative shadow qty:** If stock is oversold (sold more than physically in stock), the
+shadow qty can be genuinely negative. This is correctly displayed as a negative number —
+*not* as `—`. The `—` display is reserved exclusively for products that have never had a
+VSDC-confirmed Stock IO since v3.1.0.
+
+---
+
+### Q: What does the "Delta" column mean in EBM Stock Movements?
+
+**A:** `Delta = abs(EBM Qty) − Physical Qty`
+
+- **0** — the physical delivery matches exactly what was reported to RRA. No action needed.
+- **Positive** — more was reported to RRA than has been physically delivered. Common for invoices
+  where the delivery is still in progress.
+- **Negative** — more was physically delivered than was reported to RRA. Unusual — investigate
+  whether a Stock IO failed to send.
+
+Color coding in the list view:
+- **Green** — Delta = 0, VSDC confirmed. Fully matched.
+- **Orange** — Delta > 0 (physical delivery pending or short), or picking not yet validated.
+- **Red** — VSDC has not yet confirmed the Stock IO (still pending or failed).
+
+---
+
+### Q: Where can I see the EBM stock movements for a specific order?
+
+**A:** From version 3.1.0, each document type has an "EBM Stock" smart button:
+
+- **Invoice / Credit Note:** Open the invoice → click the **EBM Stock** button (top-right area).
+- **Sale Order:** Open the sale order → click **EBM Stock**.
+- **POS Order:** Open the order from the backend → look for the **EBM Stock Movements** tab
+  below the Products/Payments tabs. The tab shows inline: EBM Qty, Physical Qty, Delta, and
+  Picking Status per product.
+
+If the button or tab doesn't appear, the order has no storable products with EBM Stock IOs recorded.
+
+---
+
+### Q: What does "Unmatched Stock Moves" mean on the dashboard?
+
+**A:** These are confirmed Stock IOs (VSDC accepted them) for invoice-sourced orders where no
+validated physical delivery picking exists yet. This means RRA's ledger shows the goods as moved,
+but Odoo's warehouse hasn't confirmed the physical shipment.
+
+This is **expected** during normal operations — invoices are raised before deliveries are validated.
+The number should decrease as deliveries are processed and pickings are validated.
+
+If the count stays high long-term, it may indicate deliveries that were never validated in Odoo.
+
+POS orders are excluded from this count because POS pickings are auto-created and auto-validated
+during session close.
+
+---
+
+### Q: The EBM Shadow Stock diverges from actual stock — what should I do?
+
+**A:** Some divergence is normal (invoices issued, deliveries pending). Investigate only if:
+
+1. **The same product has diverged for many days** — check if the delivery picking was ever
+   validated in Odoo. Look up the product in **Inventory → Products → EBM Stock Movements** and
+   trace the linked picking.
+
+2. **Divergence is growing, not shrinking** — a Stock IO may have failed repeatedly and never
+   confirmed to VSDC, so `ebm_rsd_qty` wasn't updated. Check the EBM Queue for `dead` items
+   linked to that product.
+
+3. **Divergence is negative** (physical > EBM) — a physical stock adjustment was validated without
+   a corresponding EBM Stock IO. Check if the adjustment was made via a route that bypasses the
+   EBM synthetic stock path.
+
+---
+
+### Q: I buy from informal suppliers (street vendors, non-EBM retailers). How do I record these?
+
+**A:** You can create receipts from informal suppliers without reporting them to RRA:
+
+1. Create a **stock receipt** (not through the RRA inbox)
+   - Go to **Inventory → Receipts**
+   - Create a new incoming transfer
+   - Add products, confirm, and validate
+
+2. The physical stock **will update** in Odoo
+3. **No Stock IO is sent to VSDC** (because the picking has no RRA inbox link)
+4. **Shadow stock remains unchanged** — the gap between RRA qty and actual qty reflects your informal sourcing
+
+This is **expected and compliant:** RRA doesn't need to know about informal purchases; they only
+care about formal suppliers. Your obligation is to:
+- Not claim informal suppliers as RRA-registered sources
+- Keep your internal records of informal sourcing for your own accountability
+
+The divergence is visible in the dashboard and is auditable.
+
+---
+
+### Q: When I receive stock from an RRA invoice, when is it sent to VSDC?
+
+**A:** As of v3.1.2, **immediately when the receipt is validated** (not waiting for cron):
+
+1. You fetch a purchase from RRA inbox
+2. Click "Receive into Stock" → receive wizard
+3. Match products and complete the wizard
+4. The picking is validated → Stock IO is **enqueued AND fired immediately**
+5. If VSDC is online, you get the confirmation within seconds
+6. If VSDC is offline, the queue item waits for cron retry (up to 1 minute)
+
+The old behavior waited for cron (up to 1 minute lag). The new behavior ensures stock movements
+are reported to RRA as soon as you confirm them in the warehouse.
 
 ---

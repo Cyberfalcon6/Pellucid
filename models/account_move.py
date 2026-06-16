@@ -310,8 +310,12 @@ class AccountMove(models.Model):
                             'default_ebm_sales_ty_cd': move.ebm_sales_ty_cd or company.ebm_default_sales_ty_cd or 'N',
                         }
                         return action
-                queue_item = move._enqueue_to_ebm()
-                if queue_item:
+                # Only customer invoices and refunds go through the saveSales endpoint.
+                # Vendor bills trigger savePurchases + stockIO at bill confirmation (fiscal event).
+                # Physical receipt is Odoo-only and never pings VSDC.
+                if move.move_type in ('out_invoice', 'out_refund'):
+                    queue_item = move._enqueue_to_ebm()
+                    if queue_item:
                         try:
                             queue_item.write({'status': 'processing'})
                             queue_item._dispatch_item(raise_user_errors=True)
@@ -325,8 +329,8 @@ class AccountMove(models.Model):
                                 'EBM: synchronous dispatch failed for %s, '
                                 'will retry via queue. Error: %s', move.name, e
                             )
-                elif move.move_type in ('in_invoice', 'in_refund') and company.ebm_auto_submit_purchases:
-                    move.action_confirm_ebm_purchase()
+                elif move.move_type == 'in_invoice':
+                    move._trigger_purchase_ebm(company)
         return res
 
     def action_send_to_ebm(self):
@@ -347,6 +351,15 @@ class AccountMove(models.Model):
             if not move.company_id.ebm_initialized:
                 raise UserError('EBM is not initialized for this company.')
             move._check_vsdc_reachable()
+            # Vendor bills go through the purchase (savePurchases) endpoint with immediate dispatch
+            # so the receipt gate (ebm_status == 'sent') can resolve without waiting for cron.
+            if move.move_type in ('in_invoice', 'in_refund'):
+                move.action_confirm_ebm_purchase()
+                queue = move.ebm_queue_id
+                if queue and queue.status == 'queued':
+                    queue.write({'status': 'processing'})
+                    queue._dispatch_item(raise_user_errors=True)
+                continue
             # Type D (Non-Taxable) cannot be mixed with other tax types on the same invoice
             tax_types = set()
             for line in move.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
@@ -363,6 +376,12 @@ class AccountMove(models.Model):
         self.ensure_one()
         if self.move_type == 'entry':
             return
+        if self.move_type in ('in_invoice', 'in_refund'):
+            raise UserError(
+                f"Invoice {self.name} is a vendor bill and cannot be submitted via the sales endpoint. "
+                "Purchases are pull-only from the RRA inbox — stock IO fires automatically "
+                "when the inbox-linked delivery is validated."
+            )
         if self.ebm_first_sent_ref:
             raise UserError(
                 f"Invoice {self.name} was already sent to EBM "
@@ -434,8 +453,10 @@ class AccountMove(models.Model):
         
         if proforma:
             operation = 'proforma'
+        elif self.move_type == 'out_refund':
+            operation = 'refund'
         else:
-            operation = 'refund' if self.move_type in ('out_refund', 'in_refund') else 'sale_invoice'
+            operation = 'sale_invoice'
 
         # Fix H-10: Cancel old queue entries instead of deleting (preserve audit trail)
         old = self.env['ebm.queue'].sudo().search([
@@ -697,7 +718,6 @@ class AccountMove(models.Model):
 
             # Match _build_sale_payload logic EXACTLY:
             # Calculate fresh from price_unit × qty, apply discount, then round
-            prc_r = _q(price_unit_d)
             sply_r = _q(price_unit_d * qty)
             dc_r = _q(Decimal(str(sply_r)) * discount_pct_d / Decimal('100'))
             taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
@@ -879,6 +899,155 @@ class AccountMove(models.Model):
             payload=payload, move=self, company=self.company_id,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+
+    def _get_purchase_order(self):
+        """Return the purchase.order linked to this vendor bill, if any."""
+        self.ensure_one()
+        orders = self.invoice_line_ids.mapped('purchase_line_id.order_id')
+        return orders[:1] if orders else self.env['purchase.order']
+
+    def _enqueue_purchase_stock_io(self, sar_ty_cd):
+        """Enqueue saveStockItems for a confirmed vendor bill (fiscal event trigger).
+
+        sar_ty_cd:
+          '01' — Import Incoming   (PO from import inbox)
+          '02' — Purchase Incoming (PO from purchase inbox)
+          '06' — Adjustment Incoming (informal: street vendor / harvest — no inbox)
+
+        One queue entry per product line so each carries its own rsdQty value.
+        Fires immediately; cron retries failures.
+        """
+        self.ensure_one()
+        company = self.company_id
+        if not company.ebm_enabled or not company.ebm_initialized:
+            return
+
+        queue_items = []
+        for line in self.invoice_line_ids.filtered(
+                lambda l: l.product_id and l.display_type == 'product' and l.quantity > 0):
+            product = line.product_id.product_tmpl_id
+            if not product.ebm_registered:
+                continue
+            qty = line.quantity
+
+            # Update EBM shadow stock: incoming purchase increases the RRA ledger balance.
+            # Advisory lock prevents concurrent updates on the same product.
+            with self.env.cr.savepoint():
+                self.env.cr.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtext(%s))",
+                    [f'ebm_rsd_{product.id}']
+                )
+                product_fresh = product.with_context(prefetch_fields=False)
+                current_rsd = product_fresh.ebm_rsd_qty if product_fresh.ebm_rsd_initialized else 0.0
+                new_rsd = current_rsd + qty
+                product.write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
+
+            payload = {
+                'sarNo': company._next_ebm_counter('last_sale_invc_no'),
+                'orgSarNo': 0,
+                'regTyCd': 'M',
+                'custTin': None,
+                'custNm': None,
+                'ocrnDt': fields.Datetime.now().strftime('%Y%m%d%H%M%S'),
+                'totItemCnt': 1,
+                'totTaxblAmt': 0,
+                'totTaxAmt': 0,
+                'totAmt': _q(line.price_subtotal or 0),
+                'remark': f'Purchase receipt: {self.name}',
+                'sarTyCd': sar_ty_cd,
+                'rsdQty': float(new_rsd),
+                'itemList': [{
+                    'itemSeq': 1,
+                    'itemCd': product.ebm_item_cd or '',
+                    'itemClsCd': product.ebm_item_cls_id.code if product.ebm_item_cls_id else '',
+                    'itemNm': product.name,
+                    'bcd': None,
+                    'spplrItemClsCd': None,
+                    'spplrItemCd': None,
+                    'spplrItemNm': None,
+                    'pkgUnitCd': 'NT',
+                    'pkg': 0,
+                    'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
+                    'qty': float(qty),
+                    'prc': _q(line.price_unit or 0),
+                    'splyAmt': _q(line.price_subtotal or 0),
+                    'dcRt': 0,
+                    'dcAmt': 0,
+                    'isrccCd': None,
+                    'isrccNm': None,
+                    'isrcRt': None,
+                    'isrcAmt': None,
+                    'vatTyCd': product.ebm_effective_tax_ty_cd or 'B',
+                    'vatTaxblAmt': 0,
+                    'vatAmt': 0,
+                    'totAmt': _q(line.price_subtotal or 0),
+                }],
+            }
+
+            queue_item = self.env['ebm.queue'].sudo().enqueue(
+                operation='stock_io',
+                ref=self.name,
+                payload=payload,
+                move=self,
+                company=company,
+            )
+            queue_items.append(queue_item)
+
+        for queue_item in queue_items:
+            try:
+                queue_item._try_dispatch_now()
+            except Exception as e:
+                _logger.warning('EBM: purchase stockIO immediate dispatch failed: %s', e)
+
+    def _trigger_purchase_ebm(self, company):
+        """Fire VSDC calls for a confirmed vendor bill (called from action_post).
+
+        Formal purchase (PO → purchase inbox): savePurchases → stockIO(02)
+        Formal import  (PO → import inbox):    savePurchases → stockIO(01)
+        Informal (no inbox link):               stockIO(06) only
+
+        savePurchases is dispatched immediately (not left for cron) so the receipt gate
+        (ebm_status == 'sent') can pass as soon as possible. Cron handles retry on failure.
+        UserErrors from savePurchases (invalid TIN, missing item class) propagate to block
+        the bill post — the RRA spec requires savePurchases to precede stockIO for formal paths.
+        """
+        self.ensure_one()
+        if not company.ebm_enabled or not company.ebm_initialized:
+            return
+
+        po = self._get_purchase_order()
+        is_formal_purchase = po and po.ebm_purchase_inbox_id
+        is_formal_import = po and po.ebm_import_inbox_id
+
+        if is_formal_purchase or is_formal_import:
+            sar_ty_cd = '01' if is_formal_import else '02'
+            try:
+                self.action_confirm_ebm_purchase()
+            except UserError:
+                raise  # Surface TIN / item-class errors — do not proceed to stockIO
+            except Exception as e:
+                _logger.warning('EBM: savePurchases enqueue failed for %s: %s', self.name, e)
+                return  # Do not do stockIO if savePurchases wasn't queued
+            # Dispatch immediately so the receipt gate doesn't wait for cron
+            queue = self.ebm_queue_id
+            if queue and queue.status == 'queued':
+                try:
+                    queue.write({'status': 'processing'})
+                    queue._dispatch_item(raise_user_errors=True)
+                except UserError:
+                    raise
+                except Exception as e:
+                    _logger.warning(
+                        'EBM: savePurchases immediate dispatch failed for %s, cron will retry. Error: %s',
+                        self.name, e
+                    )
+        else:
+            sar_ty_cd = '06'
+
+        try:
+            self._enqueue_purchase_stock_io(sar_ty_cd)
+        except Exception as e:
+            _logger.warning('EBM: purchase stockIO enqueue failed for %s: %s', self.name, e)
 
     def _enqueue_synthetic_stock_refund_io(self):
         """Enqueue a synthetic Incoming-Return stock_io (sarTyCd '03') to RRA.

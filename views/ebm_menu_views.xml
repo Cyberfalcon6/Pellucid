@@ -2,228 +2,215 @@
 <odoo>
 
     <!-- ── Root app menu ──────────────────────────────────────────────────── -->
-
     <menuitem
         id="menu_rra_ebm_root"
         name="Pellucid EBM"
         web_icon="rra_ebm_connector,static/description/icon.png"
         sequence="75"/>
 
-    <!-- ── Dashboard (home page) ─────────────────────────────────────────── -->
+    <!-- ── Dashboard ─────────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_dashboard"
         name="Dashboard"
         parent="menu_rra_ebm_root"
         action="action_ebm_dashboard"
-        sequence="10"
-        />
-
-    <!-- ── Operations ───────────────────────────────────────────────────── -->
-    <menuitem
-        id="menu_rra_ebm_operations"
-        name="Operations"
-        parent="menu_rra_ebm_root"
-        sequence="20"
-        />
-
-    <menuitem
-        id="menu_rra_ebm_queue"
-        name="Submission Queue"
-        parent="menu_rra_ebm_operations"
-        action="action_ebm_queue"
-        sequence="10"
-        />
-
-    <menuitem
-        id="menu_rra_ebm_notices"
-        name="VSDC Notices"
-        parent="menu_rra_ebm_operations"
-        action="action_ebm_notices"
-        sequence="15"
-        />
-
-    <menuitem
-        id="menu_rra_ebm_logs"
-        name="Transaction Logs"
-        parent="menu_rra_ebm_operations"
-        action="action_ebm_log"
-        sequence="20"
-        />
+        sequence="10"/>
 
     <!-- ── Purchases ─────────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_purchases"
         name="Purchases"
         parent="menu_rra_ebm_root"
-        sequence="30"
-        />
+        sequence="20"/>
 
     <menuitem
         id="menu_rra_ebm_purchase_inbox"
         name="Purchase Inbox"
         parent="menu_rra_ebm_purchases"
         action="action_ebm_purchase_inbox"
-        sequence="10"
-        />
+        sequence="10"/>
 
     <menuitem
         id="menu_rra_ebm_fetch_purchases"
         name="Fetch Purchases from RRA"
         parent="menu_rra_ebm_purchases"
         action="action_ebm_fetch_purchases"
-        sequence="11"
-        />
+        sequence="11"/>
 
     <menuitem
         id="menu_rra_ebm_import_inbox"
         name="Import Inbox"
         parent="menu_rra_ebm_purchases"
         action="action_ebm_import_inbox"
-        sequence="20"
-        />
+        sequence="20"/>
 
     <menuitem
         id="menu_rra_ebm_fetch_imports"
         name="Fetch Imports from RRA"
         parent="menu_rra_ebm_purchases"
         action="action_ebm_fetch_imports"
-        sequence="21"
-        />
+        sequence="21"/>
 
-    <!-- ── Customers ────────────────────────────────────────────────────── -->
+    <!-- ── Sales ─────────────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_customers"
-        name="Customers"
+        name="Sales"
         parent="menu_rra_ebm_root"
-        sequence="35"
-        />
+        sequence="30"/>
 
     <menuitem
         id="menu_rra_ebm_rra_customers"
-        name="RRA Customers"
+        name="Customers"
         parent="menu_rra_ebm_customers"
         action="action_ebm_rra_customers"
-        sequence="10"
-        />
+        sequence="10"/>
 
     <menuitem
-        id="menu_rra_ebm_branches"
-        name="Branches"
+        id="menu_rra_ebm_sales_invoices"
+        name="Invoices &amp; Sales"
         parent="menu_rra_ebm_customers"
-        action="rra_ebm_connector.action_ebm_branches"
-        sequence="20"
-        />
+        action="action_ebm_queue_sales"
+        sequence="20"/>
 
-    <!-- ── Products ──────────────────────────────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_sales_refunds"
+        name="Refunds"
+        parent="menu_rra_ebm_customers"
+        action="action_ebm_queue_refunds"
+        sequence="30"/>
+
+    <!-- ── Stock ─────────────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_products"
-        name="Products"
+        name="Stock"
         parent="menu_rra_ebm_root"
-        sequence="40"
-        />
+        sequence="40"/>
 
     <menuitem
         id="menu_rra_ebm_product_list"
-        name="Product Registration"
+        name="Products"
         parent="menu_rra_ebm_products"
-        action="action_ebm_product_list"
-        sequence="10"
-        />
+        action="action_ebm_stock_products"
+        sequence="10"/>
 
     <menuitem
         id="menu_rra_ebm_vsdc_items"
         name="VSDC Items"
         parent="menu_rra_ebm_products"
         action="action_ebm_vsdc_items"
-        sequence="20"
-        />
+        sequence="20"/>
+
+    <!-- ── Operations (just before Reports) ──────────────────────────────── -->
+    <menuitem
+        id="menu_rra_ebm_operations"
+        name="Operations"
+        parent="menu_rra_ebm_root"
+        sequence="45"/>
+
+    <menuitem
+        id="menu_rra_ebm_queue"
+        name="Submission Queue"
+        parent="menu_rra_ebm_operations"
+        action="action_ebm_queue"
+        sequence="10"/>
+
+    <menuitem
+        id="menu_rra_ebm_notices"
+        name="VSDC Notices"
+        parent="menu_rra_ebm_operations"
+        action="action_ebm_notices"
+        sequence="15"/>
+
+    <menuitem
+        id="menu_rra_ebm_logs"
+        name="Transaction Logs"
+        parent="menu_rra_ebm_operations"
+        action="action_ebm_log"
+        sequence="20"/>
 
     <!-- ── EBM Reports ───────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_reports"
         name="Reports"
         parent="menu_rra_ebm_root"
-        sequence="50"
-        />
+        sequence="50"/>
 
     <menuitem
         id="menu_rra_ebm_x_report"
         name="Generate X Report"
         parent="menu_rra_ebm_reports"
         action="action_ebm_x_report"
-        sequence="10"
-        />
+        sequence="10"/>
 
     <menuitem
         id="menu_rra_ebm_z_report"
         name="Generate Z Report"
         parent="menu_rra_ebm_reports"
         action="action_ebm_z_report"
-        sequence="20"
-        />
+        sequence="20"/>
 
     <menuitem
         id="menu_rra_ebm_plu_report"
         name="Generate PLU Report"
         parent="menu_rra_ebm_reports"
         action="action_ebm_plu_report"
-        sequence="30"
-        />
+        sequence="30"/>
 
     <menuitem
         id="menu_rra_ebm_closing_stock_report"
         name="Closing Stock Report"
         parent="menu_rra_ebm_reports"
         action="action_ebm_closing_stock_report"
-        sequence="40"
-        />
+        sequence="40"/>
 
     <!-- ── Configuration ─────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_config"
         name="Configuration"
         parent="menu_rra_ebm_root"
-        sequence="90"
-        />
+        sequence="90"/>
 
     <menuitem
         id="menu_rra_ebm_companies"
         name="Companies / Branches"
         parent="menu_rra_ebm_config"
         action="action_ebm_company_config"
-        sequence="10"
-        />
+        sequence="10"/>
+
+    <!-- Branches (BHF codes) moved from old Sales/Customers menu -->
+    <menuitem
+        id="menu_rra_ebm_branches"
+        name="Branches"
+        parent="menu_rra_ebm_config"
+        action="rra_ebm_connector.action_ebm_branches"
+        sequence="15"/>
 
     <menuitem
         id="menu_rra_ebm_sync_codes"
         name="Sync RRA Codes"
         parent="menu_rra_ebm_config"
         action="action_ebm_sync_codes_wizard"
-        sequence="20"
-        />
+        sequence="20"/>
 
     <menuitem
         id="menu_rra_ebm_item_class"
         name="Item Class Codes"
         parent="menu_rra_ebm_config"
         action="action_ebm_item_class"
-        sequence="25"
-        />
+        sequence="25"/>
 
     <menuitem
         id="menu_rra_ebm_standard_codes"
         name="RRA Standard Codes"
         parent="menu_rra_ebm_config"
         action="action_ebm_code"
-        sequence="26"
-        />
+        sequence="26"/>
 
     <menuitem
         id="menu_rra_ebm_settings"
         name="Settings"
         parent="menu_rra_ebm_config"
         action="base_setup.action_general_configuration"
-        sequence="30"
-        />
+        sequence="30"/>
 
 </odoo>

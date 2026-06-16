@@ -9,13 +9,22 @@
     <t t-name="rra_ebm_connector.EbmPurchaseCodeDialog">
         <Dialog title="'RRA Purchase Code Required'" size="'sm'">
             <t t-set-slot="default">
-                <div class="alert alert-warning mb-3" role="alert">
-                    <strong>B2B Transaction Detected</strong><br/>
-                    Customer <strong t-esc="props.partnerName"/> is a registered business.
-                    RRA requires the buyer to provide a valid <strong>Purchase Code</strong>
-                    (obtained via SMS by dialling *800# or through MyRRA) before a
-                    B2B receipt can be issued.
-                </div>
+                <t t-if="props.currentCode">
+                    <div class="alert alert-danger mb-3" role="alert">
+                        <strong>Previous code was not confirmed.</strong>
+                        The code <strong t-esc="props.currentCode"/> is pre-filled below.
+                        Correct it if needed and confirm.
+                    </div>
+                </t>
+                <t t-else="">
+                    <div class="alert alert-warning mb-3" role="alert">
+                        <strong>B2B Transaction Detected</strong><br/>
+                        Customer <strong t-esc="props.partnerName"/> is a registered business.
+                        RRA requires the buyer to provide a valid <strong>Purchase Code</strong>
+                        (obtained via SMS by dialling *800# or through MyRRA) before a
+                        B2B receipt can be issued.
+                    </div>
+                </t>
                 <div class="mb-3">
                     <label for="ebm_purchase_code_input" class="form-label fw-bold">
                         Enter Purchase Code

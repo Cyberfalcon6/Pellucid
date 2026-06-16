@@ -16,15 +16,25 @@
                 </button>
             </xpath>
 
+            <!-- EBM section: purchase code & refund reason (editable) -->
+            <xpath expr="//form/sheet" position="inside">
+                <group string="EBM Information" invisible="not company_id.ebm_enabled">
+                    <field name="ebm_purchase_code" string="Purchase Code (B2B)"
+                           help="B2B purchase code. Can be edited here if incorrect."/>
+                    <field name="ebm_refund_reason"
+                           invisible="amount_total &gt;= 0"
+                           help="Reason code for refunds (POS refunds only)."/>
+                </group>
+            </xpath>
+
             <!-- EBM Stock tab: inline list showing delta between synthetic and physical -->
             <xpath expr="//notebook" position="inside">
                 <page string="EBM Stock Movements" name="ebm_stock_lines"
                       invisible="ebm_stock_line_count == 0">
-                    <field name="ebm_stock_line_ids" readonly="1"
-                           decoration-danger="not vsdc_confirmed"
-                           decoration-warning="vsdc_confirmed and undelivered_qty > 0"
-                           decoration-success="vsdc_confirmed and undelivered_qty == 0">
-                        <list>
+                    <field name="ebm_stock_line_ids" readonly="1">
+                        <list decoration-danger="not vsdc_confirmed"
+                              decoration-warning="vsdc_confirmed and undelivered_qty &gt; 0"
+                              decoration-success="vsdc_confirmed and undelivered_qty == 0">
                             <field name="product_id" readonly="1"/>
                             <field name="sar_ty_label" string="Type" readonly="1"/>
                             <field name="qty" string="EBM Qty" readonly="1"/>

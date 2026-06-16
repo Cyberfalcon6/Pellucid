@@ -98,6 +98,36 @@
         </field>
     </record>
 
+    <!-- ── Stock > Products: focused EBM list ──────────────────────────── -->
+    <!-- Standalone view (not an inheritance) showing EBM-specific stock columns.
+         Hard domain keeps this list to registered products only. -->
+    <record id="ebm_product_stock_list_view" model="ir.ui.view">
+        <field name="name">ebm.product.stock.list</field>
+        <field name="model">product.template</field>
+        <field name="arch" type="xml">
+            <list string="Products" default_order="name asc"
+                  decoration-warning="not ebm_rsd_initialized">
+                <field name="name" string="Product"/>
+                <field name="default_code" string="Ref." optional="show"/>
+                <field name="qty_available" string="Qty (Physical)"/>
+                <field name="ebm_rsd_qty_display" string="Qty (RRA)"/>
+                <field name="ebm_rsd_initialized" column_invisible="1"/>
+                <field name="ebm_effective_tax_ty_cd" string="Tax Type"/>
+                <field name="ebm_item_cls_cd" string="Item Class"/>
+                <field name="ebm_item_cd" string="EBM Code" optional="show"/>
+                <field name="ebm_stock_master_sent" string="Master Sent" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_ebm_stock_products" model="ir.actions.act_window">
+        <field name="name">Products</field>
+        <field name="res_model">product.template</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="ebm_product_stock_list_view"/>
+        <field name="domain">[('ebm_registered', '=', True)]</field>
+    </record>
+
     <record id="action_bulk_push_ebm_stock" model="ir.actions.server">
         <field name="name">Push Initial EBM Stock</field>
         <field name="model_id" ref="product.model_product_template" />

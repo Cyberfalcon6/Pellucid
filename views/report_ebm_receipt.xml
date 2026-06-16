@@ -170,10 +170,8 @@
                         <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
-                        <t t-set="ph_digits" t-value="''.join(c for c in (doc.partner_id.phone or '') if c.isdigit())"/>
-                        <t t-set="display_tin" t-value="cust_vat if has_tin else (ph_digits[-9:] if len(ph_digits) >= 9 else '')"/>
-                        <t t-if="display_tin">
-                            <div style="text-align: center;">Client TIN: <t t-esc="display_tin"/></div>
+                        <t t-if="has_tin">
+                            <div style="text-align: center;">Client TIN: <t t-esc="cust_vat"/></div>
                         </t>
                         <t t-if="doc.partner_id.phone">
                             <div style="text-align: center;">Client Tel: <t t-esc="doc.partner_id.phone"/></div>
@@ -423,10 +421,8 @@
                         <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
-                        <t t-set="ph_digits" t-value="''.join(c for c in (doc.partner_id.phone or '') if c.isdigit())"/>
-                        <t t-set="display_tin" t-value="cust_vat if has_tin else (ph_digits[-9:] if len(ph_digits) >= 9 else '')"/>
-                        <t t-if="display_tin">
-                            <div style="text-align: center;">C TIN: <t t-esc="display_tin"/></div>
+                        <t t-if="has_tin">
+                            <div style="text-align: center;">C TIN: <t t-esc="cust_vat"/></div>
                         </t>
                         <t t-if="doc.partner_id.phone">
                             <div style="text-align: center;">Customer Tel: <t t-esc="doc.partner_id.phone"/></div>
@@ -641,7 +637,6 @@
                             </td>
                             <!-- Company Details -->
                             <td style="vertical-align: top; text-align: center; padding: 0 10px;">
-                                <img t-if="o.company_id.logo" t-att-src="image_data_uri(o.company_id.logo)" style="max-height: 50px; margin-bottom: 5px;"/>
                                 <div style="font-weight: bold; font-size: 15px;"><t t-esc="o.company_id.name"/></div>
                                 <div>
                                     <t t-esc="', '.join(filter(bool, [o.company_id.street, o.company_id.city, o.company_id.zip]))"/>
@@ -688,10 +683,8 @@
                                 <div>Name : <t t-esc="o.partner_id.name"/></div>
                                 <t t-set="a4_vat" t-value="(o.partner_id.vat or '').strip()"/>
                                 <t t-set="a4_has_tin" t-value="bool(a4_vat) and a4_vat.isdigit() and len(a4_vat) == 9 and a4_vat != '999999999'"/>
-                                <t t-set="a4_ph_digits" t-value="''.join(c for c in (o.partner_id.phone or '') if c.isdigit())"/>
-                                <t t-set="a4_display_tin" t-value="a4_vat if a4_has_tin else (a4_ph_digits[-9:] if len(a4_ph_digits) >= 9 else '')"/>
-                                <t t-if="a4_display_tin">
-                                    <div>TIN : <t t-esc="a4_display_tin"/></div>
+                                <t t-if="a4_has_tin">
+                                    <div>TIN : <t t-esc="a4_vat"/></div>
                                 </t>
                                 <t t-if="o.partner_id.phone">
                                     <div>Tel : <t t-esc="o.partner_id.phone"/></div>
