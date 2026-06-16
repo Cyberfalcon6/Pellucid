@@ -58,6 +58,7 @@
         'views/report_ebm_plu.xml',
         'views/report_ebm_closing_stock.xml',
         'wizard/ebm_closing_stock_report_wizard_views.xml',
+        'views/purchase_order_views.xml',
         'wizard/ebm_receive_wizard_views.xml',
         'wizard/ebm_reset_req_dt_wizard_views.xml',
         # 'views/pos_payment_method_views.xml',  # DISABLED - causing module load issues

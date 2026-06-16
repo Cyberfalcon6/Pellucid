@@ -146,15 +146,19 @@ class EbmReceiveWizard(models.TransientModel):
 
         picking.action_confirm()
         picking.action_assign()
-        self._set_qty_done(picking)
-        picking.button_validate()
 
         self._link_picking(picking, po=None)
 
         if self.source == 'import' and self.create_bill and self.bill_partner_id:
             self._create_import_bill(self.bill_partner_id, mapped_lines)
 
-        return {'type': 'ir.actions.act_window_close'}
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'stock.picking',
+            'res_id': picking.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
 
     # ── PO Flow ───────────────────────────────────────────────────────────────
 
@@ -181,16 +185,27 @@ class EbmReceiveWizard(models.TransientModel):
         po.button_confirm()
 
         picking = po.picking_ids[:1]
-        if picking:
-            self._set_qty_done(picking)
-            picking.button_validate()
 
         if self.source == 'import' and self.create_bill and self.bill_partner_id:
             self._create_import_bill(self.bill_partner_id, mapped_lines)
 
         self._link_picking(picking, po=po)
 
-        return {'type': 'ir.actions.act_window_close'}
+        if picking:
+            return {
+                'type': 'ir.actions.act_window',
+                'res_model': 'stock.picking',
+                'res_id': picking.id,
+                'view_mode': 'form',
+                'target': 'current',
+            }
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'purchase.order',
+            'res_id': po.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -201,39 +216,27 @@ class EbmReceiveWizard(models.TransientModel):
             return self.import_inbox_id.declaration_no or ''
         return ''
 
-    @staticmethod
-    def _set_qty_done(picking):
-        """Set qty done on all move lines so button_validate succeeds immediately."""
-        for move in picking.move_ids:
-            qty = move.product_uom_qty
-            for ml in move.move_line_ids:
-                # Odoo 17+ uses 'quantity'; older uses 'qty_done'
-                if hasattr(ml, 'quantity') and 'quantity' in ml._fields:
-                    ml.quantity = qty
-                else:
-                    ml.qty_done = qty
-            if not move.move_line_ids:
-                # No move lines yet — write directly on the move (Odoo 17)
-                if hasattr(move, 'quantity') and 'quantity' in move._fields:
-                    move.quantity = qty
-                else:
-                    move.quantity_done = qty
-
     def _link_picking(self, picking, po):
-        vals = {'status': 'received', 'picking_id': picking.id if picking else False}
+        # Only link the picking/PO — status update and RRA auto-approve happen in
+        # stock_picking._action_done once the user actually validates the receipt.
+        vals = {'picking_id': picking.id if picking else False}
         if po:
             vals['po_id'] = po.id
         if self.source == 'purchase' and self.purchase_inbox_id:
             self.purchase_inbox_id.write(vals)
-            # Implicit approval: receiving the stock approves the purchase with RRA.
-            self.purchase_inbox_id._auto_approve_with_rra()
+            if picking:
+                picking.ebm_purchase_inbox_id = self.purchase_inbox_id.id
+            if po:
+                po.ebm_purchase_inbox_id = self.purchase_inbox_id.id
         elif self.source == 'import' and self.import_inbox_id:
             first_product = self.line_ids.filtered(lambda l: l.product_id)[:1].product_id
             if first_product:
                 vals['product_id'] = first_product.id
             self.import_inbox_id.write(vals)
-            # Implicit approval: receiving the stock approves the import with RRA.
-            self.import_inbox_id._auto_approve_with_rra()
+            if picking:
+                picking.ebm_import_inbox_id = self.import_inbox_id.id
+            if po:
+                po.ebm_import_inbox_id = self.import_inbox_id.id
 
     def _create_import_bill(self, partner, mapped_lines):
         """Create a vendor bill for import items."""

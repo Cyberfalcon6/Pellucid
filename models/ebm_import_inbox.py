@@ -18,6 +18,7 @@ def _dt_to_rra(dt_utc):
     return pytz.utc.localize(dt_utc).astimezone(_RW_TZ).strftime('%Y%m%d%H%M%S')
 
 
+
 class EbmImportInbox(models.Model):
     _name = 'ebm.import.inbox'
     _description = 'RRA Import Inbox'

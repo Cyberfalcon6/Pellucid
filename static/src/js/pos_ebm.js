@@ -37,12 +37,13 @@ class EbmPurchaseCodeDialog extends Component {
     static props = {
         partnerName: String,
         close: Function,
+        currentCode: { type: String, optional: true },
         onConfirm: { type: Function, optional: true },
         onCancel:  { type: Function, optional: true },
     };
 
     setup() {
-        this.state = useState({ code: "" });
+        this.state = useState({ code: this.props.currentCode || "" });
         this.inputRef = useRef("codeInput");
     }
 
@@ -283,10 +284,15 @@ patch(OrderPaymentValidation.prototype, {
                 // ── Normal sale: B2B purchase code gate ──
                 if (company.ebm_enforce_purchase_code) {
                     const partner = order.getPartner();
-                    if (_ebmIsB2BPartner(partner) && !order.ebm_purchase_code) {
+                    // Show dialog if: no code yet, OR code was set but the order was never
+                    // successfully sent (payment retry, held order with wrong code, etc.).
+                    // Skip only when already confirmed by VSDC (ebm_status === 'sent').
+                    const needsCode = !order.ebm_purchase_code || order.ebm_status !== 'sent';
+                    if (_ebmIsB2BPartner(partner) && needsCode) {
                         const code = await new Promise((resolve) => {
                             this.pos.dialog.add(EbmPurchaseCodeDialog, {
                                 partnerName: partner.name,
+                                currentCode: order.ebm_purchase_code || '',
                                 onConfirm: (c) => resolve(c),
                                 onCancel:  ()  => resolve(null),
                             });
@@ -309,79 +315,63 @@ patch(OrderPaymentValidation.prototype, {
             if (!company || !company.ebm_enabled || !company.ebm_initialized) return result;
 
             const order = this.order;
-            if (!order) return result;
+            if (!order || typeof order.id !== 'number') return result;
+            if (order.ebm_rcpt_sign || order.ebm_status === 'sent') return result;
 
-            const isRefund = (order.amount_total || 0) < 0;
-
-            // ── Persist EBM fields to server now that the order has an integer ID ──
-            // Both codes were collected in validateOrder (before commit). By this point
-            // the order has been synced and has a real server ID, so we can write them.
+            // ── Persist EBM fields synchronously before screen advances ──
+            // These are quick local writes; they must land before the receipt is shown
+            // so the server has the correct codes when process_ebm_sync fires.
             const fieldsToWrite = {};
-            if (order.ebm_purchase_code)  fieldsToWrite.ebm_purchase_code  = order.ebm_purchase_code;
-            if (order.ebm_refund_reason)  fieldsToWrite.ebm_refund_reason  = order.ebm_refund_reason;
-            if (Object.keys(fieldsToWrite).length && typeof order.id === 'number') {
-                await this.pos.orm.write('pos.order', [order.id], fieldsToWrite);
-            }
+            if (order.ebm_purchase_code) fieldsToWrite.ebm_purchase_code = order.ebm_purchase_code;
+            if (order.ebm_refund_reason) fieldsToWrite.ebm_refund_reason = order.ebm_refund_reason;
+            fieldsToWrite.ebm_sales_ty_cd = order.ebm_sales_ty_cd || 'N';
+            await this.pos.orm.write('pos.order', [order.id], fieldsToWrite);
 
-            // The order must have been saved to the server already (integer ID).
-            // If it's still a UUID string, it failed to sync — skip.
-            if (typeof order.id !== 'number') {
-                console.warn("[EBM] Order has no server ID yet — skipping immediate sync.");
-                return result;
-            }
+            // ── Fire VSDC sync in background — do NOT await ──
+            // The payment screen is unblocked immediately. The cron retries on failure.
+            // [881] purchase-code rejections still surface as sticky notifications.
+            this._syncEbmBackground(order);
 
-            // Skip if already signed.
-            if (order.ebm_rcpt_sign || order.ebm_status === 'sent') {
-                console.log("[EBM] Order already signed, skipping.");
-                return result;
-            }
-
-            // Persist the receipt type selected in the UI before signing.
-            // orm.write in openReceiptTypeDialog is skipped when the order hasn't
-            // been synced yet (UUID id), so we always write it here where the
-            // integer id is guaranteed.
-            await this.pos.orm.write('pos.order', [order.id], {
-                ebm_sales_ty_cd: order.ebm_sales_ty_cd || 'N',
-            });
-
-            console.log("[EBM] afterOrderValidation — triggering immediate VSDC sync for server order", order.id);
-
-            const data = await this.pos.orm.call("pos.order", "process_ebm_sync", [[order.id]]);
-            if (data && data.ebm_status === "sent") {
-                order.ebm_status         = "sent";
-                order.ebm_rcpt_no        = data.ebm_rcpt_no;
-                order.ebm_orig_rcpt_no   = data.ebm_orig_rcpt_no;
-                order.ebm_intrl_data     = data.ebm_intrl_data;
-                order.ebm_rcpt_sign      = data.ebm_rcpt_sign;
-                order.ebm_qr_url         = data.ebm_qr_url;
-                order.ebm_vsdc_rcpt_date = data.ebm_vsdc_rcpt_date;
-                order.ebm_sdc_id         = data.ebm_sdc_id;
-                order.ebm_mrc_no         = data.ebm_mrc_no;
-                order.ebm_rcpt_ty        = data.ebm_rcpt_ty;
-                console.log("[EBM] Signed. Receipt No:", data.ebm_rcpt_no, "Sign:", data.ebm_rcpt_sign);
-            } else {
-                console.warn("[EBM] process_ebm_sync returned non-sent status:", data);
-            }
         } catch (err) {
-            // Odoo RPC UserErrors arrive with the message in err.message or err.data.message
-            const msg = err?.data?.message || err?.message || String(err);
-            if (/\[88[1-4]\]/.test(msg)) {
-                // Purchase-code rejection — clear the bad code so the next validateOrder
-                // call sees no code and re-shows the dialog with an empty field.
-                order.ebm_purchase_code = null;
-                if (typeof order.id === 'number') {
-                    try {
-                        await this.pos.orm.write('pos.order', [order.id], { ebm_purchase_code: false });
-                    } catch (_) { /* best-effort — main concern is the frontend state */ }
-                }
-                console.warn("[EBM] Purchase code rejected, code cleared:", msg);
-                this.pos.notification.add(msg, { type: 'danger', sticky: true });
-            } else {
-                console.error("[EBM] Immediate VSDC sync failed (cron will retry):", err);
-            }
+            console.error("[EBM] afterOrderValidation setup failed:", err);
         }
 
         return result;
+    },
+
+    _syncEbmBackground(order) {
+        console.log("[EBM] background VSDC sync started for order", order.id);
+        this.pos.orm.call("pos.order", "process_ebm_sync", [[order.id]])
+            .then((data) => {
+                if (data && data.ebm_status === "sent") {
+                    order.ebm_status         = "sent";
+                    order.ebm_rcpt_no        = data.ebm_rcpt_no;
+                    order.ebm_orig_rcpt_no   = data.ebm_orig_rcpt_no;
+                    order.ebm_intrl_data     = data.ebm_intrl_data;
+                    order.ebm_rcpt_sign      = data.ebm_rcpt_sign;
+                    order.ebm_qr_url         = data.ebm_qr_url;
+                    order.ebm_vsdc_rcpt_date = data.ebm_vsdc_rcpt_date;
+                    order.ebm_sdc_id         = data.ebm_sdc_id;
+                    order.ebm_mrc_no         = data.ebm_mrc_no;
+                    order.ebm_rcpt_ty        = data.ebm_rcpt_ty;
+                    console.log("[EBM] signed in background. Receipt No:", data.ebm_rcpt_no);
+                } else {
+                    console.warn("[EBM] process_ebm_sync non-sent status:", data);
+                }
+            })
+            .catch((err) => {
+                const msg = err?.data?.message || err?.message || String(err);
+                if (/\[88[1-4]\]/.test(msg)) {
+                    // Bad purchase code — clear it so the dialog re-appears next time
+                    order.ebm_purchase_code = null;
+                    this.pos.orm.write('pos.order', [order.id], { ebm_purchase_code: false })
+                        .catch(() => {});
+                    this.pos.notification.add(msg, { type: 'danger', sticky: true });
+                    console.warn("[EBM] purchase code rejected, cleared:", msg);
+                } else {
+                    console.error("[EBM] background VSDC sync failed (cron will retry):", err);
+                }
+            });
     },
 });
 
@@ -587,5 +577,70 @@ patch(OrderReceipt.prototype, {
             taxable: val.taxable,
             tax: val.tax
         }));
+    },
+
+    /**
+     * Print receipt with custom paper size selected at print time.
+     * User chooses: 58mm, 80mm, 100mm, A4, or custom CSS width.
+     */
+    printWithCustomPaperSize(sizes) {
+        const { Dialog } = this.env.services.dialog;
+        let selectedSize = '80mm'; // default
+
+        Dialog.create({
+            title: 'Print Receipt — Select Paper Size',
+            contentTemplate: 'rra_ebm_connector.PrintReceiptSizeDialog',
+            contentData: { sizes },
+            buttons: [
+                {
+                    text: 'Cancel',
+                    close: true,
+                },
+                {
+                    text: 'Print',
+                    primary: true,
+                    onClick: (size) => {
+                        this._applyPaperSizeAndPrint(size || selectedSize);
+                    },
+                },
+            ],
+        });
+    },
+
+    /**
+     * Apply paper width CSS, trigger print, then revert.
+     */
+    _applyPaperSizeAndPrint(sizeValue) {
+        const receipt = document.querySelector('.pos-receipt');
+        if (!receipt) {
+            console.warn('Receipt element not found');
+            return;
+        }
+
+        const widthMap = {
+            '58mm': '58mm',
+            '80mm': '80mm',
+            '100mm': '100mm',
+            'a4': '210mm',
+        };
+
+        const width = widthMap[sizeValue] || sizeValue; // custom value passed as-is
+        const originalWidth = receipt.style.width;
+
+        // Apply custom width
+        receipt.style.width = width;
+        receipt.style.margin = '0 auto';
+        receipt.style.padding = '8px';
+
+        // Trigger print after CSS applies
+        setTimeout(() => {
+            window.print();
+            // Revert after dialog closes (print may be cancelled)
+            setTimeout(() => {
+                receipt.style.width = originalWidth;
+                receipt.style.margin = '';
+                receipt.style.padding = '';
+            }, 500);
+        }, 100);
     },
 });

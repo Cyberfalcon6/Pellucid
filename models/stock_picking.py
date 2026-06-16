@@ -40,6 +40,20 @@ class StockPicking(models.Model):
     ebm_delivery_blocked = fields.Boolean(
         compute='_compute_ebm_delivery_blocked', store=False,
     )
+    ebm_purchase_inbox_id = fields.Many2one(
+        'ebm.purchase.inbox',
+        string='RRA Purchase Source',
+        readonly=True,
+        copy=False,
+        help='If set, this receipt was created from an RRA purchase inbox entry.',
+    )
+    ebm_import_inbox_id = fields.Many2one(
+        'ebm.import.inbox',
+        string='RRA Import Source',
+        readonly=True,
+        copy=False,
+        help='If set, this receipt was created from an RRA import inbox entry.',
+    )
 
     @api.depends(
         'picking_type_code',
@@ -100,14 +114,59 @@ class StockPicking(models.Model):
                         'RRA Spec requires an invoice sent to RRA BEFORE any stock in/out can be recorded.\n\n'
                         'Action: Link this picking to a Sales/Purchase Invoice that has been sent to RRA.'
                     )
+            # RRA Spec: Incoming receipts must have their vendor bill confirmed with RRA
+            # before stock can be physically received — mirrors the outgoing delivery gate.
+            # ebm_allow_delivery_without_invoice also bypasses this gate (same fiscal rule).
+            # If a receipt-only bypass is ever needed, add ebm_allow_receipt_without_invoice.
+            if (picking.picking_type_code == 'incoming'
+                    and picking.purchase_id
+                    and not company.ebm_allow_delivery_without_invoice):
+                po = picking.purchase_id
+                is_formal = po.ebm_purchase_inbox_id or po.ebm_import_inbox_id
+                if is_formal:
+                    sent_bill = po.invoice_ids.filtered(
+                        lambda inv: inv.move_type == 'in_invoice'
+                        and inv.state == 'posted'
+                        and inv.ebm_status == 'sent'
+                    )
+                    if not sent_bill:
+                        raise UserError(
+                            f'Cannot validate receipt for "{po.name}": '
+                            'the vendor bill must be posted and the purchase confirmed with RRA '
+                            '(EBM status: Sent) before receiving goods into stock.\n\n'
+                            'Action: Post the bill and wait for RRA confirmation, then retry.'
+                        )
+                else:
+                    posted_bill = po.invoice_ids.filtered(
+                        lambda inv: inv.move_type == 'in_invoice' and inv.state == 'posted'
+                    )
+                    if not posted_bill:
+                        raise UserError(
+                            f'Cannot validate receipt for "{po.name}": '
+                            'a posted vendor bill is required before receiving goods into stock.\n\n'
+                            'Action: Create and post a vendor bill for this purchase order first.'
+                        )
         res = super()._action_done()
         for picking in self:
             company = picking.company_id
-            if company.ebm_enabled and company.ebm_initialized and company.ebm_auto_submit_stock:
-                try:
-                    picking._enqueue_stock_to_ebm()
-                except Exception as e:
-                    _logger.warning('EBM stock enqueue failed for %s: %s', picking.name, e)
+            # Mark inbox as received and auto-approve with RRA now that stock is actually validated.
+            if picking.picking_type_code == 'incoming':
+                if picking.ebm_purchase_inbox_id:
+                    inbox = picking.ebm_purchase_inbox_id
+                    try:
+                        inbox.write({'status': 'received'})
+                        inbox._auto_approve_with_rra()
+                    except Exception as e:
+                        _logger.warning('EBM: inbox status/approve update failed for %s: %s', picking.name, e)
+                if picking.ebm_import_inbox_id:
+                    inbox = picking.ebm_import_inbox_id
+                    try:
+                        inbox.write({'status': 'received'})
+                        inbox._auto_approve_with_rra()
+                    except Exception as e:
+                        _logger.warning('EBM: inbox status/approve update failed for %s: %s', picking.name, e)
+            # Stock IO for purchases now fires at bill confirmation (fiscal event), not here.
+            # Physical receipt only updates Odoo's qty_available — VSDC is never called from picking.
             # Link unmatched ebm.stock.line records for this sale's invoices
             if picking.sale_id:
                 try:
@@ -123,10 +182,42 @@ class StockPicking(models.Model):
         return res
 
     def action_send_stock_to_ebm(self):
+        """Manual action to send stock IO to EBM with immediate dispatch.
+        Enforces the same delivery gate as _action_done: outgoing sales must have
+        an RRA-confirmed invoice before stock IO can be sent."""
         for picking in self:
-            if not picking.company_id.ebm_initialized:
+            company = picking.company_id
+            if not company.ebm_initialized:
                 raise UserError('EBM is not initialized.')
-            picking._enqueue_stock_to_ebm(force=True)
+
+            # Enforce delivery gate: outgoing sales must have RRA invoice
+            if (picking.picking_type_code == 'outgoing' and not picking.pos_order_id
+                    and not company.ebm_allow_delivery_without_invoice):
+                if picking.sale_id:
+                    sent = picking.sale_id.invoice_ids.filtered(
+                        lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+                    )
+                    if not sent:
+                        raise UserError(
+                            f'Cannot send stock to EBM for "{picking.sale_id.name}": '
+                            'the sales order has no EBM-confirmed invoice. '
+                            'Create an invoice, send it to EBM, and try again.'
+                        )
+                elif picking.ebm_invoice_id:
+                    if picking.ebm_invoice_id.ebm_status != 'sent':
+                        raise UserError(
+                            f'Cannot send stock to EBM: invoice {picking.ebm_invoice_id.name} '
+                            f'has not been sent to RRA yet (status: {picking.ebm_invoice_id.ebm_status}).\n'
+                            'RRA Spec: Invoice must be sent BEFORE stock in/out can be recorded.'
+                        )
+                else:
+                    raise UserError(
+                        f'Cannot send stock to EBM for "{picking.name}":\n'
+                        'RRA Spec requires an invoice sent to RRA BEFORE any stock in/out can be recorded.\n\n'
+                        'Action: Link this picking to a Sales/Purchase Invoice that has been sent to RRA.'
+                    )
+
+            picking._enqueue_stock_to_ebm_and_dispatch()
 
     @staticmethod
     def _get_move_qty_done(move):
@@ -247,3 +338,14 @@ class StockPicking(models.Model):
             payload=payload, picking=self, company=self.company_id,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
+        return queue_item
+
+    def _enqueue_stock_to_ebm_and_dispatch(self):
+        """Enqueue stock IO to VSDC and attempt immediate dispatch.
+        Differs from _enqueue_stock_to_ebm in that it immediately fires the queue item
+        instead of leaving it for cron. The cron is still the fallback for failures.
+        """
+        self.ensure_one()
+        queue_item = self._enqueue_stock_to_ebm(force=True)
+        if queue_item:
+            queue_item._try_dispatch_now()  # Immediate dispatch in a savepoint; cron handles retries

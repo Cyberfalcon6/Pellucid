@@ -96,4 +96,20 @@
         <field name="context">{'search_default_status': 'pending'}</field>
     </record>
 
+    <!-- Sales > Invoices & Sales — customer-facing fiscal operations -->
+    <record id="action_ebm_queue_sales" model="ir.actions.act_window">
+        <field name="name">Invoices &amp; Sales</field>
+        <field name="res_model">ebm.queue</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('operation', 'in', ['sale_invoice', 'pos_sale', 'proforma'])]</field>
+    </record>
+
+    <!-- Sales > Refunds -->
+    <record id="action_ebm_queue_refunds" model="ir.actions.act_window">
+        <field name="name">Refunds</field>
+        <field name="res_model">ebm.queue</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('operation', '=', 'refund')]</field>
+    </record>
+
 </odoo>

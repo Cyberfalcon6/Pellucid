@@ -88,6 +88,9 @@
                             <field name="ebm_training_mode" widget="boolean_toggle"/>
                             <field name="ebm_cis_version"/>
                             <field name="ebm_opening_deposit"/>
+                            <field name="ebm_pos_receipt_width"/>
+                            <field name="ebm_pos_receipt_custom_width"
+                                   invisible="ebm_pos_receipt_width != 'custom'"/>
                             <field name="ebm_default_sales_ty_cd"/>
                             <field name="ebm_ask_sales_ty_before_submit"/>
                             <div class="mt-3">

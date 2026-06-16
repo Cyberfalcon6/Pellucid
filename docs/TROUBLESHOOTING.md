@@ -951,3 +951,184 @@ If different, contact RRA to un-initialize or use a new device serial.
 **Important:** Odoo **automatically prevents overwriting** the MRC when error 902 occurs, so your existing configuration stays consistent with RRA. This is by design!
 
 ---
+
+## Stock Reporting Issues (v3.1.0+)
+
+### StockMaster Always Reports the Same Remaining Quantity
+
+**Symptom:** Every `saveStockMaster` payload sent to VSDC has an identical `rsdQty` — consecutive
+sales don't decrement it.
+
+**Root Cause (pre-3.1.0):** `rsdQty` was read from `stock.quant` (`product.qty_available`). Since
+synthetic Stock IO fires at invoice/POS confirmation — before the physical delivery — `stock.quant`
+hasn't changed.
+
+**Status:** Fixed in v3.1.0 with the `ebm_rsd_qty` shadow quantity. If you are still seeing this:
+
+1. **Verify you are on v3.1.0+**: Go to **Settings → Apps**, search for "Pellucid EBM Connector",
+   check the version shown.
+
+2. **Check that `ebm_rsd_qty` is being set**: Go to **Pellucid EBM → Stock → Products**. The
+   **Qty (RRA)** column shows `—` (with a yellow row tint) for products where no Stock IO has been
+   confirmed yet — this is expected for newly added or rarely-sold products. Process one sale and
+   confirm it through VSDC to initialize the shadow qty. You can also open the product form,
+   click the **EBM** tab, and check **EBM Remaining Qty** and **EBM Qty Initialized**.
+
+3. **Check for dead queue items**: A stuck or dead `stock_io` queue item prevents the shadow qty
+   update. Open **EBM → Queue**, filter by status `Failed (dead)` and operation `Stock Movement`.
+   Retry any dead items.
+
+---
+
+### Refund Reason Dialog Doesn't Appear (or Appears Too Late)
+
+**Symptom:** When processing a POS refund, the Refund Reason selector isn't shown when tapping
+Validate. The first attempt goes through without a reason, fails, and only on the second attempt
+does the dialog appear.
+
+**Root Cause (pre-3.1.0):** The dialog was triggered inside `afterOrderValidation`, which runs
+after `super.afterOrderValidation()` has already navigated the UI to the receipt screen. The dialog
+appeared over the receipt screen and was either obscured or interactive too late.
+
+**Status:** Fixed in v3.1.0 — the dialog now fires in `validateOrder` before any commit.
+
+**If still occurring after upgrade:**
+
+1. **Clear POS browser cache**: The POS JavaScript bundle is cached aggressively. Hold **Shift**
+   and click **Reload** in the POS browser tab, or open DevTools → Application → Clear Storage.
+
+2. **Confirm the POS module is updated**: Restart the Odoo service and re-open the POS session
+   to force a fresh asset bundle.
+
+3. **Check order amount**: The refund reason gate only fires when `order.amount_total < 0`.
+   If the total is exactly 0 (e.g., a fully discounted return), the order is not classified as
+   a refund and no reason is collected.
+
+---
+
+### EBM Stock Movements Tab Not Visible on POS Order
+
+**Symptom:** A POS order exists but the "EBM Stock Movements" tab and "EBM Stock" button are
+missing from its backend form.
+
+**Cause:** The tab and button are hidden when `ebm_stock_line_count == 0`. This happens when:
+
+- The order has no storable products (services only — no physical stock to track).
+- The order was created before v3.1.0 — historical orders don't have backfilled `ebm.stock.line`
+  records.
+- The `stock_io` queue item for this order is still pending (records are created at enqueue time,
+  so if enqueue itself failed the tab won't appear).
+
+**Check:**
+1. Open the POS order in the backend.
+2. Go to **EBM → Submission Queue**, filter by `pos_order_id` = this order.
+3. If you find a `stock_io` queue item with status `pending` or `dead`, process or retry it.
+4. Refresh the POS order page — the tab should now appear.
+
+---
+
+### Unmatched Stock Moves Count Is Growing
+
+**Symptom:** The **Unmatched Stock Moves** KPI on the EBM dashboard is increasing and not
+decreasing over time.
+
+**What this means:** Confirmed Stock IOs exist for invoice-sourced orders where no validated
+delivery picking is linked. RRA's ledger shows goods as moved; Odoo's warehouse hasn't confirmed
+physical shipment.
+
+**Normal vs. Problematic:**
+
+| Situation | Normal? |
+|---|---|
+| Invoices raised before delivery in the same week | ✅ Normal — deliveries pending |
+| Count increases but deliveries are being validated | ✅ Normal — link may lag by one cron cycle |
+| Count stays high for weeks with no change | ⚠️ Investigate |
+| Count keeps growing even for delivered orders | ❌ Problem |
+
+**To investigate:**
+1. Click **Unmatched Stock Moves** on the dashboard to open the filtered list.
+2. Sort by **Date** ascending — oldest unmatched records are the problem ones.
+3. For each record, check **Sale Order** → **Delivery** — is the picking validated (`Done`)?
+4. If the picking is done but `picking_id` on the stock line is still empty, the auto-link hook
+   may have been skipped. You can manually set `picking_id` on the `ebm.stock.line` record via
+   the form view.
+
+---
+
+### Stock Divergence — EBM Qty ≠ Actual Qty
+
+**Symptom:** The **Stock Divergences** table on the dashboard lists products where
+`ebm_rsd_qty ≠ qty_available`.
+
+**This is expected in normal operations.** Divergence means:
+- Sales invoices are ahead of physical deliveries (EBM qty lower than actual).
+- Or stock adjustments were made in Odoo without a corresponding EBM Stock IO.
+
+**When to act:**
+
+1. **Positive diff (actual > EBM):** A stock receipt or adjustment increased physical stock but
+   no corresponding incoming Stock IO (`sarTyCd 01/02/03`) was sent to RRA. Check if an import
+   or purchase confirmation was processed through EBM.
+
+2. **Negative diff (EBM > actual):** More was reported to RRA as sold/moved than actually left
+   the warehouse. This can happen if:
+   - A sale was invoiced and reported to EBM, but the delivery was then cancelled without a
+     corresponding credit note / return.
+   - Create a credit note to reverse the invoice — this triggers a return Stock IO (`sarTyCd 03`)
+     and corrects the EBM ledger.
+
+3. **Divergence on a product that has never been sold since v3.1.0 upgrade:** The shadow quantity
+   was seeded at the wrong time. You can correct it by opening the product → EBM tab → manually
+   editing **EBM Remaining Qty** to match `qty_available`. The next confirmed Stock IO will use
+   this corrected value as its base.
+
+---
+
+### Stock IO Not Submitted to RRA After Receipt Validation
+
+**Symptom:** I validated a stock receipt, but no Stock IO appears in the EBM Queue, and RRA
+doesn't see the movement.
+
+**Root Cause:** The receipt was created **outside the RRA inbox workflow** — it has no
+`ebm_purchase_inbox_id` or `ebm_import_inbox_id` link, so Stock IO submission is gated/skipped.
+
+**When this is correct (expected behavior):**
+- You created a receipt for an informal supplier (street vendor, non-EBM retailer)
+- You created a manual stock adjustment or internal transfer
+- You recorded stock received from a non-formal source
+
+Physical stock updated in Odoo ✓. No VSDC submission ✓. **This is intentional.**
+
+**When this is a problem:**
+- You intended to receive from an **RRA-registered supplier** but created the receipt manually
+  instead of using the receive wizard from the inbox
+
+**Fix:**
+1. Go to **Pellucid EBM → Purchases → Purchase Inbox** (or Import Inbox)
+2. Find the supplier's invoice/declaration
+3. Click **Receive into Stock** → follow the wizard
+4. The wizard will create a properly linked picking
+5. Upon validation, Stock IO will fire automatically
+
+---
+
+### Stock IO Fires Immediately But I See It in "Pending" in the Queue
+
+**Symptom:** I validated a receipt, and the Stock IO shows `status=pending` in the EBM Queue,
+but the VSDC receipt number is already filled in.
+
+**Expected behavior:** Yes, this is normal in v3.1.2+:
+
+1. Receipt validated → Stock IO enqueued and `_try_dispatch_now()` fires
+2. If VSDC responds successfully → queue item is marked `sent`, VSDC receipt number populated
+3. If VSDC is offline/timeout → `_try_dispatch_now()` fails, queue item reverts to `pending`,
+   cron retries
+
+So you might see `pending` + receipt number when:
+- VSDC confirmed but network error prevented the queue status update
+- Or the second VSDC call (saveStockMaster) timed out after the first succeeded
+
+Check **EBM Queue** for the item — if `status=sent` and receipt number is present, VSDC accepted
+it. If `status=pending` but receipt number is present, it's a partial success; cron will retry.
+
+---

@@ -25,6 +25,25 @@
                     flex-direction: column;
                     font-family: 'Courier New', Courier, monospace !important;
                     font-size: 12px !important;
+                    /* Receipt width controlled by company setting */
+                    <t t-if="order.company.ebm_pos_receipt_width == '58mm'">
+                        width: 58mm !important;
+                    </t>
+                    <t t-elif="order.company.ebm_pos_receipt_width == '100mm'">
+                        width: 100mm !important;
+                    </t>
+                    <t t-elif="order.company.ebm_pos_receipt_width == 'a4'">
+                        width: 210mm !important;
+                    </t>
+                    <t t-elif="order.company.ebm_pos_receipt_width == 'custom'">
+                        width: <t t-esc="order.company.ebm_pos_receipt_custom_width or '80mm'" /> !important;
+                    </t>
+                    <t t-else="">
+                        width: 80mm !important;
+                    </t>
+                    margin: 0 auto;
+                    padding: 8px;
+                    box-sizing: border-box;
                 }
 
                 .ebm-receipt-block {
@@ -159,9 +178,6 @@
                     <t t-set="_ph_tin"  t-value="getPhoneTin(order.partner_id and order.partner_id.phone)"/>
                     <t t-if="_has_tin">
                         <div class="ebm-text-center">Client TIN: <t t-esc="_vat"/></div>
-                    </t>
-                    <t t-elif="_ph_tin">
-                        <div class="ebm-text-center">Client TIN: <t t-esc="_ph_tin"/></div>
                     </t>
                     <t t-if="order.partner_id and order.partner_id.phone">
                         <div class="ebm-text-center">Client Tel:

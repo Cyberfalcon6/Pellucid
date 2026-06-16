@@ -533,7 +533,14 @@ class EbmQueue(models.Model):
                     'ebm_status':  'sent',
                     'ebm_sar_no':  rcpt.get('sarNo', self.ref),
                 })
-                self._enqueue_stock_master_for_picking(self.picking_id)
+                # Enqueue stock master and immediately dispatch (don't wait for cron)
+                queue_items = self._enqueue_stock_master_for_picking(self.picking_id)
+                for queue_item in queue_items:
+                    try:
+                        queue_item._try_dispatch_now()
+                    except Exception as e:
+                        _logger.warning('EBM: immediate dispatch of stock master failed: %s', e)
+                        # Queue item is still pending; cron will retry
             # stock_master: picking already marked sent by its parent stock_io — nothing to write
         elif self.pos_order_id:
             if self.operation in ('stock_io', 'stock_master'):
@@ -598,13 +605,15 @@ class EbmQueue(models.Model):
             })
 
     def _enqueue_stock_master_for_picking(self, picking):
-        """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent."""
+        """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent.
+        Returns list of enqueued queue items so caller can immediately dispatch them."""
         # Read user from the parent stock_io payload — this was captured when the user
         # validated the picking, so it reflects the real user rather than the cron runner.
         parent_payload = json.loads(self.payload_json or '{}')
         user_id = parent_payload.get('regrId') or (self.env.user.login or 'system')[:20]
         user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
         seen = set()
+        queue_items = []
         for move in picking.move_ids.filtered(lambda m: m.state == 'done' and m.product_id):
             product = move.product_id
             if product.id in seen:
@@ -612,7 +621,7 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
-            self.env['ebm.queue'].sudo().enqueue(
+            queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{picking.name}',
                 payload={
@@ -624,6 +633,8 @@ class EbmQueue(models.Model):
                 picking=picking,
                 company=picking.company_id,
             )
+            queue_items.append(queue_item)
+        return queue_items
 
     def _enqueue_stock_master_for_invoice(self, move):
         """Enqueue one saveStockMaster per distinct storable product on the invoice."""
@@ -640,7 +651,7 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
-            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_qty >= 0 else product.qty_available
+            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{move.name}',
@@ -671,7 +682,7 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
-            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_qty >= 0 else product.qty_available
+            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{pos_order.pos_reference or pos_order.name}',
@@ -698,9 +709,9 @@ class EbmQueue(models.Model):
         for sl in stock_lines:
             tmpl = sl.product_id.product_tmpl_id
             # Seed from actual stock on first-ever confirmation
-            base = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_qty >= 0 else sl.product_id.qty_available
+            base = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else sl.product_id.qty_available
             new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
-            tmpl.sudo().write({'ebm_rsd_qty': new_rsd})
+            tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
             sl.sudo().write({'rsd_qty': new_rsd, 'vsdc_confirmed': True})
 
     def _write_status_to_source(self, status):
@@ -811,7 +822,7 @@ class EbmQueue(models.Model):
         diverged = []
         storable_products = self.env['product.template'].sudo().search([
             ('is_storable', '=', True),
-            ('ebm_rsd_qty', '>=', 0),
+            ('ebm_rsd_initialized', '=', True),
         ])
         for tmpl in storable_products:
             actual = tmpl.qty_available

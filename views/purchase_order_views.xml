@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_purchase_order_form_ebm" model="ir.ui.view">
+        <field name="name">purchase.order.form.ebm</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='order_line']" position="after">
+                <page string="EBM / RRA" name="ebm_info"
+                      invisible="not ebm_purchase_inbox_id and not ebm_import_inbox_id">
+                    <group string="RRA Source">
+                        <field name="ebm_purchase_inbox_id" readonly="1"/>
+                        <field name="ebm_import_inbox_id" readonly="1"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
