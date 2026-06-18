@@ -108,9 +108,7 @@ class EbmReceiveWizard(models.TransientModel):
             raise UserError(
                 'Please map at least one RRA item to an Odoo product before receiving.'
             )
-        if self.use_po_flow:
-            return self._create_po_receipt(mapped_lines)
-        return self._create_lean_receipt(mapped_lines)
+        return self._create_po_receipt(mapped_lines)
 
     # ── Lean Flow ─────────────────────────────────────────────────────────────
 
@@ -171,7 +169,7 @@ class EbmReceiveWizard(models.TransientModel):
             'name': line.rra_item_nm or line.product_id.name,
             'product_id': line.product_id.id,
             'product_qty': line.qty,
-            'product_uom': line.product_id.uom_po_id.id or line.product_id.uom_id.id,
+            'product_uom_id': line.product_id.uom_id.id,
             'price_unit': line.price_unit,
             'date_planned': fields.Date.today(),
         }) for line in mapped_lines]
@@ -191,18 +189,34 @@ class EbmReceiveWizard(models.TransientModel):
 
         self._link_picking(picking, po=po)
 
-        if picking:
-            return {
-                'type': 'ir.actions.act_window',
-                'res_model': 'stock.picking',
-                'res_id': picking.id,
-                'view_mode': 'form',
-                'target': 'current',
-            }
+        # Create a draft vendor bill linked to each PO line so the user only
+        # needs to confirm it after the receipt is validated — no manual bill
+        # creation needed. purchase_line_id on each line ensures the RRA inbox
+        # detection chain works at confirmation time.
+        bill_lines = [(0, 0, {
+            'product_id': pol.product_id.id,
+            'name': pol.name,
+            'quantity': pol.product_qty,
+            'price_unit': pol.price_unit,
+            'purchase_line_id': pol.id,
+        }) for pol in po.order_line if pol.product_id]
+
+        bill = self.env['account.move'].create({
+            'move_type': 'in_invoice',
+            'partner_id': po.partner_id.id,
+            'invoice_origin': po.name,
+            'ref': self._get_origin() or False,
+            'invoice_line_ids': bill_lines,
+        })
+        if self.source == 'purchase' and self.purchase_inbox_id:
+            self.purchase_inbox_id.write({'move_id': bill.id})
+        elif self.source == 'import' and self.import_inbox_id:
+            self.import_inbox_id.write({'move_id': bill.id})
+
         return {
             'type': 'ir.actions.act_window',
-            'res_model': 'purchase.order',
-            'res_id': po.id,
+            'res_model': 'account.move',
+            'res_id': bill.id,
             'view_mode': 'form',
             'target': 'current',
         }

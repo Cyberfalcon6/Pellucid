@@ -170,9 +170,7 @@
                         <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
-                        <t t-if="has_tin">
-                            <div style="text-align: center;">Client TIN: <t t-esc="cust_vat"/></div>
-                        </t>
+                        <div style="text-align: center;">Client TIN: <t t-esc="cust_vat if has_tin else 'null'"/></div>
                         <t t-if="doc.partner_id.phone">
                             <div style="text-align: center;">Client Tel: <t t-esc="doc.partner_id.phone"/></div>
                         </t>
@@ -421,9 +419,7 @@
                         <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
-                        <t t-if="has_tin">
-                            <div style="text-align: center;">C TIN: <t t-esc="cust_vat"/></div>
-                        </t>
+                        <div style="text-align: center;">C TIN: <t t-esc="cust_vat if has_tin else 'null'"/></div>
                         <t t-if="doc.partner_id.phone">
                             <div style="text-align: center;">Customer Tel: <t t-esc="doc.partner_id.phone"/></div>
                         </t>
@@ -680,14 +676,12 @@
                         <tr>
                             <td style="width: 48%; border: 1px solid black; padding: 8px; vertical-align: top;">
                                 <div style="font-weight: bold; margin-bottom: 4px;">INVOICE TO</div>
-                                <div>Name : <t t-esc="o.partner_id.name"/></div>
+                                <div>Client Name: <t t-esc="o.partner_id.name"/></div>
                                 <t t-set="a4_vat" t-value="(o.partner_id.vat or '').strip()"/>
                                 <t t-set="a4_has_tin" t-value="bool(a4_vat) and a4_vat.isdigit() and len(a4_vat) == 9 and a4_vat != '999999999'"/>
-                                <t t-if="a4_has_tin">
-                                    <div>TIN : <t t-esc="a4_vat"/></div>
-                                </t>
+                                <div>Client TIN: <t t-esc="a4_vat if a4_has_tin else 'null'"/></div>
                                 <t t-if="o.partner_id.phone">
-                                    <div>Tel : <t t-esc="o.partner_id.phone"/></div>
+                                    <div>Client Tel: <t t-esc="o.partner_id.phone"/></div>
                                 </t>
                             </td>
                             <td style="width: 4%;"></td>

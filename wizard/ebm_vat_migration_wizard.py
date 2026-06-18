@@ -10,6 +10,13 @@ class EbmVatMigrationWizard(models.TransientModel):
     company_id = fields.Many2one('res.company', required=True)
     product_line_ids = fields.One2many('ebm.vat.migration.line', 'wizard_id', string='Products')
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        for rec in records:
+            rec._populate_lines()
+        return records
+
     def _populate_lines(self):
         """Create migration lines for all registered products with non-VAT tax type."""
         non_vat_code_ids = self.env['ebm.code'].search([

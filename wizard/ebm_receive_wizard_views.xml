@@ -5,31 +5,13 @@
         <field name="name">ebm.receive.wizard.form</field>
         <field name="model">ebm.receive.wizard</field>
         <field name="arch" type="xml">
-            <form string="Receive &amp; Match into Stock">
+            <form string="Match &amp; Create Purchase Order">
                 <sheet>
                     <group>
                         <group string="Vendor">
-                            <field name="partner_id"
-                                   invisible="source == 'import'"
-                                   placeholder="Matched from supplier TIN…"/>
+                            <field name="partner_id" placeholder="Select vendor…"/>
                             <field name="source" invisible="1"/>
                             <field name="use_po_flow" invisible="1"/>
-                        </group>
-                        <group string="Flow">
-                            <field name="use_po_flow" readonly="1"
-                                   widget="boolean_toggle"
-                                   string="Purchase Order Flow"/>
-                        </group>
-                    </group>
-
-                    <!-- Import-only: optional vendor bill -->
-                    <group invisible="source != 'import'">
-                        <group string="Optional Vendor Bill">
-                            <field name="create_bill" string="Also Create Vendor Bill"/>
-                            <field name="bill_partner_id"
-                                   invisible="not create_bill"
-                                   string="Bill Vendor"
-                                   required="create_bill and source == 'import'"/>
                         </group>
                     </group>
 
@@ -54,7 +36,7 @@
                 </sheet>
                 <footer>
                     <button name="action_receive" type="object"
-                            string="Receive into Stock" class="btn-primary"/>
+                            string="Create Purchase Order" class="btn-primary"/>
                     <button string="Cancel" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

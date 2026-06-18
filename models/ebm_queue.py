@@ -144,6 +144,36 @@ class EbmQueue(models.Model):
     ebm_rcpt_sign        = fields.Char(string='Signature',       readonly=True)
     ebm_vsdc_rcpt_date   = fields.Char(string='VSDC Date',       readonly=True)
 
+    # ── Convenience navigation ────────────────────────────────────────────────
+    sale_picking_ids = fields.Many2many(
+        'stock.picking', string='Sale Deliveries',
+        compute='_compute_sale_picking_ids',
+        store=False,
+    )
+    sale_picking_count = fields.Integer(compute='_compute_sale_picking_ids')
+
+    @api.depends('move_id')
+    def _compute_sale_picking_ids(self):
+        for rec in self:
+            if rec.move_id:
+                orders = rec.move_id.invoice_line_ids.mapped('sale_line_ids.order_id')
+                pickings = orders.mapped('picking_ids')
+                rec.sale_picking_ids = pickings
+                rec.sale_picking_count = len(pickings)
+            else:
+                rec.sale_picking_ids = self.env['stock.picking']
+                rec.sale_picking_count = 0
+
+    def action_open_sale_pickings(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Deliveries',
+            'res_model': 'stock.picking',
+            'view_mode': 'list,form',
+            'domain': [('id', 'in', self.sale_picking_ids.ids)],
+        }
+
     # ─────────────────────────────────────────────────────────────────────────
     # Public API
     # ─────────────────────────────────────────────────────────────────────────
@@ -524,9 +554,23 @@ class EbmQueue(models.Model):
                 if self.operation == 'sale_invoice':
                     try:
                         self.move_id._enqueue_synthetic_stock_io()
-                        self.move_id._enqueue_synthetic_stock_refund_io()
                     except Exception as e:
                         _logger.warning('EBM: synthetic stock IO failed for %s: %s', self.move_id.name, e)
+                elif self.operation == 'refund':
+                    try:
+                        self.move_id._enqueue_synthetic_stock_refund_io()
+                    except Exception as e:
+                        _logger.warning('EBM: synthetic refund stock IO failed for %s: %s', self.move_id.name, e)
+                elif self.operation == 'purchase':
+                    # The queue item links to the bill, not the inbox directly.
+                    # Walk bill → PO → inbox and mark confirmed so the inbox status reflects reality.
+                    try:
+                        po = self.move_id._get_purchase_order()
+                        inbox = po.ebm_purchase_inbox_id if po else None
+                        if inbox and not inbox.rra_confirmed:
+                            inbox.sudo().write({'rra_confirmed': True, 'status': 'approved'})
+                    except Exception as e:
+                        _logger.warning('EBM: purchase inbox write-back failed for %s: %s', self.move_id.name, e)
         elif self.picking_id:
             if self.operation == 'stock_io':
                 self.picking_id.sudo().write({
@@ -591,16 +635,17 @@ class EbmQueue(models.Model):
         elif self.purchase_inbox_id:
             # Inbox approval/rejection — the decision is encoded in the payload.
             payload = json.loads(self.payload_json or '{}')
-            inbox_vals = {'rra_confirmed': True}
-            if payload.get('pchsSttsCd') == '04':
-                inbox_vals['status'] = 'ignored'
+            inbox_vals = {
+                'rra_confirmed': True,
+                'status': 'rejected' if payload.get('pchsSttsCd') == '04' else 'approved',
+            }
             self.purchase_inbox_id.sudo().write(inbox_vals)
         elif self.import_inbox_id:
             payload = json.loads(self.payload_json or '{}')
             code = payload.get('imptItemSttsCd')
             self.import_inbox_id.sudo().write({
                 'rra_confirmed': True,
-                'status': 'ignored' if code == '4' else 'confirmed',
+                'status': 'rejected' if code == '4' else 'approved',
                 'impt_item_stts_cd': code,
             })
 
@@ -643,7 +688,8 @@ class EbmQueue(models.Model):
         user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
         seen = set()
         for line in move.invoice_line_ids.filtered(
-            lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
+            lambda l: l.product_id and l.display_type == 'product'
+            and l.product_id.is_storable
         ):
             product = line.product_id
             if product.id in seen:

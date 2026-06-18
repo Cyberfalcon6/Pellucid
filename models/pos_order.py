@@ -616,7 +616,7 @@ class PosOrder(models.Model):
                 tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
             dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
-            prc_r = _q(Decimal(str(tot_r)) / Decimal(str(qty))) if qty else 0.0
+            prc_r = _q(sply_r / Decimal(str(qty))) if qty else Decimal('0')
             item_list.append({
                 'itemSeq': seq,
                 'itemCd': (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20],
@@ -722,7 +722,7 @@ class PosOrder(models.Model):
                 tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
             dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
-            prc_r = _q(Decimal(str(tot_r)) / Decimal(str(qty))) if qty else 0.0
+            prc_r = _q(sply_r / Decimal(str(qty))) if qty else Decimal('0')
             item_list.append({
                 'itemSeq': seq,
                 'itemCd': (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20],

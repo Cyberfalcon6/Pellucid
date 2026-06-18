@@ -270,6 +270,10 @@ class AccountMove(models.Model):
                 move._check_ebm_stock_availability()
 
         res = super().action_post()
+        # Flush the ORM so that account.move.name (sequence) is assigned in the DB
+        # before any EBM enqueue reads self.name.  Without this, name is still '' / False
+        # because Odoo 17+ defers the sequence INSERT until the first DB flush.
+        self.env['account.move'].flush_model(['name', 'state'])
         now = fields.Datetime.now()
         for move in self:
             if move.state == 'posted' and not move.ebm_confirm_datetime:
@@ -329,7 +333,7 @@ class AccountMove(models.Model):
                                 'EBM: synchronous dispatch failed for %s, '
                                 'will retry via queue. Error: %s', move.name, e
                             )
-                elif move.move_type == 'in_invoice':
+                elif move.move_type == 'in_invoice' and move.state == 'posted':
                     move._trigger_purchase_ebm(company)
         return res
 
@@ -801,25 +805,24 @@ class AccountMove(models.Model):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or ('B' if self.company_id.ebm_vat_registered else 'D')
 
-            # Purchase Math Consistency
             taxbl_r = _q(line.price_subtotal)
             tot_r   = _q(line.price_total)
             tax_r   = _q(Decimal(str(tot_r)) - Decimal(str(taxbl_r)))
 
-            is_incl = any(tax.price_include for tax in line.tax_ids)
-            if self.company_id.ebm_price_type == 'inclusive':
-                scaled_prc = Decimal(str(line.price_unit))
-                if not is_incl:
-                    tax_rate = Decimal(str(sum(t.amount for t in line.tax_ids)))
-                    scaled_prc *= (Decimal('1') + tax_rate / Decimal('100'))
-                sply_r = _q(scaled_prc * Decimal(str(line.quantity)))
-                prc_r  = _q(scaled_prc)
+            # Derive splyAmt and dcAmt from price_subtotal (always VAT-exclusive in Odoo)
+            # rather than from price_unit, which may be VAT-inclusive and would make
+            # dcAmt = splyAmt - taxblAmt equal the VAT amount instead of any real discount.
+            discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
+            taxbl_d = Decimal(str(taxbl_r))
+            qty_d = Decimal(str(line.quantity)) if line.quantity else Decimal('1')
+            if discount_pct:
+                # Back-calculate pre-discount gross from the already-discounted subtotal
+                sply_r = _q(taxbl_d * Decimal('100') / (Decimal('100') - discount_pct))
+                dc_r   = _q(Decimal(str(sply_r)) - taxbl_d)
             else:
-                sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(line.quantity)))
-                prc_r  = _q(line.price_unit)
-
-            # Standard: splyAmt (Gross) - dcAmt (Discount) = taxblAmt (Subtotal)
-            dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
+                sply_r = taxbl_r
+                dc_r   = 0
+            prc_r = _q(Decimal(str(sply_r)) / qty_d)
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
             
             item_list.append({
@@ -857,15 +860,24 @@ class AccountMove(models.Model):
 
         remark = html2plaintext(self.narration or '') if self.narration else ''
 
+        # Determine whether this is a formal purchase (fetched from RRA via selectTrnsPurchaseSales).
+        # regTyCd "A" = Automatic (supplier's SDC already submitted; we matched from RRA inbox).
+        # regTyCd "M" = Manual (created in Odoo without an RRA inbox match).
+        po = self._get_purchase_order()
+        purchase_inbox = po.ebm_purchase_inbox_id if po else self.env['ebm.purchase.inbox']
+        is_formal = bool(purchase_inbox)
+        reg_ty_cd = 'A' if is_formal else 'M'
+        spplr_invc_no = purchase_inbox.rra_invc_no if is_formal else None
+
         payload = {
-            'invcNo': self.ebm_invoice_no, 
-            'orgInvcNo': int(self.ref) if self.ref and self.ref.isdigit() else 0,
+            'invcNo': self.ebm_invoice_no,
+            'orgInvcNo': 0,
             'spplrTin': self.partner_id.vat or '999999999',
             'spplrBhfId': '00',
             'spplrNm': self.partner_id.name or '',
-            'spplrInvcNo': None,
+            'spplrInvcNo': spplr_invc_no,
             'spplrSdcId': None,
-            'regTyCd': 'M', 'pchsTyCd': 'N', 'rcptTyCd': 'P',
+            'regTyCd': reg_ty_cd, 'pchsTyCd': 'N', 'rcptTyCd': 'P',
             'pmtTyCd': PAYMENT_METHODS.get(self.ebm_payment_method or 'cash', '01'),
             'pchsSttsCd': '02',
             'cfmDt': VSDCClient.now_dt(),
@@ -895,7 +907,7 @@ class AccountMove(models.Model):
             old.write({'status': 'cancelled'})
 
         queue_item = self.env['ebm.queue'].sudo().enqueue(
-            operation='purchase', ref=self.name,
+            operation='purchase', ref=self.name or str(self.id),
             payload=payload, move=self, company=self.company_id,
         )
         self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
@@ -924,9 +936,15 @@ class AccountMove(models.Model):
 
         queue_items = []
         for line in self.invoice_line_ids.filtered(
-                lambda l: l.product_id and l.display_type == 'product' and l.quantity > 0):
+                lambda l: l.product_id and l.display_type == 'product'
+                and l.product_id.is_storable and l.quantity > 0):
             product = line.product_id.product_tmpl_id
             if not product.ebm_registered:
+                _logger.warning(
+                    'EBM: skipping stockIO for "%s" on %s — product is not EBM-registered '
+                    '(set ebm_registered=True on the product to include it)',
+                    line.product_id.name, self.name,
+                )
                 continue
             qty = line.quantity
 
@@ -942,45 +960,59 @@ class AccountMove(models.Model):
                 new_rsd = current_rsd + qty
                 product.write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
 
+            tax_ty = product.ebm_effective_tax_ty_cd or 'B'
+            # price_subtotal is always VAT-exclusive; price_total includes VAT.
+            # Derive tax_amt from price_total - price_subtotal so it matches
+            # savePurchases exactly (same Odoo-computed value, no independent rounding).
+            taxbl_amt = Decimal(str(line.price_subtotal or 0)).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tax_amt   = Decimal(str((line.price_total or 0) - (line.price_subtotal or 0))).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tot_amt   = (taxbl_amt + tax_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
+            if discount_pct:
+                sply_amt = (taxbl_amt * Decimal('100') / (Decimal('100') - discount_pct)).quantize(_CENTS, rounding=ROUND_HALF_UP)
+                tot_dc_amt = (sply_amt - taxbl_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            else:
+                sply_amt = taxbl_amt
+                tot_dc_amt = Decimal('0')
+            prc = (sply_amt / Decimal(str(qty))).quantize(_CENTS, rounding=ROUND_HALF_UP) if qty else Decimal('0')
+            user = self.env.user
+
             payload = {
                 'sarNo': company._next_ebm_counter('last_sale_invc_no'),
                 'orgSarNo': 0,
                 'regTyCd': 'M',
                 'custTin': None,
                 'custNm': None,
-                'ocrnDt': fields.Datetime.now().strftime('%Y%m%d%H%M%S'),
-                'totItemCnt': 1,
-                'totTaxblAmt': 0,
-                'totTaxAmt': 0,
-                'totAmt': _q(line.price_subtotal or 0),
-                'remark': f'Purchase receipt: {self.name}',
+                'custBhfId': None,
                 'sarTyCd': sar_ty_cd,
+                'ocrnDt': VSDCClient.format_date(self.invoice_date or self.date),
+                'totItemCnt': 1,
+                'totTaxblAmt': float(taxbl_amt),
+                'totTaxAmt': float(tax_amt),
+                'totAmt': float(tot_amt),
+                'remark': f'Purchase receipt: {self.name}',
+                'regrNm': (user.name or 'Admin')[:60],
+                'regrId': (user.login or 'Admin')[:20],
+                'modrNm': (user.name or 'Admin')[:60],
+                'modrId': (user.login or 'Admin')[:20],
                 'rsdQty': float(new_rsd),
                 'itemList': [{
                     'itemSeq': 1,
-                    'itemCd': product.ebm_item_cd or '',
-                    'itemClsCd': product.ebm_item_cls_id.code if product.ebm_item_cls_id else '',
-                    'itemNm': product.name,
-                    'bcd': None,
-                    'spplrItemClsCd': None,
-                    'spplrItemCd': None,
-                    'spplrItemNm': None,
-                    'pkgUnitCd': 'NT',
-                    'pkg': 0,
-                    'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
+                    'itemCd': (product.ebm_item_cd or '')[:20],
+                    'itemClsCd': (product.ebm_item_cls_id.code if product.ebm_item_cls_id else '')[:10],
+                    'itemNm': product.name[:200],
+                    'bcd': (product.ebm_bcd or '')[:20],
+                    'pkgUnitCd': (product.ebm_pkg_unit_cd or 'NT')[:5],
+                    'pkg': 1,
+                    'qtyUnitCd': (product.ebm_qty_unit_cd or 'U')[:5],
                     'qty': float(qty),
-                    'prc': _q(line.price_unit or 0),
-                    'splyAmt': _q(line.price_subtotal or 0),
-                    'dcRt': 0,
-                    'dcAmt': 0,
-                    'isrccCd': None,
-                    'isrccNm': None,
-                    'isrcRt': None,
-                    'isrcAmt': None,
-                    'vatTyCd': product.ebm_effective_tax_ty_cd or 'B',
-                    'vatTaxblAmt': 0,
-                    'vatAmt': 0,
-                    'totAmt': _q(line.price_subtotal or 0),
+                    'prc': float(prc),
+                    'splyAmt': float(sply_amt),
+                    'totDcAmt': float(tot_dc_amt),
+                    'taxblAmt': float(taxbl_amt),
+                    'taxTyCd': tax_ty,
+                    'taxAmt': float(tax_amt),
+                    'totAmt': float(tot_amt),
                 }],
             }
 
@@ -1030,7 +1062,7 @@ class AccountMove(models.Model):
                 return  # Do not do stockIO if savePurchases wasn't queued
             # Dispatch immediately so the receipt gate doesn't wait for cron
             queue = self.ebm_queue_id
-            if queue and queue.status == 'queued':
+            if queue and queue.status == 'pending':
                 try:
                     queue.write({'status': 'processing'})
                     queue._dispatch_item(raise_user_errors=True)
@@ -1062,7 +1094,8 @@ class AccountMove(models.Model):
         if self.move_type != 'out_refund':
             return
         sales_ty = self.ebm_sales_ty_cd or 'N'
-        if sales_ty in ('P', 'T') or company.ebm_training_mode:
+        orig_sales_ty = (self.reversed_entry_id.ebm_sales_ty_cd or 'N') if self.reversed_entry_id else 'N'
+        if sales_ty in ('P', 'T') or orig_sales_ty in ('P', 'T') or company.ebm_training_mode:
             return
 
         storable_lines = self.invoice_line_ids.filtered(
@@ -1083,20 +1116,21 @@ class AccountMove(models.Model):
             qty = abs(line.quantity)
             discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
 
-            sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(qty)))
+            sply_d = Decimal(str(line.price_unit)) * Decimal(str(qty))
+            sply_r = _q(sply_d)
             if company.ebm_price_type == 'inclusive':
-                dc_r = _q(Decimal(str(sply_r)) * Decimal(str(discount_pct)) / Decimal('100'))
-                taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
+                dc_r = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
+                taxbl_r = _q(sply_d - Decimal(str(dc_r)))
                 ebm_rate_d = Decimal(str(tax_rt))
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if tax_rt else 0.0
                 tot_r = taxbl_r
             else:
                 taxbl_r = _q(abs(line.price_subtotal))
-                dc_r = _q(Decimal(str(sply_r)) - Decimal(str(taxbl_r)))
+                dc_r = _q(sply_d - Decimal(str(taxbl_r)))
                 tax_r = _q(Decimal(str(taxbl_r)) * Decimal(str(tax_rt)) / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
-            prc_r = _q(Decimal(str(tot_r)) / Decimal(str(qty))) if qty else 0.0
+            prc_r = _q(sply_d / Decimal(str(qty))) if qty else 0.0
 
             item_list.append({
                 'itemSeq': seq,
@@ -1199,20 +1233,21 @@ class AccountMove(models.Model):
             qty = line.quantity
             discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
 
-            sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(qty)))
+            sply_d = Decimal(str(line.price_unit)) * Decimal(str(qty))
+            sply_r = _q(sply_d)
             if company.ebm_price_type == 'inclusive':
-                dc_r = _q(Decimal(str(sply_r)) * Decimal(str(discount_pct)) / Decimal('100'))
-                taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
+                dc_r = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
+                taxbl_r = _q(sply_d - Decimal(str(dc_r)))
                 ebm_rate_d = Decimal(str(tax_rt))
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if tax_rt else 0.0
                 tot_r = taxbl_r
             else:
                 taxbl_r = _q(line.price_subtotal)
-                dc_r = _q(Decimal(str(sply_r)) - Decimal(str(taxbl_r)))
+                dc_r = _q(sply_d - Decimal(str(taxbl_r)))
                 tax_r = _q(Decimal(str(taxbl_r)) * Decimal(str(tax_rt)) / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
-            prc_r = _q(Decimal(str(tot_r)) / Decimal(str(qty))) if qty else 0.0
+            prc_r = _q(sply_d / Decimal(str(qty))) if qty else 0.0
 
             item_list.append({
                 'itemSeq': seq,

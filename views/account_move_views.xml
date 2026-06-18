@@ -104,13 +104,6 @@
                                  icon="fa-file-text-o"/>
                     </group>
 
-                    <group invisible="move_type != 'in_invoice' or ebm_status == 'sent'">
-                        <button name="action_confirm_ebm_purchase"
-                                type="object"
-                                string="Confirm Purchase on EBM"
-                                class="btn-primary"
-                                icon="fa-check"/>
-                    </group>
                 </page>
             </xpath>
         </field>

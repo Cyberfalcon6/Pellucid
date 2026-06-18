@@ -56,12 +56,10 @@ class EbmImportInbox(models.Model):
     # ─── Status ───────────────────────────────────────────────────────────────
 
     status = fields.Selection([
-        ('new', 'New'),
-        ('product_created', 'Product Created'),
-        ('received', 'Stock Received'),
-        ('confirmed', 'Confirmed with RRA'),
-        ('ignored', 'Ignored'),
-    ], string='Status', default='new', required=True)
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ], string='Status', default='pending', required=True)
 
     rra_confirmed = fields.Boolean(
         string='Confirmed with RRA', default=False, readonly=True, copy=False,
@@ -77,12 +75,7 @@ class EbmImportInbox(models.Model):
     po_id = fields.Many2one('purchase.order', string='Purchase Order', readonly=True, copy=False)
     move_id = fields.Many2one('account.move', string='Vendor Bill', readonly=True, copy=False)
 
-    last_req_dt = fields.Datetime(string='Last Fetched', compute='_compute_last_req_dt')
-
-    @api.depends('company_id.ebm_last_import_req_dt')
-    def _compute_last_req_dt(self):
-        for rec in self:
-            rec.last_req_dt = rec.company_id.ebm_last_import_req_dt
+    last_req_dt = fields.Datetime(string='Fetched At', readonly=True)
 
     @api.depends('impt_item_stts_cd')
     def _compute_stts_name(self):
@@ -121,7 +114,8 @@ class EbmImportInbox(models.Model):
             raise UserError(f'RRA error [{rc}]: {result.get("resultMsg", "Unknown error")}')
 
         import_list = (result.get('data') or {}).get('itemList', [])
-        _logger.info(f"[EBM] Found {len(import_list)} import items in response")
+        total_from_rra = len(import_list)
+        _logger.info(f"[EBM] Found {total_from_rra} import items in response")
         new_count = 0
         for rec in import_list:
             # Correct field names from RRA spec: dclNo, dclDe, imptItemsttsCd
@@ -160,22 +154,28 @@ class EbmImportInbox(models.Model):
                 'task_cd': rec.get('taskCd', ''),
                 'item_seq': item_seq or 0,
                 'company_id': company.id,
+                'last_req_dt': fields.Datetime.now(),
             })
             new_count += 1
 
-        # Only update last request date if we actually fetched something
-        if new_count > 0:
-            company.sudo().write({'ebm_last_import_req_dt': fields.Datetime.now()})
+        # Always advance the date after a successful API call.
+        company.sudo().write({'ebm_last_import_req_dt': fields.Datetime.now()})
 
-        message = (
-            f'Fetched successfully. {new_count} new import item(s) added.'
-            if new_count > 0 else 'No new import items found. Inbox is up to date.'
-        )
+        if total_from_rra == 0:
+            message = 'No import items found on RRA for this period.'
+            msg_type = 'info'
+        elif new_count == 0:
+            message = f'All {total_from_rra} import item(s) from RRA are already in your inbox.'
+            msg_type = 'info'
+        else:
+            message = f'{new_count} new import item(s) added ({total_from_rra} received from RRA).'
+            msg_type = 'success'
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {'title': 'RRA Import Sync', 'message': message,
-                       'type': 'success' if new_count > 0 else 'info', 'sticky': False},
+                       'type': msg_type, 'sticky': False},
         }
 
     # ─── RRA Confirmation ─────────────────────────────────────────────────────
@@ -206,7 +206,7 @@ class EbmImportInbox(models.Model):
             'dclDe': dcl_de,
             'itemSeq': self.item_seq,
             'hsCd': self.hscode or '',
-            'itemClCd': item_cls_cd,
+            'itemClsCd': item_cls_cd,
             'itemCd': item_cd,
             'imptItemSttsCd': status_code,  # 3=Approve, 4=Reject
             'modrNm': user.name[:60],
@@ -271,7 +271,7 @@ class EbmImportInbox(models.Model):
         for rec in self:
             if not rec.company_id.ebm_auto_confirm_imports:
                 continue
-            if rec.rra_confirmed or rec.status == 'ignored':
+            if rec.rra_confirmed or rec.status == 'rejected':
                 continue
             if not rec.product_id:
                 _logger.info(
@@ -291,7 +291,7 @@ class EbmImportInbox(models.Model):
     def action_approve_all(self):
         """Batch-approve selected imports with RRA (list action)."""
         records = self.browse(self.env.context.get('active_ids', []))
-        to_approve = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
+        to_approve = records.filtered(lambda r: not r.rra_confirmed and r.status != 'rejected')
         if not to_approve:
             return {
                 'type': 'ir.actions.client',
@@ -352,7 +352,7 @@ class EbmImportInbox(models.Model):
         }
 
     def action_mark_ignored(self):
-        self.filtered(lambda r: r.status not in ('ignored', 'received', 'confirmed')).write({'status': 'ignored'})
+        self.filtered(lambda r: r.status != 'rejected').write({'status': 'rejected'})
 
     def action_create_bill(self):
         """Create a vendor bill for this import item."""
@@ -411,7 +411,7 @@ class EbmImportInbox(models.Model):
             'ebm_pkg_unit_id': self.env['ebm.code'].search(
                 [('code_class', '=', '11'), ('code', '=', self.pkg_unit_cd)], limit=1).id,
         })
-        self.write({'status': 'product_created'})
+        pass  # status stays 'pending'; product_id field already tracks creation
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'product.template',

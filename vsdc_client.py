@@ -154,7 +154,7 @@ class VSDCClient:
 
         _logger.info('EBM → POST %s | %s', url, json.dumps(payload))
         
-        # Tomcat 9+ strictly enforces RFC 3986 and rejects underscores in the Host header.
+        # Tomcat 9+ strictly enforces RFC 3986 and rejects un   derscores in the Host header.
         # This causes docker-compose services like 'vsdc_bridge' to fail with HTTP 400.
         import urllib.parse
         parsed = urllib.parse.urlparse(url)
