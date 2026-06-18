@@ -62,11 +62,10 @@ class EbmPurchaseInbox(models.Model):
     # ─── Status ───────────────────────────────────────────────────────────────
 
     status = fields.Selection([
-        ('new', 'New'),
-        ('received', 'Stock Received'),
-        ('converted', 'Bill Created'),
-        ('ignored', 'Ignored'),
-    ], string='Status', default='new', required=True)
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ], string='Status', default='pending', required=True)
 
     rra_confirmed = fields.Boolean(
         string='Confirmed with RRA', default=False, readonly=True, copy=False,
@@ -77,12 +76,7 @@ class EbmPurchaseInbox(models.Model):
     picking_id = fields.Many2one('stock.picking', string='Stock Receipt', readonly=True, copy=False)
     po_id = fields.Many2one('purchase.order', string='Purchase Order', readonly=True, copy=False)
 
-    last_req_dt = fields.Datetime(string='Last Fetched', compute='_compute_last_req_dt')
-
-    @api.depends('company_id.ebm_last_purchase_req_dt')
-    def _compute_last_req_dt(self):
-        for rec in self:
-            rec.last_req_dt = rec.company_id.ebm_last_purchase_req_dt
+    last_req_dt = fields.Datetime(string='Fetched At', readonly=True)
 
     # ─── Fetch ────────────────────────────────────────────────────────────────
 
@@ -117,7 +111,8 @@ class EbmPurchaseInbox(models.Model):
             raise UserError(f'RRA returned an error [{rc}]: {result.get("resultMsg", "Unknown error")}')
 
         purchase_list = (result.get('data') or {}).get('saleList', [])
-        _logger.info(f"[EBM] Found {len(purchase_list)} purchase items in response")
+        total_from_rra = len(purchase_list)
+        _logger.info(f"[EBM] Found {total_from_rra} purchase items in response")
 
         new_count = 0
         for rec in purchase_list:
@@ -155,23 +150,30 @@ class EbmPurchaseInbox(models.Model):
                 'item_list_json': json.dumps(rec.get('itemList', []), indent=2),
                 'raw_json': json.dumps(rec),
                 'company_id': company.id,
-                'status': 'new',
+                'status': 'pending',
+                'last_req_dt': fields.Datetime.now(),
             })
             new_count += 1
 
-        # Only update last request date if we actually fetched something
-        if new_count > 0:
-            company.sudo().write({'ebm_last_purchase_req_dt': fields.Datetime.now()})
+        # Always advance the date after a successful API call so the next fetch
+        # only asks for purchases created after this moment.
+        company.sudo().write({'ebm_last_purchase_req_dt': fields.Datetime.now()})
 
-        message = (
-            f'Fetched successfully. {new_count} new purchase(s) added.'
-            if new_count > 0 else 'No new purchases found. Inbox is up to date.'
-        )
+        if total_from_rra == 0:
+            message = 'No purchases found on RRA for this period.'
+            msg_type = 'info'
+        elif new_count == 0:
+            message = f'All {total_from_rra} purchase(s) from RRA are already in your inbox.'
+            msg_type = 'info'
+        else:
+            message = f'{new_count} new purchase(s) added ({total_from_rra} received from RRA).'
+            msg_type = 'success'
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {'title': 'RRA Purchase Sync', 'message': message,
-                       'type': 'success' if new_count > 0 else 'info', 'sticky': False},
+                       'type': msg_type, 'sticky': False},
         }
 
     # ─── RRA Confirmation ─────────────────────────────────────────────────────
@@ -228,9 +230,9 @@ class EbmPurchaseInbox(models.Model):
             'spplrNm': raw.get('spplrNm') or self.spplr_nm or None,
             'spplrInvcNo': raw.get('spplrInvcNo') or None,
             'spplrSdcId': raw.get('spplrSdcId') or None,
-            'regTyCd': 'M',
+            'regTyCd': 'A',
             'pchsTyCd': 'N',
-            'rcptTyCd': raw.get('rcptTyCd', 'P') or 'P',
+            'rcptTyCd': 'P',
             'pmtTyCd': raw.get('pmtTyCd', '01') or '01',
             'pchsSttsCd': status_code,  # 02=Approve, 04=Reject/Cancel
             'cfmDt': _cfm_dt_to_rra(raw.get('cfmDt', '')),
@@ -319,7 +321,7 @@ class EbmPurchaseInbox(models.Model):
         for rec in self:
             if not rec.company_id.ebm_auto_confirm_purchases:
                 continue
-            if rec.rra_confirmed or rec.status == 'ignored':
+            if rec.rra_confirmed or rec.status == 'rejected':
                 continue
             try:
                 rec.action_approve_purchase()
@@ -333,7 +335,7 @@ class EbmPurchaseInbox(models.Model):
     def action_approve_all(self):
         """Batch-approve selected purchases with RRA (list action)."""
         records = self.browse(self.env.context.get('active_ids', []))
-        to_approve = records.filtered(lambda r: not r.rra_confirmed and r.status != 'ignored')
+        to_approve = records.filtered(lambda r: not r.rra_confirmed and r.status != 'rejected')
         if not to_approve:
             return {
                 'type': 'ir.actions.client',
@@ -389,7 +391,7 @@ class EbmPurchaseInbox(models.Model):
         }
 
     def action_mark_ignored(self):
-        self.filtered(lambda r: r.status == 'new').write({'status': 'ignored'})
+        self.filtered(lambda r: r.status == 'pending').write({'status': 'rejected'})
 
     def action_convert_to_bill(self):
         self.ensure_one()
@@ -428,9 +430,8 @@ class EbmPurchaseInbox(models.Model):
             'ref': self.rra_invc_no,
             'invoice_line_ids': invoice_lines,
             'ebm_status': 'sent',
-            'ebm_invoice_no': self.rra_invc_no,
         })
-        self.write({'move_id': move.id, 'status': 'converted'})
+        self.write({'move_id': move.id})
 
         # Implicit approval: creating the bill approves the purchase with RRA.
         self._auto_approve_with_rra()
@@ -473,7 +474,7 @@ class ResCompanyPurchaseFetch(models.Model):
         unconfirmed = self.env['ebm.purchase.inbox'].search([
             ('company_id', '=', self.id),
             ('rra_confirmed', '=', False),
-            ('status', '!=', 'ignored'),
+            ('status', '!=', 'rejected'),
         ])
         if not unconfirmed:
             return {

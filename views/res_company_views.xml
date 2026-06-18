@@ -77,7 +77,7 @@
                                     help="Ping the VSDC to confirm it is reachable before starting a sales session."/>
                             <separator/>
                             <field name="ebm_vat_registered" widget="boolean_toggle"
-                                   readonly="not ebm_allow_vat_toggle_for_testing"/>
+                                   readonly="ebm_vat_registered and not ebm_allow_vat_toggle_for_testing"/>
                             <div invisible="ebm_vat_registered">
                                 <button name="action_open_vat_migration_wizard" type="object"
                                         string="Register for VAT"

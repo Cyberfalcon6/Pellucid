@@ -4,6 +4,274 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.5] - 2026-06-18
+
+### Purchase Flow Hardening, Payload Spec Fixes, and `float/Decimal` Arithmetic Fixes
+
+---
+
+#### 1. `float / Decimal` Arithmetic Bug in All Three Stock IO Paths [CRITICAL]
+
+**Bug:** Three separate enqueue methods each crashed with
+`TypeError: unsupported operand type(s) for /: 'float' and 'decimal.Decimal'` when computing
+`prc` (unit price = splyAmt ÷ qty). The exception was swallowed by `except Exception as e:`
+in `_write_back_to_source`, so the queue item showed "Sent" but no stockIO was ever enqueued.
+
+**Root cause:** `_q()` returns a Python `float`. Each method computed `sply_r = _q(...)` and
+then used `sply_r / Decimal(str(qty))` — dividing a `float` by a `Decimal`. Python 3 does not
+support mixed-type arithmetic between `float` and `Decimal`.
+
+**Affected methods:**
+- `_enqueue_purchase_stock_io` (purchase stockIO) — `account_move.py`
+- `_enqueue_synthetic_stock_io` (sales stockIO) — `account_move.py`
+- `_enqueue_synthetic_stock_refund_io` (refund stockIO) — `account_move.py`
+
+**Fix:** Keep `sply_d` as a `Decimal` throughout all intermediate arithmetic. Only call `_q()`
+when writing into the payload dict (for JSON serialisation). The problematic division is now
+`_q(sply_d / Decimal(str(qty)))` where both operands are `Decimal`.
+
+```python
+# Before (broken):
+sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(qty)))  # _q() → float
+prc_r  = _q(sply_r / Decimal(str(qty)))                         # float / Decimal → TypeError
+
+# After (fixed):
+sply_d = Decimal(str(line.price_unit)) * Decimal(str(qty))      # stays Decimal
+sply_r = _q(sply_d)                                             # float only in the dict
+prc_r  = _q(sply_d / Decimal(str(qty)))                         # Decimal / Decimal → OK
+```
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 2. Rounding Mismatch Between `savePurchases` and `saveStockItems` [BUG]
+
+**Bug:** `taxAmt` and `totAmt` differed by ±0.01 between the savePurchases and saveStockItems
+payloads for the same bill — RRA received two different tax totals for a single transaction.
+
+**Example:** `savePurchases` sent `taxAmt: 305.08`; `saveStockItems` sent `taxAmt: 305.09`.
+
+**Root cause:** `_enqueue_purchase_stock_io` recomputed `tax_amt = taxbl_amt × rate / 100`
+independently, producing a different rounding result than `action_confirm_ebm_purchase`, which
+derived `tax_r = price_total − price_subtotal` (Odoo's already-rounded value).
+
+**Fix:** `_enqueue_purchase_stock_io` now derives `tax_amt` from `line.price_total − line.price_subtotal`
+— identical to what `action_confirm_ebm_purchase` uses — so both payloads carry the exact same
+value:
+
+```python
+# Before:
+tax_amt = (taxbl_amt * Decimal(str(tax_rt)) / Decimal('100')).quantize(...)
+
+# After:
+tax_amt = Decimal(str((line.price_total or 0) - (line.price_subtotal or 0))).quantize(...)
+```
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 3. `orgInvcNo` Incorrectly Populated on Purchase Submissions [BUG]
+
+**Bug:** `savePurchases` payloads sent `orgInvcNo: 65` (or similar non-zero value) for normal
+purchase approvals (`pchsSttsCd: "02"`).
+
+**Root cause:** `action_confirm_ebm_purchase` was computing `orgInvcNo` from `self.ref`
+(the bill's freeform "Payment Reference" field) via `int(self.ref) if self.ref and self.ref.isdigit() else 0`.
+When `self.ref` happened to be a digit string (e.g. the vendor's own invoice number), it was
+interpreted as the EBM original invoice number.
+
+**Per spec:** `orgInvcNo` (Original Invoice Number) is only meaningful for cancellations and
+refunds — never for a standard purchase approval.
+
+**Fix:** Hardcoded to `0` for all `pchsSttsCd: "02"` submissions:
+
+```python
+'orgInvcNo': 0,   # was: int(self.ref) if self.ref and self.ref.isdigit() else 0
+```
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 4. `regTyCd` Always `"M"` Even for Formal (Inbox-Fetched) Purchases [BUG]
+
+**Bug:** Both `action_confirm_ebm_purchase` (bill confirmation) and `_send_purchase_decision_to_rra`
+(inbox approve/reject) always sent `regTyCd: "M"` (Manual), even when the purchase was fetched
+from RRA's `selectTrnsPurchaseSales` inbox — which is by definition an automatic match.
+
+**Per spec:**
+- `"A"` = Automatic — supplier's SDC already submitted the sale; buyer is acknowledging the match
+- `"M"` = Manual — buyer is submitting a purchase without a prior RRA match
+
+**Fix (bill confirmation):** `action_confirm_ebm_purchase` now walks `bill → PO → ebm_purchase_inbox_id`
+to determine whether the purchase is formal. If linked to an inbox: `"A"`. Otherwise: `"M"`.
+Also populates `spplrInvcNo` with `purchase_inbox.rra_invc_no` when `"A"`:
+
+```python
+po = self._get_purchase_order()
+purchase_inbox = po.ebm_purchase_inbox_id if po else self.env['ebm.purchase.inbox']
+is_formal = bool(purchase_inbox)
+reg_ty_cd = 'A' if is_formal else 'M'
+spplr_invc_no = purchase_inbox.rra_invc_no if is_formal else None
+```
+
+**Fix (inbox decisions):** `_send_purchase_decision_to_rra` now always sends `"A"` — all inbox
+records are by definition fetched from RRA (automatic).
+
+**Files:** `models/account_move.py`, `models/ebm_purchase_inbox.py`
+
+---
+
+#### 5. `rcptTyCd: "S"` on Purchase Inbox Approve/Reject Submissions [SPEC VIOLATION]
+
+**Bug:** When approving or rejecting a purchase from the inbox, the payload contained
+`rcptTyCd: "S"` (Sale) — a code from the Sales Receipt Type table (§4.9), not the Purchase
+Receipt Type table (§4.13).
+
+**Root cause:** `_send_purchase_decision_to_rra` was copying `rcptTyCd` verbatim from the raw
+RRA response (`raw.get('rcptTyCd', 'P')`). The raw response reflects the **supplier's** sales
+perspective — they recorded it as `"S"` (Sale). When we submit back as a purchase, valid values
+are only `"P"` (Purchase) or `"R"` (Refund after Purchase).
+
+**Fix:** Hardcoded to `"P"` — the supplier's sales `rcptTyCd` is never relevant for a purchase
+submission:
+
+```python
+'rcptTyCd': 'P',   # was: raw.get('rcptTyCd', 'P') or 'P'
+```
+
+**Files:** `models/ebm_purchase_inbox.py`
+
+---
+
+#### 6. Purchase Inbox Status Not Updated After Bill Confirmation [BUG]
+
+**Bug:** After a vendor bill was confirmed and `savePurchases` succeeded, the purchase inbox
+record remained in `"pending"` status. `rra_confirmed` and `status: "approved"` were only
+written when the user explicitly clicked "Approve with RRA" from the inbox form.
+
+**Root cause:** `_write_back_to_source` in `ebm_queue.py` only updated the purchase inbox via
+`elif self.purchase_inbox_id:` — a branch that is only reachable when the queue item itself
+carries `purchase_inbox_id`. Queue items created by `action_confirm_ebm_purchase` carry
+`move_id` (the bill) but not `purchase_inbox_id`.
+
+**Fix:** Added an `elif self.operation == 'purchase':` block inside the `if self.move_id:` branch
+that walks `bill → PO → ebm_purchase_inbox_id` and writes `rra_confirmed=True`, `status='approved'`:
+
+```python
+elif self.operation == 'purchase':
+    po = self.move_id._get_purchase_order()
+    inbox = po.ebm_purchase_inbox_id if po else None
+    if inbox and not inbox.rra_confirmed:
+        inbox.sudo().write({'rra_confirmed': True, 'status': 'approved'})
+```
+
+The `not inbox.rra_confirmed` guard prevents double-writes if the inbox was already approved
+via the direct inbox flow.
+
+**Files:** `models/ebm_queue.py`
+
+---
+
+#### 7. `InFailedSqlTransaction` on Bill Confirmation — `ref` NOT NULL Violation [BUG]
+
+**Bug:** Confirming a vendor bill raised `RPC_ERROR: Odoo Server Error` with the root cause:
+`null value in column "ref" of relation "ebm_queue" violates not-null constraint`.
+
+The bill was left in `draft` state, the transaction was rolled back, and the user had to retry.
+
+**Root cause:** `action_confirm_ebm_purchase` called `enqueue(ref=self.name, ...)` where
+`self.name` was `''` (empty string → `False` in Odoo ORM) at the time of execution.
+
+In Odoo 17+, `action_post` writes the sequence number (bill name) via a **deferred ORM flush**
+— the DB record is not updated until `env.cr.flush()` is called. Our code was calling
+`_trigger_purchase_ebm` before that flush, so `self.name` returned the pre-flush empty value.
+
+**Fix (two-layer):**
+
+1. Added `self.env['account.move'].flush_model(['name', 'state'])` immediately after
+   `super().action_post()` to materialise the sequence before any EBM code reads `self.name`.
+
+2. Added a `move.state == 'posted'` guard so `_trigger_purchase_ebm` is never called for a
+   bill that wasn't actually posted:
+   ```python
+   elif move.move_type == 'in_invoice' and move.state == 'posted':
+       move._trigger_purchase_ebm(company)
+   ```
+
+3. Defensive fallback in `enqueue()` call: `ref=self.name or str(self.id)` so a missing name
+   never causes a NOT NULL crash even if the flush somehow fails:
+   ```python
+   operation='purchase', ref=self.name or str(self.id), ...
+   ```
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 8. Inbox Status Field Renamed to Match RRA Spec Terminology
+
+**Change:** The `status` selection field on both `ebm.purchase.inbox` and `ebm.import.inbox`
+was renamed from an ad-hoc set of internal labels (`new`, `received`, `converted`, `ignored`,
+`confirmed`, `product_created`) to the three states the RRA spec defines:
+
+| Value | Meaning |
+|---|---|
+| `pending` | Fetched from RRA but not yet decided |
+| `approved` | Approved with RRA (acknowledged) |
+| `rejected` | Rejected/cancelled with RRA |
+
+A SQL `UPDATE` was run to migrate existing records from old values to the nearest equivalent.
+The module was upgraded (`-u rra_ebm_connector`) to push the new field metadata to the DB so
+badge widgets rendered correctly in the Odoo client.
+
+**Files:** `models/ebm_purchase_inbox.py`, `models/ebm_import_inbox.py`,
+`views/ebm_purchase_inbox_views.xml`, `views/ebm_import_inbox_views.xml`,
+`views/ebm_inbox_hub_views.xml`
+
+---
+
+#### 9. Per-Record Fetch Timestamp on Inbox Items
+
+**Change:** `last_req_dt` on both inbox models was previously a **computed field** that mirrored
+the company-level `ebm_last_purchase_req_dt` / `ebm_last_import_req_dt` cursor — meaning every
+record showed the same timestamp (the last global fetch time).
+
+It is now a **stored field** stamped at creation time. Each inbox record shows when it was
+individually fetched from RRA.
+
+The global company-level cursors are unchanged — they continue to serve as the `lastReqDt`
+parameter sent to RRA to fetch only new items.
+
+**Files:** `models/ebm_purchase_inbox.py`, `models/ebm_import_inbox.py`
+
+---
+
+#### 10. Import Inbox Wizard Always Uses PO Flow
+
+**Change:** The "Receive into Stock" wizard for import inbox items previously offered a toggle
+("Purchase Order Flow") that let the user choose between creating a PO (formal flow) or a
+direct stock receipt (lean flow). It also showed an "Also Create Vendor Bill" checkbox for the
+lean path.
+
+Both options have been removed. The import flow is now **always** the PO flow — identical to
+the purchase inbox — because:
+- Imports require a vendor bill for customs duty accounting
+- The PO flow auto-creates the draft bill alongside the PO
+- There is no valid business case to bypass PO for customs imports
+
+The vendor field is now visible for imports (previously hidden), since PO creation requires a
+vendor.
+
+When the PO flow completes for an import, the created bill is written back to
+`import_inbox_id.move_id` (same as the purchase inbox already did).
+
+**Files:** `wizard/ebm_receive_wizard.py`, `wizard/ebm_receive_wizard_views.xml`
+
+---
+
 ## [3.1.4] - 2026-06-17
 
 ### Unified PO Hub Architecture — Symmetric Fiscal Event Rule for Purchases

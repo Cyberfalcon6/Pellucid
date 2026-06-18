@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 from odoo import api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import UserError, ValidationError, RedirectWarning
 from ..vsdc_client import VSDCClient, EBMConnectionError, EBMAPIError
 
 _logger = logging.getLogger(__name__)
@@ -332,18 +332,33 @@ class ResCompany(models.Model):
                     f"Format example: STR00000060"
                 )
 
+    @api.onchange('ebm_vat_registered')
+    def _onchange_ebm_vat_registered(self):
+        if self.ebm_vat_registered and not self._origin.ebm_vat_registered:
+            self.ebm_vat_registered = False
+            raise RedirectWarning(
+                'VAT registration must go through the migration wizard, '
+                'which updates your product tax types before enabling VAT.',
+                {
+                    'type': 'ir.actions.act_window',
+                    'name': 'VAT Registration Migration',
+                    'res_model': 'ebm.vat.migration.wizard',
+                    'view_mode': 'form',
+                    'target': 'new',
+                    'context': {'default_company_id': self.id},
+                },
+                'Open VAT Registration Wizard',
+            )
+
     def action_open_vat_migration_wizard(self):
-        """Pre-create the wizard with lines so the form edits a real record."""
         self.ensure_one()
-        wizard = self.env['ebm.vat.migration.wizard'].create({'company_id': self.id})
-        wizard._populate_lines()
         return {
             'type': 'ir.actions.act_window',
             'name': 'VAT Registration Migration',
             'res_model': 'ebm.vat.migration.wizard',
-            'res_id': wizard.id,
             'view_mode': 'form',
             'target': 'new',
+            'context': {'default_company_id': self.id},
         }
 
     @api.depends('ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_vsdc_url')

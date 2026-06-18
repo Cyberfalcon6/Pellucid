@@ -33,9 +33,9 @@
                     <field name="purchase_inbox_ids" nolabel="1"
                            options="{'no_create': True}">
                         <list string="Purchases from RRA" create="false"
-                              decoration-muted="status == 'ignored'"
-                              decoration-success="status in ('converted', 'received')"
-                              decoration-info="status == 'new'">
+                              decoration-muted="status == 'rejected'"
+                              decoration-success="status == 'approved'"
+                              decoration-info="status == 'pending'">
                             <field name="pch_dt" string="Date"/>
                             <field name="rra_invc_no" string="RRA Inv. No."/>
                             <field name="spplr_tin" string="Supplier TIN"/>
@@ -49,9 +49,9 @@
                                    options="{'currency_field': False}"/>
                             <field name="rra_confirmed" string="RRA" widget="boolean" readonly="1"/>
                             <field name="status" widget="badge"
-                                   decoration-success="status in ('converted', 'received')"
-                                   decoration-warning="status == 'ignored'"
-                                   decoration-info="status == 'new'"/>
+                                   decoration-success="status == 'approved'"
+                                   decoration-warning="status == 'rejected'"
+                                   decoration-info="status == 'pending'"/>
                             <field name="picking_id" string="Receipt" optional="show"/>
                             <field name="move_id" string="Bill" optional="show"/>
                         </list>
@@ -89,9 +89,9 @@
                     <field name="import_inbox_ids" nolabel="1"
                            options="{'no_create': True}">
                         <list string="Imports from RRA" create="false"
-                              decoration-muted="status == 'ignored'"
-                              decoration-success="status in ('confirmed', 'received')"
-                              decoration-info="status == 'new'">
+                              decoration-muted="status == 'rejected'"
+                              decoration-success="status == 'approved'"
+                              decoration-info="status == 'pending'">
                             <field name="declaration_no" string="Declaration No."/>
                             <field name="declaration_dt" string="Date"/>
                             <field name="item_nm" string="Item"/>
@@ -104,8 +104,8 @@
                             <field name="rra_confirmed" string="RRA" widget="boolean"
                                    readonly="1" optional="show"/>
                             <field name="status" widget="badge"
-                                   decoration-info="status == 'new'"
-                                   decoration-success="status in ('confirmed', 'received', 'product_created')"/>
+                                   decoration-info="status == 'pending'"
+                                   decoration-success="status == 'approved'"/>
                             <field name="picking_id" string="Receipt" optional="show"/>
                             <field name="move_id" string="Bill" optional="show"/>
                         </list>

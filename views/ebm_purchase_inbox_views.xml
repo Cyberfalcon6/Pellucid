@@ -9,9 +9,9 @@
         <field name="arch" type="xml">
             <list string="RRA Purchase Inbox"
                   create="false"
-                  decoration-muted="status == 'ignored'"
-                  decoration-success="status in ('converted', 'received')"
-                  decoration-info="status == 'new'">
+                  decoration-muted="status == 'rejected'"
+                  decoration-success="status == 'approved'"
+                  decoration-info="status == 'pending'">
 
                 <header>
                     <button name="action_fetch_from_rra" type="object"
@@ -37,9 +37,9 @@
                 <field name="rra_confirmed" string="RRA" optional="show"
                        widget="boolean" readonly="1"/>
                 <field name="status" string="Status" widget="badge"
-                       decoration-success="status in ('converted', 'received')"
-                       decoration-warning="status == 'ignored'"
-                       decoration-info="status == 'new'"/>
+                       decoration-success="status == 'approved'"
+                       decoration-warning="status == 'rejected'"
+                       decoration-info="status == 'pending'"/>
                 <field name="move_id" string="Bill" optional="show"/>
                 <field name="picking_id" string="Receipt" optional="show"/>
                 <field name="last_req_dt" string="Last Fetched" optional="show"/>
@@ -64,8 +64,8 @@
                     <button name="action_reject_purchase" string="Reject with RRA" type="object"
                             class="btn-secondary" invisible="rra_confirmed or status == 'ignored'"/>
                     <button name="action_mark_ignored" string="Mark Ignored" type="object"
-                            invisible="status == 'ignored'"/>
-                    <field name="status" widget="statusbar" statusbar_visible="new,received,converted,ignored"/>
+                            invisible="status == 'rejected'"/>
+                    <field name="status" widget="statusbar" statusbar_visible="pending,approved,rejected"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
@@ -133,7 +133,7 @@
         <field name="binding_model_id" ref="model_ebm_purchase_inbox"/>
         <field name="binding_view_types">list</field>
         <field name="state">code</field>
-        <field name="code">model.action_fetch_from_rra()</field>
+        <field name="code">action = model.action_fetch_from_rra()</field>
     </record>
 
     <record id="action_ebm_confirm_all_purchases" model="ir.actions.server">

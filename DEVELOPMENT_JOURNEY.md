@@ -24,7 +24,7 @@ the customer receipt.
 - **Odoo**: 19 (OWL 2 frontend, Python 3.12 backend)
 - **VSDC spec**: v1.0.5 (May 2023) — REST/JSON on `http://localhost:PORT`
 - **Module path**: `/opt/odoo-stack/custom_addons/rra_ebm_connector/`
-- **Current version**: 3.1.0
+- **Current version**: 3.1.5
 
 ### Key Models at a Glance
 
@@ -617,6 +617,52 @@ sent to VSDC without the prior `savePurchases` — which the RRA spec explicitly
 
 ---
 
+### Decision 23: Import Inbox Always Uses PO Flow
+
+**Context:** The "Receive into Stock" wizard supported two paths for imports:
+1. PO Flow (creates PO → receipt → draft bill)
+2. Lean Flow (creates stock receipt directly, optional separate bill)
+
+A toggle ("Purchase Order Flow") let the user choose.
+
+**Decision:** Remove the toggle and the lean path. Imports always use the PO flow.
+
+**Rationale:**
+- Imports always have a customs/freight vendor → a PO and bill are always needed.
+- The PO flow already auto-creates the draft bill, making the "Also Create Vendor Bill"
+  checkbox redundant.
+- Symmetric with the purchase inbox, which also always uses the PO flow.
+- Simpler mental model: one wizard, one outcome for both purchase and import sources.
+
+**Implementation:** `wizard/ebm_receive_wizard.py` — `action_receive()` now unconditionally
+calls `_create_po_receipt()`. The `_create_lean_receipt()` path is retained in case of future
+need but is no longer reachable from the UI. Import inbox `move_id` is now written back after
+bill creation (mirrors purchase inbox behaviour).
+
+---
+
+### Decision 24: `regTyCd` Must Reflect Whether the Purchase Was RRA-Sourced
+
+**Context:** The RRA spec defines two registration types for purchase submissions:
+- `"A"` (Automatic) — the supplier's SDC submitted their sale to RRA first; buyer is
+  acknowledging a match from `selectTrnsPurchaseSales`
+- `"M"` (Manual) — buyer is reporting a purchase that RRA has no prior record of
+
+**Original code:** Both `action_confirm_ebm_purchase` and `_send_purchase_decision_to_rra`
+always sent `"M"`.
+
+**Decision:** Determine `regTyCd` dynamically:
+- In `action_confirm_ebm_purchase`: walk `bill → PO → ebm_purchase_inbox_id`. If a purchase
+  inbox is found, the purchase is formal → `"A"`. Otherwise → `"M"`.
+- In `_send_purchase_decision_to_rra`: always `"A"` — all inbox records are fetched from RRA
+  by definition.
+
+**Side effect:** When `regTyCd = "A"`, `spplrInvcNo` is now populated with
+`purchase_inbox.rra_invc_no` (the RRA-assigned invoice number from the inbox), giving RRA
+the full audit trail to link the buyer's acknowledgment to the supplier's original submission.
+
+---
+
 ## SECTION 2.5: OPEN QUESTIONS FOR RRA CLARIFICATION
 
 The following architectural decisions cannot be finalized without explicit RRA guidance. They affect purchasing policy, inventory management, and compliance:
@@ -824,6 +870,147 @@ template, not in a flex row.
 
 ---
 
+### Problem: `float / Decimal` TypeError Silently Killed All Stock IO Paths
+
+**When:** Confirming any invoice or vendor bill. The EBM queue showed "Sent" for the invoice,
+but no stockIO or stockMaster followed.
+
+**Error (in logs, swallowed silently):**
+```
+WARNING EBM: synthetic stock IO failed for INV/2026/xxxxx:
+    unsupported operand type(s) for /: 'float' and 'decimal.Decimal'
+```
+
+**Root cause:** `_q()` returns a Python `float` (not a `Decimal`). Three enqueue methods all
+computed `sply_r = _q(Decimal(...) * Decimal(...))` and then used:
+```python
+prc_r = _q(sply_r / Decimal(str(qty)))   # float / Decimal → TypeError
+```
+Python 3 raises `TypeError` for mixed `float / Decimal` arithmetic.
+
+**Why it was invisible:** The crash occurred inside a `try/except Exception` block in
+`_write_back_to_source`. The warning was logged but the sale/purchase was already marked "Sent".
+Nothing in the UI indicated a secondary failure.
+
+**Affected methods (all three stock IO paths):**
+- `_enqueue_synthetic_stock_io` — sales invoices
+- `_enqueue_synthetic_stock_refund_io` — credit notes
+- `_enqueue_purchase_stock_io` — vendor bill confirmations
+
+**Fix:** Keep a `sply_d` as a `Decimal` throughout all intermediate arithmetic. Convert to
+`float` (via `_q()`) only when writing into the payload dict for JSON serialisation.
+
+**Key lesson:** `_q()` is a serialisation helper, not a computation primitive. Never mix its
+output back into `Decimal` arithmetic. If an expression touches both `_q()` and `Decimal`,
+the `Decimal` must be wrapped in `Decimal(str(...))` or the computation must be done entirely
+in `Decimal` before the `_q()` call.
+
+---
+
+### Problem: `InFailedSqlTransaction` on Bill Confirmation — Bill Name Was `False`
+
+**When:** Confirming a vendor bill from the UI. The page showed `RPC_ERROR: Odoo Server Error`
+and the bill remained in draft.
+
+**Root error (buried in logs):**
+```
+ERROR: null value in column "ref" of relation "ebm_queue" violates not-null constraint
+```
+
+**Root cause:** In Odoo 17+, `action_post` assigns the bill's sequence number (name field)
+via a **deferred ORM write** — the DB column is not updated until `env.cr.flush()` runs.
+Our `_trigger_purchase_ebm` was called before the flush. Inside `action_confirm_ebm_purchase`:
+```python
+queue_item = enqueue(operation='purchase', ref=self.name, ...)
+```
+`self.name` was `''` (empty string → `False` in Odoo ORM) → `ref = NULL` → NOT NULL constraint.
+
+The NULL INSERT aborted the PostgreSQL transaction. All subsequent statements — including
+Odoo's own flush of the state/name writes — failed with
+`InFailedSqlTransaction: current transaction is aborted`. The bill stayed in draft.
+
+**Fix:**
+1. `flush_model(['name', 'state'])` immediately after `super().action_post()` forces the
+   sequence to be written to the DB before any EBM code reads `self.name`.
+2. `move.state == 'posted'` guard ensures we never attempt VSDC submission for a bill that
+   Odoo didn't actually post.
+3. `ref=self.name or str(self.id)` fallback so the NOT NULL constraint is never hit even if
+   the flush fails.
+
+**Key lesson:** Never rely on `self.name` (or any sequence field) inside `action_post` overrides
+without an explicit `flush_model` first. Odoo 17+ defers sequence writes; the ORM cache and
+the DB are out of sync until the flush happens.
+
+---
+
+### Problem: Purchase Inbox Never Moved to "Approved" After Bill Confirmation
+
+**When:** After confirming a vendor bill linked to a purchase inbox entry. The savePurchases
+VSDC call succeeded (queue item → "Sent"), but the inbox record stayed at `status = "pending"`.
+
+**Root cause:** `_write_back_to_source` has a chain of `if/elif` blocks:
+1. `if self.move_id:` — handles invoice write-back
+2. `elif self.purchase_inbox_id:` — handles direct inbox approval write-back
+
+Queue items created by `action_confirm_ebm_purchase` carry `move_id` (the bill) but NOT
+`purchase_inbox_id`. So the write-back entered branch 1, wrote `ebm_status='sent'` to the
+bill, and never reached branch 2.
+
+**Fix:** Inside the `if self.move_id:` → `elif self.operation == 'purchase':` block, walk
+`bill → PO → ebm_purchase_inbox_id` and write the inbox update:
+```python
+po = self.move_id._get_purchase_order()
+inbox = po.ebm_purchase_inbox_id if po else None
+if inbox and not inbox.rra_confirmed:
+    inbox.sudo().write({'rra_confirmed': True, 'status': 'approved'})
+```
+
+**Key lesson:** When a queue item links to a document (bill) that is itself linked to a
+second document (inbox), the second document's write-back must be done explicitly inside the
+first document's write-back branch. It does not happen automatically.
+
+---
+
+### Problem: `rcptTyCd: "S"` on Purchase Inbox Approve/Reject Payloads
+
+**When:** Approving or rejecting a purchase from the inbox. RRA received a purchase payload
+with `rcptTyCd: "S"` — a code that belongs to the Sales Receipt Type table (§4.9).
+
+**Root cause:** `_send_purchase_decision_to_rra` was copying `rcptTyCd` from the raw stored
+RRA response: `raw.get('rcptTyCd', 'P') or 'P'`. The raw response contains the **supplier's**
+data — they recorded their transaction as a Sale (`"S"`). Our code was echoing the seller's
+type code back in a purchase payload where only `"P"` (Purchase) or `"R"` (Refund after
+Purchase) are valid.
+
+**Fix:** Hardcoded to `"P"`. The seller's receipt type is never relevant for a purchase
+submission.
+
+**Key lesson:** Never copy fields from an RRA response verbatim into an outgoing submission
+without checking whether the semantics apply to your role (buyer vs. seller). The same JSON
+field name may use different code tables depending on direction.
+
+---
+
+### Problem: `orgInvcNo` Set to Unrelated Number on Purchase Submissions
+
+**When:** Sending `savePurchases` payloads. RRA received `orgInvcNo: 65` (or similar) for
+normal purchase approvals.
+
+**Root cause:** `action_confirm_ebm_purchase` computed `orgInvcNo` from `self.ref`:
+```python
+'orgInvcNo': int(self.ref) if self.ref and self.ref.isdigit() else 0,
+```
+`self.ref` on `account.move` is the "Payment Reference" / "Source Document" field — a freeform
+string set by Odoo from the PO name or vendor invoice number. When it happened to be numeric,
+it was interpreted as the EBM original invoice number.
+
+**Per spec:** `orgInvcNo` is only meaningful for cancellations and refunds — the original
+invoice being reversed. For all `pchsSttsCd: "02"` (Approve) submissions it must be `0`.
+
+**Fix:** Hardcoded to `0`. The `self.ref` field has nothing to do with EBM invoice sequencing.
+
+---
+
 ## SECTION 4: WIRED BUT NOT YET ACTIVE
 
 ### Per-TIN RRA Lookup
@@ -884,6 +1071,21 @@ future cleanup once 3.1.0 has been stable for several weeks.
     returns early (without calling `_enqueue_purchase_stock_io`) if `action_confirm_ebm_purchase`
     fails. Never call `_enqueue_purchase_stock_io` with `sarTyCd '02'` or `'01'` unless the
     savePurchases queue item was successfully created.
+
+11. **`_q()` is for serialisation only, never for computation** — `_q()` returns a `float`.
+    Using its result in `Decimal` arithmetic raises `TypeError`. Keep all intermediate
+    calculations in `Decimal`; only call `_q()` when writing into the payload dict.
+
+12. **Never read `self.name` in `action_post` overrides without `flush_model` first** — Odoo 17+
+    defers sequence writes. `self.name` (and any computed stored field) returns the pre-flush
+    stale value until `flush_model(['name', 'state'])` is called after `super().action_post()`.
+
+13. **`orgInvcNo` is always `0` for `pchsSttsCd: "02"` purchases** — it is only non-zero for
+    cancellations/refunds referencing a prior submission. Never populate it from `self.ref`.
+
+14. **`rcptTyCd` in purchase submissions must be from the Purchase Receipt Type table** — valid
+    values are only `"P"` and `"R"`. Never copy this field from an RRA fetch response, which
+    carries the supplier's `rcptTyCd` from the Sales Receipt Type table.
 
 ---
 
