@@ -60,3 +60,19 @@
     line-height: 1;
     opacity: 0.8;
 }
+
+/* ── EBM Paper Size Toggle ───────────────────────────────────────────── */
+
+.ebm-paper-btn {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.ebm-paper-icon {
+    font-size: 14px;
+    line-height: 1;
+    opacity: 0.75;
+}

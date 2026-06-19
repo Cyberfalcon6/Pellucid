@@ -84,6 +84,13 @@ class EbmStockLine(models.Model):
             rec.undelivered_qty = abs(rec.qty) - phys
 
     def _compute_sar_ty_label(self):
-        labels = {'11': 'Sale (Outgoing)', '03': 'Return (Incoming)', '01': 'Import (Incoming)', '02': 'Purchase (Incoming)'}
+        labels = {
+            '01': 'Import (Incoming)',
+            '02': 'Adj. In / Purchase (Incoming)',
+            '03': 'Return (Incoming)',
+            '11': 'Sale (Outgoing)',
+            '12': 'Internal Transfer',
+            '13': 'Adj. Out (Decrease)',
+        }
         for rec in self:
             rec.sar_ty_label = labels.get(rec.sar_ty_cd or '', rec.sar_ty_cd or '—')

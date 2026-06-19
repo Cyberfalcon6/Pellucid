@@ -8,7 +8,7 @@
         <field name="arch" type="xml">
             <form>
                 <div class="alert alert-warning" role="alert">
-                    <strong>⚠️ VAT Registration Migration</strong><br/>
+                    <strong> VAT Registration Migration</strong><br/>
                     You are transitioning to VAT registered status. Below are all products currently set as
                     <strong>non-VAT (Type D)</strong>. You must select the correct tax type for each product.<br/>
                     This action is <strong>mandatory</strong> and cannot be skipped.

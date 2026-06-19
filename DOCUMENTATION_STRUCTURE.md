@@ -175,7 +175,6 @@ This document outlines the structure for comprehensive documentation of the RRA 
   - RRA requirements
   - Data retention policies
   - Audit trail requirements
-  - GDPR compliance (if applicable)
 
 ### 10. **TROUBLESHOOTING.md** (Common Issues)
 - **POS Issues**
@@ -371,5 +370,3 @@ Before publishing each doc:
 6. **Host on**: GitHub Wiki, ReadTheDocs, or docs.iconsult.rw
 
 ---
-
-**Questions?** This structure can be customized based on your needs. What section would you like to start with?

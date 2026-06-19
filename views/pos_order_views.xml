@@ -19,6 +19,11 @@
             <!-- EBM section: purchase code & refund reason (editable) -->
             <xpath expr="//form/sheet" position="inside">
                 <group string="EBM Information" invisible="not company_id.ebm_enabled">
+                    <field name="ebm_status" widget="badge" readonly="1"
+                           decoration-success="ebm_status == 'sent'"
+                           decoration-warning="ebm_status in ('pending', 'queued')"
+                           decoration-danger="ebm_status == 'error'"
+                           decoration-muted="ebm_status == 'not_required'"/>
                     <field name="ebm_purchase_code" string="Purchase Code (B2B)"
                            help="B2B purchase code. Can be edited here if incorrect."/>
                     <field name="ebm_refund_reason"
@@ -52,6 +57,21 @@
                 </page>
             </xpath>
 
+        </field>
+    </record>
+
+    <record id="view_pos_order_ebm_status_list" model="ir.ui.view">
+        <field name="name">pos.order.ebm.status.list</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//list" position="inside">
+                <field name="ebm_status" widget="badge" optional="show"
+                       decoration-success="ebm_status == 'sent'"
+                       decoration-warning="ebm_status in ('pending', 'queued')"
+                       decoration-danger="ebm_status == 'error'"
+                       decoration-muted="ebm_status == 'not_required'"/>
+            </xpath>
         </field>
     </record>
 

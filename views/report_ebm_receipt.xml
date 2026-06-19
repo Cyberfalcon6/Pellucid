@@ -95,6 +95,10 @@
     <template id="report_ebm_receipt">
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="doc">
+                <!-- Frozen-at-signing snapshot (falls back to live data when unsigned) -->
+                <t t-set="snap" t-value="doc._get_ebm_receipt_view()"/>
+                <t t-set="snc" t-value="snap['company']"/>
+                <t t-set="sncu" t-value="snap['customer']"/>
                 <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.partner_id.lang">
                     <div class="page" style="font-family: 'Courier New', Courier, monospace; font-size: 12px; margin: 0 auto; width: 100%; color: #000;">
                         <style>
@@ -115,11 +119,11 @@
                                     <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 40px; width: auto;" alt="RRA Logo" />
                                 </td>
                                 <td style="width: 60%; text-align: center; vertical-align: middle; padding: 0 4px;">
-                                    <div style="font-weight: bold;"><t t-esc="doc.company_id.name"/></div>
-                                    <div><t t-esc="', '.join(filter(bool, [doc.company_id.street, doc.company_id.city, doc.company_id.zip])) or 'Rwanda'"/></div>
-                                    <t t-if="doc.company_id.phone"><div>Tel: <t t-esc="doc.company_id.phone"/></div></t>
-                                    <t t-if="doc.company_id.email"><div>Email: <t t-esc="doc.company_id.email"/></div></t>
-                                    <div>TIN: <t t-esc="doc.company_id.vat or doc.company_id.ebm_tin or ''"/></div>
+                                    <div style="font-weight: bold;"><t t-esc="snc['name']"/></div>
+                                    <div><t t-esc="', '.join(filter(bool, [snc['street'], snc['city'], snc['zip']])) or 'Rwanda'"/></div>
+                                    <t t-if="snc['phone']"><div>Tel: <t t-esc="snc['phone']"/></div></t>
+                                    <t t-if="snc['email']"><div>Email: <t t-esc="snc['email']"/></div></t>
+                                    <div>TIN: <t t-esc="snc['vat']"/></div>
                                     
                                     <!-- Receipt type combination code: SalesType + ReceiptType (e.g. NS, CS, TR) -->
                                     <!-- For refunds, inherit sales type from original invoice (ebm_sales_ty_cd is copy=False) -->
@@ -167,12 +171,12 @@
                             <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         </t>
                        
-                        <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
-                        <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
+                        <div style="text-align: center;">Client Name: <t t-esc="sncu['name'] or 'Walk-in Customer'"/></div>
+                        <t t-set="cust_vat" t-value="(sncu['vat'] or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
                         <div style="text-align: center;">Client TIN: <t t-esc="cust_vat if has_tin else 'null'"/></div>
-                        <t t-if="doc.partner_id.phone">
-                            <div style="text-align: center;">Client Tel: <t t-esc="doc.partner_id.phone"/></div>
+                        <t t-if="sncu['phone']">
+                            <div style="text-align: center;">Client Tel: <t t-esc="sncu['phone']"/></div>
                         </t>
 
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
@@ -181,9 +185,10 @@
                         <t t-set="sign" t-value="-1 if is_refund else 1"/>
                         <table style="width: 100%; border-collapse: collapse;">
                             <t t-foreach="doc.invoice_line_ids.filtered(lambda l: l.display_type == 'product')" t-as="line">
+                                <t t-set="snl" t-value="snap['lines'].get(str(line.id), {})"/>
                                 <tr>
                                     <td colspan="2" style="text-align: left; padding-top: 4px;">
-                                        <t t-esc="line.product_id.name" />
+                                        <t t-esc="snl.get('name') or line.product_id.name" />
                                     </td>
                                 </tr>
                                 <tr>
@@ -191,7 +196,7 @@
                                         <t t-esc="line.quantity" />x&#160;&#160;&#160;<t t-esc="'{0:,.2f}'.format(line.price_unit)" />
                                     </td>
                                     <td style="text-align: right; padding-bottom: 3px; white-space: nowrap;">
-                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if doc.company_id.ebm_vat_registered else 'D')" />
+                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="snl.get('tax_ty') or line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if doc.company_id.ebm_vat_registered else 'D')" />
                                     </td>
                                 </tr>
                                 <t t-if="line.discount">
@@ -294,7 +299,7 @@
                             </tr>
                             <tr>
                                 <td style="text-align: left;">SDC ID</td>
-                                <td style="text-align: right;"><t t-esc="doc.ebm_sdc_id or doc.company_id.ebm_sdc_id or ''" /></td>
+                                <td style="text-align: right;"><t t-esc="doc.ebm_sdc_id or snc['sdc_id']" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
@@ -338,7 +343,7 @@
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
-                        <div style="text-align: center; margin-top: 4px;">Pellucid <t t-esc="doc.company_id.ebm_cis_version or '3.0.3'"/> Powered by EBM V2.1 RRA_VSDC </div>
+                        <div style="text-align: center; margin-top: 4px;">Pellucid <t t-esc="snc['cis']"/> Powered by EBM V2.1 RRA_VSDC</div>
                         
                         <!-- Record the print event to track COPY status -->
                         <t t-set="dummy" t-value="doc.action_record_ebm_print()"/>
@@ -355,6 +360,9 @@
     <template id="report_ebm_receipt_58mm">
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="doc">
+                <t t-set="snap" t-value="doc._get_ebm_receipt_view()"/>
+                <t t-set="snc" t-value="snap['company']"/>
+                <t t-set="sncu" t-value="snap['customer']"/>
                 <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.partner_id.lang">
                     <div class="page" style="font-family: 'Courier New', Courier, monospace; font-size: 9px; margin: 0 auto; width: 100%; color: #000;">
 
@@ -365,11 +373,11 @@
                                     <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 25px; width: auto;" alt="RRA Logo" />
                                 </td>
                                 <td style="width: 60%; text-align: center; vertical-align: middle; padding: 0 2px;">
-                                    <div style="font-weight: bold;"><t t-esc="doc.company_id.name"/></div>
-                                    <div><t t-esc="', '.join(filter(bool, [doc.company_id.street, doc.company_id.city, doc.company_id.zip])) or 'Rwanda'"/></div>
-                                    <t t-if="doc.company_id.phone"><div>Tel: <t t-esc="doc.company_id.phone"/></div></t>
-                                    <t t-if="doc.company_id.email"><div>Email: <t t-esc="doc.company_id.email"/></div></t>
-                                    <div>TIN: <t t-esc="doc.company_id.vat or doc.company_id.ebm_tin or ''"/></div>
+                                    <div style="font-weight: bold;"><t t-esc="snc['name']"/></div>
+                                    <div><t t-esc="', '.join(filter(bool, [snc['street'], snc['city'], snc['zip']])) or 'Rwanda'"/></div>
+                                    <t t-if="snc['phone']"><div>Tel: <t t-esc="snc['phone']"/></div></t>
+                                    <t t-if="snc['email']"><div>Email: <t t-esc="snc['email']"/></div></t>
+                                    <div>TIN: <t t-esc="snc['vat']"/></div>
                                     
                                     <!-- Receipt type combination code: SalesType + ReceiptType (e.g. NS, CS, TR) -->
                                     <!-- For refunds, inherit sales type from original invoice (ebm_sales_ty_cd is copy=False) -->
@@ -416,12 +424,12 @@
                             <div style="text-align: center; font-weight: bold;">ORIGINAL SALES RECEIPT</div>
                             <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
                         </t>
-                        <div style="text-align: center;">Client Name: <t t-esc="doc.partner_id.name or 'Walk-in Customer'"/></div>
-                        <t t-set="cust_vat" t-value="(doc.partner_id.vat or '').strip()"/>
+                        <div style="text-align: center;">Client Name: <t t-esc="sncu['name'] or 'Walk-in Customer'"/></div>
+                        <t t-set="cust_vat" t-value="(sncu['vat'] or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
                         <div style="text-align: center;">C TIN: <t t-esc="cust_vat if has_tin else 'null'"/></div>
-                        <t t-if="doc.partner_id.phone">
-                            <div style="text-align: center;">Customer Tel: <t t-esc="doc.partner_id.phone"/></div>
+                        <t t-if="sncu['phone']">
+                            <div style="text-align: center;">Customer Tel: <t t-esc="sncu['phone']"/></div>
                         </t>
 
                           <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
@@ -430,9 +438,10 @@
                         <t t-set="sign" t-value="-1 if is_refund else 1"/>
                         <table style="width: 100%; border-collapse: collapse;">
                             <t t-foreach="doc.invoice_line_ids.filtered(lambda l: l.display_type == 'product')" t-as="line">
+                                <t t-set="snl" t-value="snap['lines'].get(str(line.id), {})"/>
                                 <tr>
                                     <td colspan="2" style="text-align: left; padding-top: 2px;">
-                                        <t t-esc="line.product_id.name" />
+                                        <t t-esc="snl.get('name') or line.product_id.name" />
                                     </td>
                                 </tr>
                                 <tr>
@@ -440,7 +449,7 @@
                                         <t t-esc="line.quantity" />x&#160;&#160;<t t-esc="'{0:,.2f}'.format(line.price_unit)" />
                                     </td>
                                     <td style="text-align: right; padding-bottom: 2px; white-space: nowrap;">
-                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if doc.company_id.ebm_vat_registered else 'D')" />
+                                        <t t-esc="'{0:,.2f}'.format(sign * line.price_unit * line.quantity)" />&#160;<t t-esc="snl.get('tax_ty') or line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if doc.company_id.ebm_vat_registered else 'D')" />
                                     </td>
                                 </tr>
                                 <t t-if="line.discount">
@@ -544,7 +553,7 @@
                             </tr>
                             <tr>
                                 <td style="text-align: left;">SDC ID</td>
-                                <td style="text-align: right;"><t t-esc="doc.ebm_sdc_id or doc.company_id.ebm_sdc_id or ''" /></td>
+                                <td style="text-align: right;"><t t-esc="doc.ebm_sdc_id or snc['sdc_id']" /></td>
                             </tr>
                             <tr>
                                 <td style="text-align: left;">RECEIPT NUMBER</td>
@@ -588,7 +597,7 @@
                         <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
                         <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
                         <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
-                        <div style="text-align: center; margin-top: 2px;">Pellucid <t t-esc="doc.company_id.ebm_cis_version or '3.0.3'"/> Powered by EBM V2.1 RRA_VSDC </div>
+                        <div style="text-align: center; margin-top: 2px;">Pellucid <t t-esc="snc['cis']"/> Powered by EBM V2.1 RRA_VSDC</div>
                         
                         <!-- Record the print event to track COPY status -->
                         <t t-set="dummy" t-value="doc.action_record_ebm_print()"/>
@@ -606,6 +615,9 @@
     <template id="report_ebm_rra_invoice">
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="o">
+                <t t-set="snap" t-value="o._get_ebm_receipt_view()"/>
+                <t t-set="snc" t-value="snap['company']"/>
+                <t t-set="sncu" t-value="snap['customer']"/>
                 <t t-set="formatted_date" t-value="o.invoice_date and o.invoice_date.strftime('%d-%m-%Y') or ''"/>
                 <t t-set="confirm_local_dt" t-value="context_timestamp(o.ebm_confirm_datetime or o.create_date or datetime.datetime.now())"/>
                 <t t-set="formatted_confirm_time" t-value="confirm_local_dt.strftime('%H:%M:%S')"/>
@@ -633,13 +645,13 @@
                             </td>
                             <!-- Company Details -->
                             <td style="vertical-align: top; text-align: center; padding: 0 10px;">
-                                <div style="font-weight: bold; font-size: 15px;"><t t-esc="o.company_id.name"/></div>
+                                <div style="font-weight: bold; font-size: 15px;"><t t-esc="snc['name']"/></div>
                                 <div>
-                                    <t t-esc="', '.join(filter(bool, [o.company_id.street, o.company_id.city, o.company_id.zip]))"/>
+                                    <t t-esc="', '.join(filter(bool, [snc['street'], snc['city'], snc['zip']]))"/>
                                 </div>
-                                <div>TEL : <t t-esc="o.company_id.phone"/></div>
-                                <div>EMAIL: <t t-esc="o.company_id.email"/></div>
-                                <div>TIN: <t t-esc="o.company_id.vat"/></div>
+                                <div>TEL : <t t-esc="snc['phone']"/></div>
+                                <div>EMAIL: <t t-esc="snc['email']"/></div>
+                                <div>TIN: <t t-esc="snc['vat']"/></div>
                             </td>
                             <!-- Rwanda Certification Stamp -->
                             <td style="width: 100px; vertical-align: top;">
@@ -676,12 +688,12 @@
                         <tr>
                             <td style="width: 48%; border: 1px solid black; padding: 8px; vertical-align: top;">
                                 <div style="font-weight: bold; margin-bottom: 4px;">INVOICE TO</div>
-                                <div>Client Name: <t t-esc="o.partner_id.name"/></div>
-                                <t t-set="a4_vat" t-value="(o.partner_id.vat or '').strip()"/>
+                                <div>Client Name: <t t-esc="sncu['name']"/></div>
+                                <t t-set="a4_vat" t-value="(sncu['vat'] or '').strip()"/>
                                 <t t-set="a4_has_tin" t-value="bool(a4_vat) and a4_vat.isdigit() and len(a4_vat) == 9 and a4_vat != '999999999'"/>
                                 <div>Client TIN: <t t-esc="a4_vat if a4_has_tin else 'null'"/></div>
-                                <t t-if="o.partner_id.phone">
-                                    <div>Client Tel: <t t-esc="o.partner_id.phone"/></div>
+                                <t t-if="sncu['phone']">
+                                    <div>Client Tel: <t t-esc="sncu['phone']"/></div>
                                 </t>
                             </td>
                             <td style="width: 4%;"></td>
@@ -725,12 +737,13 @@
                         <tbody>
                             <t t-foreach="product_lines" t-as="line">
                                 <t t-set="gross_total" t-value="line.price_unit * line.quantity"/>
+                                <t t-set="snl" t-value="snap['lines'].get(str(line.id), {})"/>
                                 <tr>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; vertical-align: top;">
-                                        <t t-esc="line.product_id.product_tmpl_id.ebm_item_cd or line.product_id.default_code or ''"/>
+                                        <t t-esc="snl.get('item_cd') or line.product_id.product_tmpl_id.ebm_item_cd or line.product_id.default_code or ''"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; vertical-align: top;">
-                                        <div><t t-esc="line.product_id.name"/></div>
+                                        <div><t t-esc="snl.get('name') or line.product_id.name"/></div>
                                         <t t-if="line.discount">
                                             <div>discount -<t t-esc="'{:g}'.format(line.discount)"/>%</div>
                                         </t>
@@ -739,7 +752,7 @@
                                         <t t-esc="int(line.quantity) if line.quantity == int(line.quantity) else line.quantity"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; text-align: center; vertical-align: top;">
-                                        <t t-esc="line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if o.company_id.ebm_vat_registered else 'D')"/>
+                                        <t t-esc="snl.get('tax_ty') or line.product_id.product_tmpl_id.ebm_tax_ty_cd or ('B' if o.company_id.ebm_vat_registered else 'D')"/>
                                     </td>
                                     <td style="border-top: none; border-bottom: none; border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; text-align: right; vertical-align: top;">
                                         <t t-esc="'{:,.0f}'.format(abs(line.price_unit))"/>
@@ -783,7 +796,7 @@
                                 <div style="font-size: 14px; margin-bottom: 4px;">SDC INFORMATION</div>
                                 <div style="border-top: 1px solid black; margin: 4px 0; width: 100%;"></div>
                                 <div>Date : <t t-esc="formatted_date"/>  time: <t t-esc="formatted_confirm_time"/></div>
-                                <div>SDC ID : <t t-esc="o.ebm_sdc_id or o.company_id.ebm_sdc_id"/></div>
+                                <div>SDC ID : <t t-esc="o.ebm_sdc_id or snc['sdc_id']"/></div>
                                 <div>RECEIPT NUMBER : <t t-esc="o.ebm_rcpt_no"/></div>
                                 <t t-if="not is_training and orig_sales_ty != 'P'">
                                     <div style="word-wrap: break-word;">Internal Data : <t t-esc="o.get_formatted_ebm_hash(o.ebm_intrl_data)"/></div>
@@ -794,11 +807,11 @@
                                 
                                 <div>RECEIPT NUMBER : <t t-esc="o.ebm_invoice_no or o.name"/></div>
                                 <div>Date : <t t-esc="formatted_date"/>  time: <t t-esc="formatted_confirm_time"/></div>
-                                <div t-if="o.company_id.ebm_mrc_no or o.ebm_mrc_no">MRC:<t t-esc="o.ebm_mrc_no or o.company_id.ebm_mrc_no"/></div>
+                                <div t-if="o.ebm_mrc_no or snc['mrc']">MRC:<t t-esc="o.ebm_mrc_no or snc['mrc']"/></div>
                                 
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 
-                                <div>Pellucid <t t-esc="o.company_id.ebm_cis_version or '3.0.3'"/> Powered by EBM V2.1 RRA_VSDC </div>
+                                <div>Pellucid <t t-esc="snc['cis']"/> Powered by EBM V2.1 RRA_VSDC </div>
                             </td>
 
                             <!-- QR Code (Center) -->

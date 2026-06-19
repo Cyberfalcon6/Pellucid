@@ -238,6 +238,7 @@ class EbmQueue(models.Model):
                 continue
             _logger.info('EBM queue: processing batch for company %s', company.name)
             try:
+                self.with_company(company)._recover_unconfirmed_stock_lines()
                 self.with_company(company)._process_batch()
             except Exception:
                 _logger.exception('EBM queue: unhandled error for company %s', company.name)
@@ -279,6 +280,43 @@ class EbmQueue(models.Model):
                 'status': 'retry',
                 'last_error': 'Recovered from orphaned processing state (worker crash).',
             })
+
+    def _recover_unconfirmed_stock_lines(self):
+        """Recovery sweep for shadow qty updates that failed silently.
+
+        If _update_ebm_shadow_qty() throws inside _write_back_to_source(), the
+        exception is caught so VSDC success is preserved — but the queue item is
+        already 'sent', meaning the cron will never retry it and ebm_rsd_qty is
+        permanently un-decremented.
+
+        This sweep finds ebm.stock.line rows that are still vsdc_confirmed=False
+        but whose parent queue item is already 'sent', and re-runs the shadow qty
+        update.  Safe on every cron tick: _update_ebm_shadow_qty() uses
+        vsdc_confirmed=False as a guard so confirmed lines are never double-counted.
+
+        Must be called inside the advisory lock to serialise qty writes.
+        """
+        unconfirmed = self.env['ebm.stock.line'].sudo().search([
+            ('vsdc_confirmed', '=', False),
+            ('ebm_queue_id.status', '=', 'sent'),
+            ('ebm_queue_id.operation', '=', 'stock_io'),
+            ('ebm_queue_id.company_id', '=', self.env.company.id),
+        ])
+        if not unconfirmed:
+            return
+        queue_items = unconfirmed.mapped('ebm_queue_id')
+        _logger.warning(
+            'EBM: recovering %d unconfirmed stock line(s) across %d queue item(s) for %s',
+            len(unconfirmed), len(queue_items), self.env.company.name,
+        )
+        for qi in queue_items:
+            try:
+                qi._update_ebm_shadow_qty()
+            except Exception as e:
+                _logger.warning(
+                    'EBM: shadow qty recovery failed for queue item %s [%s]: %s',
+                    qi.id, qi.ref, e,
+                )
 
     def _process_batch(self):
         """Process up to BATCH_SIZE pending/retry-due queue items.
@@ -541,6 +579,13 @@ class EbmQueue(models.Model):
                 if not self.move_id.ebm_first_sent_ref:
                     move_vals['ebm_first_sent_ref'] = self.move_id.name
                 self.move_id.sudo().write(move_vals)
+                # Freeze the human-readable receipt fields at signing. Must never
+                # throw — a snapshot failure cannot be allowed to roll back the
+                # 'sent' status (that would trigger a duplicate re-send).
+                try:
+                    self.move_id.sudo()._store_ebm_receipt_snapshot()
+                except Exception as e:
+                    _logger.warning('EBM: receipt snapshot failed for %s: %s', self.move_id.name, e)
                 # Persist to company for future loads
                 if rcpt.get('sdcId') or rcpt.get('mrcNo'):
                     co = self.move_id.company_id.sudo()
@@ -611,6 +656,11 @@ class EbmQueue(models.Model):
                 if not self.pos_order_id.ebm_first_sent_ref:
                     pos_vals['ebm_first_sent_ref'] = self.pos_order_id.pos_reference or self.pos_order_id.name
                 self.pos_order_id.sudo().write(pos_vals)
+                # Freeze the human-readable receipt fields at signing (never throws).
+                try:
+                    self.pos_order_id.sudo()._store_ebm_receipt_snapshot()
+                except Exception as e:
+                    _logger.warning('EBM: POS receipt snapshot failed for %s: %s', self.pos_order_id.name, e)
                 # Also persist sdcId/mrcNo to the company so future POS sessions load them
                 if rcpt.get('sdcId') or rcpt.get('mrcNo'):
                     co = self.pos_order_id.company_id.sudo()
@@ -648,6 +698,17 @@ class EbmQueue(models.Model):
                 'status': 'rejected' if code == '4' else 'approved',
                 'impt_item_stts_cd': code,
             })
+        else:
+            # No linked document — manual adjustment (e.g. EBM stock adjustment wizard).
+            # Still update shadow qty so ebm_rsd_qty tracks the confirmed movement.
+            if self.operation == 'stock_io':
+                try:
+                    self._update_ebm_shadow_qty()
+                except Exception as e:
+                    _logger.warning(
+                        'EBM: shadow qty update failed for unlinked adjustment %s: %s',
+                        self.ref, e,
+                    )
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent.

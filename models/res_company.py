@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 from odoo import api, fields, models
-from odoo.exceptions import UserError, ValidationError, RedirectWarning
+from odoo.exceptions import UserError, ValidationError
 from ..vsdc_client import VSDCClient, EBMConnectionError, EBMAPIError
 
 _logger = logging.getLogger(__name__)
@@ -282,25 +282,31 @@ class ResCompany(models.Model):
     # ─── Heartbeat Logic ─────────────────────────────────────────────────────
 
     def action_vsdc_heartbeat(self):
-        """Manually trigger a health check for the VSDC bridge."""
+        """Trigger a health check for the VSDC bridge and return the resulting
+        status string ('online'/'offline'/False).
+
+        Returning the status lets callers (e.g. the POS) use this single
+        authoritative result directly instead of reading the field back — and
+        means client-side transport errors are never confused with a VSDC outage.
+        _get_vsdc_client() is inside the try so a missing URL/TIN marks offline
+        gracefully rather than raising out of the RPC.
+        """
         self = self.sudo()
         self.ensure_one()
         if not self.ebm_enabled:
-            return
-        
-        client = self._get_vsdc_client(timeout=10)
+            return False
+
         try:
+            client = self._get_vsdc_client(timeout=10)
             res = client.check_health()
             status = 'online' if res.get('resultCd') == '000' else 'offline'
-            self.write({
-                'ebm_vsdc_status': status,
-                'ebm_vsdc_last_ping': fields.Datetime.now(),
-            })
         except Exception:
-            self.write({
-                'ebm_vsdc_status': 'offline',
-                'ebm_vsdc_last_ping': fields.Datetime.now(),
-            })
+            status = 'offline'
+        self.write({
+            'ebm_vsdc_status': status,
+            'ebm_vsdc_last_ping': fields.Datetime.now(),
+        })
+        return status
 
     def _cron_vsdc_heartbeat(self):
         """Cron job to check VSDC status for all active companies."""
@@ -334,21 +340,20 @@ class ResCompany(models.Model):
 
     @api.onchange('ebm_vat_registered')
     def _onchange_ebm_vat_registered(self):
+        # The vat_registered_toggle JS widget intercepts the click before it
+        # reaches the record, so this path is only hit if the field is set
+        # programmatically (e.g. via RPC or a test). Reset it and show a warning.
         if self.ebm_vat_registered and not self._origin.ebm_vat_registered:
             self.ebm_vat_registered = False
-            raise RedirectWarning(
-                'VAT registration must go through the migration wizard, '
-                'which updates your product tax types before enabling VAT.',
-                {
-                    'type': 'ir.actions.act_window',
-                    'name': 'VAT Registration Migration',
-                    'res_model': 'ebm.vat.migration.wizard',
-                    'view_mode': 'form',
-                    'target': 'new',
-                    'context': {'default_company_id': self.id},
-                },
-                'Open VAT Registration Wizard',
-            )
+            return {
+                'warning': {
+                    'title': 'VAT Registration Required',
+                    'message': (
+                        'Use the "Register for VAT" button to open the migration wizard '
+                        'and complete VAT registration.'
+                    ),
+                }
+            }
 
     def action_open_vat_migration_wizard(self):
         self.ensure_one()

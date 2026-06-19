@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
 from odoo import api, fields, models
@@ -101,6 +102,13 @@ class AccountMove(models.Model):
              'Write-once — never cleared — used to prevent duplicate submissions.',
     )
     ebm_qr_url = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
+    ebm_receipt_snapshot = fields.Text(
+        string='EBM Receipt Snapshot', readonly=True, copy=False,
+        help='Frozen JSON of the human-readable receipt fields (company, customer, '
+             'product descriptions/tax letters) captured at signing time, so a '
+             'reprint always reproduces the document as it was signed even if the '
+             'underlying master data later changes.',
+    )
 
     @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_rcpt_no', 'company_id.ebm_sdc_id', 'ebm_confirm_datetime', 'create_date')
     def _compute_ebm_qr(self):
@@ -124,6 +132,72 @@ class AccountMove(models.Model):
             return ''
         clean_str = hash_str.replace('-', '')
         return '-'.join(clean_str[i:i+4] for i in range(0, len(clean_str), 4))
+
+    # ── Receipt snapshot (freeze human-readable fields at signing) ───────────
+    def _build_ebm_receipt_snapshot(self):
+        """Capture the mutable, human-readable receipt fields as they are NOW.
+
+        Only master-data text is captured (company identity, customer identity,
+        per-line product description/code/tax letter). Amounts, dates and the SDC
+        signing fields are already immutable on the record, so they are not stored
+        here. Keyed per line by id so the template can freeze names while still
+        reading the (immutable) amounts from the line."""
+        self.ensure_one()
+        co = self.company_id
+        vat_reg = co.ebm_vat_registered
+        lines = {}
+        for line in self.invoice_line_ids.filtered(lambda l: l.display_type == 'product'):
+            tmpl = line.product_id.product_tmpl_id
+            lines[str(line.id)] = {
+                'name':    line.product_id.name or '',
+                'item_cd': tmpl.ebm_item_cd or line.product_id.default_code or '',
+                'tax_ty':  tmpl.ebm_tax_ty_cd or ('B' if vat_reg else 'D'),
+            }
+        return {
+            'company': {
+                'name':    co.name or '',
+                'street':  co.street or '',
+                'city':    co.city or '',
+                'zip':     co.zip or '',
+                'phone':   co.phone or '',
+                'email':   co.email or '',
+                'vat':     co.vat or co.ebm_tin or '',
+                'mrc':     self.ebm_mrc_no or co.ebm_mrc_no or '',
+                'sdc_id':  self.ebm_sdc_id or co.ebm_sdc_id or '',
+                'cis':     co.ebm_cis_version or '3.0.3',
+                'branch':  co.ebm_branch_id or '00',
+            },
+            'customer': {
+                'name':  self.partner_id.name or '',
+                'vat':   (self.partner_id.vat or '').strip(),
+                'phone': self.partner_id.phone or '',
+            },
+            'lines': lines,
+        }
+
+    def _store_ebm_receipt_snapshot(self):
+        """Freeze the snapshot once, at first signing. Never overwritten so the
+        legal copy is stable across reprints."""
+        for move in self:
+            if move.ebm_receipt_snapshot:
+                continue
+            if not move.ebm_rcpt_sign:
+                continue
+            move.sudo().write({
+                'ebm_receipt_snapshot': json.dumps(move._build_ebm_receipt_snapshot()),
+            })
+
+    def _get_ebm_receipt_view(self):
+        """Return the frozen snapshot if the document is signed, else a live-built
+        snapshot of the same shape. Templates read uniformly from this dict, so an
+        unsigned/provisional document renders exactly as before."""
+        self.ensure_one()
+        if self.ebm_receipt_snapshot:
+            try:
+                return json.loads(self.ebm_receipt_snapshot)
+            except Exception:
+                pass
+        return self._build_ebm_receipt_snapshot()
 
     def _compute_ebm_stock_line_count(self):
         for move in self:
@@ -544,10 +618,9 @@ class AccountMove(models.Model):
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if ebm_rate else 0.0
                 tot_r = taxbl_r
             else:
-                taxbl_r = _q(line.price_subtotal)  # Odoo already nets the discount
-                dc_r    = _q(Decimal(str(sply_r)) - Decimal(str(taxbl_r)))
-                tax_r   = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
-                tot_r   = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
+                # taxbl_r already computed from price_unit × qty − discount above
+                tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
+                tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
 
@@ -805,24 +878,20 @@ class AccountMove(models.Model):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or ('B' if self.company_id.ebm_vat_registered else 'D')
 
-            taxbl_r = _q(line.price_subtotal)
-            tot_r   = _q(line.price_total)
-            tax_r   = _q(Decimal(str(tot_r)) - Decimal(str(taxbl_r)))
-
-            # Derive splyAmt and dcAmt from price_subtotal (always VAT-exclusive in Odoo)
-            # rather than from price_unit, which may be VAT-inclusive and would make
-            # dcAmt = splyAmt - taxblAmt equal the VAT amount instead of any real discount.
+            # Compute all EBM amounts from price_unit × qty and EBM_TAX_RATES.
+            # Odoo's price_subtotal / price_total / tax_ids are intentionally ignored —
+            # those are internal Odoo accounting values, orthogonal to the EBM tax type.
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
-            taxbl_d = Decimal(str(taxbl_r))
-            qty_d = Decimal(str(line.quantity)) if line.quantity else Decimal('1')
-            if discount_pct:
-                # Back-calculate pre-discount gross from the already-discounted subtotal
-                sply_r = _q(taxbl_d * Decimal('100') / (Decimal('100') - discount_pct))
-                dc_r   = _q(Decimal(str(sply_r)) - taxbl_d)
-            else:
-                sply_r = taxbl_r
-                dc_r   = 0
-            prc_r = _q(Decimal(str(sply_r)) / qty_d)
+            qty_d  = Decimal(str(line.quantity)) if line.quantity else Decimal('1')
+            prc_d  = Decimal(str(line.price_unit or 0))
+            sply_r = _q(prc_d * qty_d)
+            dc_r   = _q(sply_r * discount_pct / Decimal('100')) if discount_pct else 0
+            taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
+            prc_r   = _q(prc_d)
+
+            ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
+            tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
+            tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
             
             item_list.append({
@@ -850,13 +919,11 @@ class AccountMove(models.Model):
             taxable_totals += Decimal(str(taxbl_r))
             tax_totals     += Decimal(str(tax_r))
 
-            # Accumulate in breakdown
+            # Accumulate in breakdown — rates stay at their EBM_TAX_RATES-derived
+            # initialised values; no need to read line.tax_ids
             if tax_ty in tax_breakdown:
                 tax_breakdown[tax_ty]['taxbl'] += Decimal(str(taxbl_r))
                 tax_breakdown[tax_ty]['tax']   += Decimal(str(tax_r))
-                real_rate = sum(t.amount for t in line.tax_ids)
-                if real_rate:
-                    tax_breakdown[tax_ty]['rate'] = Decimal(str(real_rate))
 
         remark = html2plaintext(self.narration or '') if self.narration else ''
 
@@ -865,9 +932,15 @@ class AccountMove(models.Model):
         # regTyCd "M" = Manual (created in Odoo without an RRA inbox match).
         po = self._get_purchase_order()
         purchase_inbox = po.ebm_purchase_inbox_id if po else self.env['ebm.purchase.inbox']
-        is_formal = bool(purchase_inbox)
+        import_inbox = po.ebm_import_inbox_id if po else self.env['ebm.import.inbox']
+        is_formal = bool(purchase_inbox) or bool(import_inbox)
         reg_ty_cd = 'A' if is_formal else 'M'
-        spplr_invc_no = purchase_inbox.rra_invc_no if is_formal else None
+        if purchase_inbox:
+            spplr_invc_no = purchase_inbox.rra_invc_no
+        elif import_inbox:
+            spplr_invc_no = import_inbox.declaration_no
+        else:
+            spplr_invc_no = None
 
         payload = {
             'invcNo': self.ebm_invoice_no,
@@ -961,20 +1034,16 @@ class AccountMove(models.Model):
                 product.write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
 
             tax_ty = product.ebm_effective_tax_ty_cd or 'B'
-            # price_subtotal is always VAT-exclusive; price_total includes VAT.
-            # Derive tax_amt from price_total - price_subtotal so it matches
-            # savePurchases exactly (same Odoo-computed value, no independent rounding).
-            taxbl_amt = Decimal(str(line.price_subtotal or 0)).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            tax_amt   = Decimal(str((line.price_total or 0) - (line.price_subtotal or 0))).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            tot_amt   = (taxbl_amt + tax_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
-            if discount_pct:
-                sply_amt = (taxbl_amt * Decimal('100') / (Decimal('100') - discount_pct)).quantize(_CENTS, rounding=ROUND_HALF_UP)
-                tot_dc_amt = (sply_amt - taxbl_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            else:
-                sply_amt = taxbl_amt
-                tot_dc_amt = Decimal('0')
-            prc = (sply_amt / Decimal(str(qty))).quantize(_CENTS, rounding=ROUND_HALF_UP) if qty else Decimal('0')
+            prc_d  = Decimal(str(line.price_unit or 0))
+            qty_d  = Decimal(str(qty))
+            sply_amt   = (prc_d * qty_d).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tot_dc_amt = (sply_amt * discount_pct / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP) if discount_pct else Decimal('0')
+            taxbl_amt  = (sply_amt - tot_dc_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
+            tax_amt    = (taxbl_amt * ebm_rate_d / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tot_amt    = (taxbl_amt + tax_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            prc        = prc_d.quantize(_CENTS, rounding=ROUND_HALF_UP)
             user = self.env.user
 
             payload = {
@@ -990,7 +1059,7 @@ class AccountMove(models.Model):
                 'totTaxblAmt': float(taxbl_amt),
                 'totTaxAmt': float(tax_amt),
                 'totAmt': float(tot_amt),
-                'remark': f'Purchase receipt: {self.name}',
+                'remark': f'{"Import" if sar_ty_cd == "01" else "Purchase"} receipt: {self.name}',
                 'regrNm': (user.name or 'Admin')[:60],
                 'regrId': (user.login or 'Admin')[:20],
                 'modrNm': (user.name or 'Admin')[:60],
@@ -1035,13 +1104,15 @@ class AccountMove(models.Model):
         """Fire VSDC calls for a confirmed vendor bill (called from action_post).
 
         Formal purchase (PO → purchase inbox): savePurchases → stockIO(02)
-        Formal import  (PO → import inbox):    savePurchases → stockIO(01)
-        Informal (no inbox link):               stockIO(06) only
+        Formal import  (PO → import inbox):    updateImportItems → stockIO(01)
+                                               (savePurchases is NOT called for imports —
+                                               the two pipelines are non-overlapping per spec)
+        Informal (no inbox link):              stockIO(06) only
 
-        savePurchases is dispatched immediately (not left for cron) so the receipt gate
-        (ebm_status == 'sent') can pass as soon as possible. Cron handles retry on failure.
-        UserErrors from savePurchases (invalid TIN, missing item class) propagate to block
-        the bill post — the RRA spec requires savePurchases to precede stockIO for formal paths.
+        For purchases, savePurchases is dispatched immediately so the receipt gate
+        (ebm_status == 'sent') can pass as soon as possible.
+        For imports, updateImportItems is dispatched immediately; ebm_status is set from
+        the result so the same receipt gate works for both paths.
         """
         self.ensure_one()
         if not company.ebm_enabled or not company.ebm_initialized:
@@ -1051,8 +1122,25 @@ class AccountMove(models.Model):
         is_formal_purchase = po and po.ebm_purchase_inbox_id
         is_formal_import = po and po.ebm_import_inbox_id
 
-        if is_formal_purchase or is_formal_import:
-            sar_ty_cd = '01' if is_formal_import else '02'
+        if is_formal_import:
+            sar_ty_cd = '01'
+            import_inbox = po.ebm_import_inbox_id
+            if not import_inbox.rra_confirmed:
+                try:
+                    import_inbox._send_import_decision_to_rra('3')
+                except UserError:
+                    raise
+                except Exception as e:
+                    _logger.warning('EBM: updateImportItems failed for %s: %s', self.name, e)
+                    return  # Do not do stockIO if approval wasn't queued
+            # Set bill's EBM status from the import inbox state.
+            # _write_back_to_source sets import_inbox.rra_confirmed in the same transaction
+            # but via sudo(), so we invalidate to get the fresh DB value.
+            import_inbox.invalidate_recordset()
+            self.write({'ebm_status': 'sent' if import_inbox.rra_confirmed else 'queued'})
+
+        elif is_formal_purchase:
+            sar_ty_cd = '02'
             try:
                 self.action_confirm_ebm_purchase()
             except UserError:
@@ -1118,16 +1206,14 @@ class AccountMove(models.Model):
 
             sply_d = Decimal(str(line.price_unit)) * Decimal(str(qty))
             sply_r = _q(sply_d)
+            dc_r    = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
+            taxbl_r = _q(sply_d - Decimal(str(dc_r)))
+            ebm_rate_d = Decimal(str(tax_rt))
             if company.ebm_price_type == 'inclusive':
-                dc_r = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
-                taxbl_r = _q(sply_d - Decimal(str(dc_r)))
-                ebm_rate_d = Decimal(str(tax_rt))
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if tax_rt else 0.0
                 tot_r = taxbl_r
             else:
-                taxbl_r = _q(abs(line.price_subtotal))
-                dc_r = _q(sply_d - Decimal(str(taxbl_r)))
-                tax_r = _q(Decimal(str(taxbl_r)) * Decimal(str(tax_rt)) / Decimal('100'))
+                tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
             prc_r = _q(sply_d / Decimal(str(qty))) if qty else 0.0
@@ -1235,16 +1321,14 @@ class AccountMove(models.Model):
 
             sply_d = Decimal(str(line.price_unit)) * Decimal(str(qty))
             sply_r = _q(sply_d)
+            dc_r    = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
+            taxbl_r = _q(sply_d - Decimal(str(dc_r)))
+            ebm_rate_d = Decimal(str(tax_rt))
             if company.ebm_price_type == 'inclusive':
-                dc_r = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
-                taxbl_r = _q(sply_d - Decimal(str(dc_r)))
-                ebm_rate_d = Decimal(str(tax_rt))
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / (Decimal('100') + ebm_rate_d)) if tax_rt else 0.0
                 tot_r = taxbl_r
             else:
-                taxbl_r = _q(line.price_subtotal)
-                dc_r = _q(sply_d - Decimal(str(taxbl_r)))
-                tax_r = _q(Decimal(str(taxbl_r)) * Decimal(str(tax_rt)) / Decimal('100'))
+                tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
             prc_r = _q(sply_d / Decimal(str(qty))) if qty else 0.0
@@ -1324,15 +1408,22 @@ class AccountMove(models.Model):
         queue_item._try_dispatch_now()
 
     def _mark_so_lines_reported(self):
-        """Update ebm_qty_reported on SO lines after synthetic stock IO is confirmed sent."""
+        """Update ebm_qty_reported on SO lines after synthetic stock IO is confirmed sent.
+
+        A credit note (refund) carries POSITIVE line quantities but reports a stock
+        RETURN to RRA (sarTyCd '03'), so it must DECREASE the reported qty. Without
+        this sign a refund doubled ebm_qty_reported (5 sold + 5 refunded = 10)
+        instead of cancelling the original sale's report.
+        """
         self.ensure_one()
         now = fields.Datetime.now()
+        sign = -1 if self.move_type in ('out_refund', 'in_refund') else 1
         for line in self.invoice_line_ids.filtered(
             lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
         ):
             for so_line in line.sale_line_ids:
                 so_line.sudo().write({
-                    'ebm_qty_reported': so_line.ebm_qty_reported + line.quantity,
+                    'ebm_qty_reported': so_line.ebm_qty_reported + sign * line.quantity,
                     'ebm_report_date': now,
                 })
 

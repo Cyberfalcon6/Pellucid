@@ -135,6 +135,15 @@ class ProductTemplate(models.Model):
         readonly=True,
         copy=False,
     )
+    ebm_registered_price = fields.Float(
+        string='RRA Registered Price',
+        digits='Product Price',
+        default=0.0,
+        readonly=True,
+        copy=False,
+        help='Sales price sent to RRA at registration time. '
+             'If current sales price differs, re-register or update the item.',
+    )
     ebm_bcd = fields.Char(
         string='Barcode (EBM)',
         help='Product barcode to report to EBM.',
@@ -193,6 +202,9 @@ class ProductTemplate(models.Model):
     def _compute_ebm_effective_tax_ty_cd(self):
         vat_registered = self.env.company.ebm_vat_registered
         for rec in self:
+            # Keep the stored code as-is (A/B/C stay A/B/C even while the company is
+            # non-VAT — they simply can't be sold until VAT registration). Only an
+            # untyped product falls back: D while non-VAT, B once VAT registered.
             if rec.ebm_tax_ty_cd:
                 rec.ebm_effective_tax_ty_cd = rec.ebm_tax_ty_cd
             else:
@@ -240,6 +252,7 @@ class ProductTemplate(models.Model):
         fields = super()._load_pos_data_fields(config)
         fields.append('ebm_tax_ty_cd')
         fields.append('ebm_effective_tax_ty_cd')
+        fields.append('ebm_item_cd')  # RRA item code — shown on the A4 POS invoice layout
         return fields
 
     @api.model_create_multi
@@ -342,9 +355,9 @@ class ProductTemplate(models.Model):
                     f'  \u2022 [{c.code}] {c.name}' for c in child_codes
                 )
                 raise UserError(
-                    f'Product "{self.name}": The selected EBM Item Class '
+                    f'[896] Product "{self.name}": The selected EBM Item Class '
                     f'[{cls_code}] "{self.ebm_item_cls_id.name}" is a generic '
-                    f'parent category that RRA rejects with error 896.\n\n'
+                    f'parent category.\n\n'
                     f'Please select one of these more specific sub-codes from '
                     f'the EBM tab:\n{child_list}'
                 )
@@ -447,10 +460,21 @@ class ProductTemplate(models.Model):
         # it never echoes back itemCd. We must use item_cd_val (the code we
         # constructed and sent) as the authoritative value.
         returned_code = (result.get('data') or {}).get('itemCd') or item_cd_val
-        self.write({
+        reg_vals = {
             'ebm_item_cd': returned_code,
             'ebm_registered': True,
-        })
+            'ebm_registered_price': self.list_price,
+        }
+        # When registering under a non-VAT company, the item is reported to RRA as
+        # Type D — so stamp the stored tax type explicitly (instead of relying on
+        # the effective-D fallback). This is what lets the VAT-registration
+        # migration wizard later find these registered Type-D products.
+        if not company.ebm_vat_registered and not self.ebm_tax_ty_id:
+            tax_d = self.env['ebm.code'].search(
+                [('code_class', '=', '04'), ('code', '=', 'D')], limit=1)
+            if tax_d:
+                reg_vals['ebm_tax_ty_id'] = tax_d.id
+        self.write(reg_vals)
         self.env['ebm.log'].sudo().create_log(
             company=company,
             operation=f'item_register:{self.name}',

@@ -49,6 +49,7 @@ class EbmPurchaseInbox(models.Model):
     tot_amt = fields.Float(string='Total Amount', readonly=True, digits=(16, 2))
 
     item_list_json = fields.Text(string='Items (Raw JSON)', readonly=True)
+    item_list_html = fields.Html(compute='_compute_item_list_html', sanitize=False)
     raw_json = fields.Text(
         string='Full Raw Record', readonly=True,
         help='Complete SELECT response record stored for savePurchases reconstruction.',
@@ -77,6 +78,80 @@ class EbmPurchaseInbox(models.Model):
     po_id = fields.Many2one('purchase.order', string='Purchase Order', readonly=True, copy=False)
 
     last_req_dt = fields.Datetime(string='Fetched At', readonly=True)
+
+    # ─── ORM Overrides ────────────────────────────────────────────────────────
+
+    def unlink(self):
+        for rec in self:
+            if rec.rra_confirmed or rec.status in ('approved', 'rejected'):
+                raise UserError(
+                    f'Cannot delete purchase inbox record "{rec.rra_invc_no or rec.id}": '
+                    'it has already been confirmed with RRA.\n\n'
+                    'Deleting it is permanent — the RRA fetch cursor (lastReqDt) has '
+                    'already moved past this record, so it cannot be re-fetched.\n\n'
+                    'Use "Mark Ignored" if you no longer need to act on it.'
+                )
+            if rec.picking_id or rec.po_id or rec.move_id:
+                raise UserError(
+                    f'Cannot delete purchase inbox record "{rec.rra_invc_no or rec.id}": '
+                    'it has linked Odoo documents (purchase order, receipt, or vendor bill).\n\n'
+                    'Unlink or delete the related documents first.'
+                )
+        return super().unlink()
+
+    # ─── Computed ─────────────────────────────────────────────────────────────
+
+    @api.depends('item_list_json')
+    def _compute_item_list_html(self):
+        for rec in self:
+            items = []
+            try:
+                items = json.loads(rec.item_list_json or '[]')
+            except Exception:
+                pass
+            if not items:
+                rec.item_list_html = False
+                continue
+            rows = []
+            for it in items:
+                dc_rt = it.get('dcRt') or 0
+                dc_amt = it.get('dcAmt') or 0
+                rows.append(
+                    '<tr>'
+                    f'<td class="text-center">{it.get("itemSeq", "")}</td>'
+                    f'<td><small><code>{it.get("itemCd", "")}</code></small></td>'
+                    f'<td>{it.get("itemNm", "")}</td>'
+                    f'<td class="text-end">{(it.get("qty") or 0):g}</td>'
+                    f'<td>{it.get("qtyUnitCd", "")}</td>'
+                    f'<td class="text-end">{(it.get("prc") or 0):,.2f}</td>'
+                    f'<td class="text-end">{(it.get("splyAmt") or 0):,.2f}</td>'
+                    f'<td class="text-center">{f"{dc_rt:g}%" if dc_rt else "—"}</td>'
+                    f'<td class="text-end">{f"{dc_amt:,.2f}" if dc_amt else "—"}</td>'
+                    f'<td class="text-center"><strong>{it.get("taxTyCd", "")}</strong></td>'
+                    f'<td class="text-end">{(it.get("taxblAmt") or 0):,.2f}</td>'
+                    f'<td class="text-end">{(it.get("taxAmt") or 0):,.2f}</td>'
+                    f'<td class="text-end"><strong>{(it.get("totAmt") or 0):,.2f}</strong></td>'
+                    '</tr>'
+                )
+            rec.item_list_html = (
+                '<table class="table table-sm table-striped table-bordered" '
+                'style="font-size:0.82em;margin:0;">'
+                '<thead class="table-dark"><tr>'
+                '<th class="text-center">#</th>'
+                '<th>Item Code</th><th>Item Name</th>'
+                '<th class="text-end">Qty</th><th>Unit</th>'
+                '<th class="text-end">Price</th>'
+                '<th class="text-end">Supply Amt</th>'
+                '<th class="text-center">Disc%</th>'
+                '<th class="text-end">Disc Amt</th>'
+                '<th class="text-center">Tax</th>'
+                '<th class="text-end">Taxable Amt</th>'
+                '<th class="text-end">Tax Amt</th>'
+                '<th class="text-end">Total Amt</th>'
+                '</tr></thead>'
+                '<tbody>' + ''.join(rows) + '</tbody>'
+                '</table>'
+            )
 
     # ─── Fetch ────────────────────────────────────────────────────────────────
 

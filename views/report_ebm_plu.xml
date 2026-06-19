@@ -31,13 +31,24 @@
     <!-- QWeb Template (A4 typical for PLU) -->
     <template id="report_ebm_plu_template">
         <t t-call="web.html_container">
-            <t t-call="web.external_layout">
-                <div class="page" style="color: #000; font-family: sans-serif; padding: 10px;">
-                    
-                    <div class="text-center mb-4">
-                        <h2>PLU REPORT</h2>
-                    </div>
-                    
+            <t t-call="web.basic_layout">
+                <div class="page" style="color: #000; font-family: sans-serif; padding: 15px;">
+
+                    <!-- Header: RRA logo + title + EBM certification mark (matches other EBM documents) -->
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
+                        <tr>
+                            <td style="width: 80px; vertical-align: middle;">
+                                <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 55px;" alt="RRA Logo"/>
+                            </td>
+                            <td style="text-align: center; vertical-align: middle;">
+                                <h2 style="margin: 0;">PLU REPORT</h2>
+                            </td>
+                            <td style="width: 80px; text-align: right; vertical-align: middle;">
+                                <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="height: 60px;" alt="EBM Checkmark"/>
+                            </td>
+                        </tr>
+                    </table>
+
                     <div class="row mb-5">
                         <div class="col-6">
                             <strong>Company:</strong> <t t-esc="res_company.name"/><br/>
@@ -66,7 +77,7 @@
                                         <th class="text-end">Unit Price</th>
                                         <th class="text-end">Qty Sold</th>
                                         <th class="text-end">Total Amount</th>
-                                        <th class="text-end">Stock Remain</th>
+                                        <th class="text-end">EBM Stock Remain</th>
                                     </tr>
                                 </thead>
                                 <tbody>

@@ -4,7 +4,7 @@
 
 ## SECTION 1: MODULE IDENTITY (Read This First)
 
-> **This section exists so that any developer or AI assistant dropped into a new session
+> **This section exists so that any developer dropped into a new session
 > immediately understands what this module is, what it does, and what mental model to carry.**
 
 ### What This Module Is
@@ -24,7 +24,7 @@ the customer receipt.
 - **Odoo**: 19 (OWL 2 frontend, Python 3.12 backend)
 - **VSDC spec**: v1.0.5 (May 2023) — REST/JSON on `http://localhost:PORT`
 - **Module path**: `/opt/odoo-stack/custom_addons/rra_ebm_connector/`
-- **Current version**: 3.1.5
+- **Current version**: 3.1.12
 
 ### Key Models at a Glance
 
@@ -641,6 +641,209 @@ bill creation (mirrors purchase inbox behaviour).
 
 ---
 
+### Decision 30: Import and Purchase Pipelines Are Non-Overlapping — `savePurchases` Must Never Be Called for Imports
+
+**Problem:** Import bills were being routed through `savePurchases` (the domestic purchase
+acknowledgment endpoint) because `_trigger_purchase_ebm()` had a single branch for both
+`is_formal_purchase` and `is_formal_import`. Decision 29 tried to fix the payload fields
+(`regTyCd`, `spplrInvcNo`) inside `action_confirm_ebm_purchase()` but the fundamental
+problem was that `savePurchases` should not be called at all for imports.
+
+Per the RRA EBM 2.1 spec, the two buyer-side pipelines are completely separate:
+
+| Flow | Confirm Endpoint | Stock IO Type |
+|---|---|---|
+| Import (customs) | `/imports/updateImportItems` | `sarTyCd: "01"` |
+| Purchase (local) | `/trnsPurchase/savePurchases` | `sarTyCd: "02"` |
+
+The payload shapes are entirely different: `savePurchases` expects `spplrTin`, `spplrNm`,
+`regTyCd`, etc. `updateImportItems` expects `taskCd`, `dclNo`, `hsCd`, `orgnNatCd`, etc.
+Using `savePurchases` for an import sends a payload with the wrong schema, confuses RRA's
+bookkeeping, and skips the required customs clearance confirmation.
+
+**Decision:** Split `_trigger_purchase_ebm()` into three fully independent branches:
+
+1. `is_formal_import`: call `import_inbox._send_import_decision_to_rra('3')` (which sends
+   `updateImportItems`). Set `ebm_status = 'sent'` on the bill if RRA confirmed immediately,
+   or `'queued'` if still pending. The receipt gate's `ebm_status == 'sent'` check still works
+   for both paths. At stock receipt, `_auto_approve_with_rra()` is a no-op since
+   `rra_confirmed = True` already. Then do `stockIO(01)`.
+
+2. `is_formal_purchase`: unchanged — `action_confirm_ebm_purchase()` → `savePurchases` →
+   write-back sets `ebm_status = 'sent'`. Then do `stockIO(02)`.
+
+3. Informal: `stockIO(06)` only.
+
+**Why `ebm_status` must be set manually for imports:** The queue write-back
+(`_write_back_to_source`) sets `move_id.ebm_status = 'sent'` only when the queue item
+has a `move_id`. Import approval queue items have only `import_inbox_id` — no `move_id`.
+So we set `ebm_status` directly in `_trigger_purchase_ebm()` after the dispatch.
+
+**Files:** `models/account_move.py` — `_trigger_purchase_ebm()` (~line 1040)
+
+---
+
+### Decision 29: Import Vendor Bills Must Use `declaration_no` as `spplrInvcNo` and `regTyCd: "A"`
+
+**Problem:** Confirming a vendor bill linked to a formal import (PO → `ebm_import_inbox_id`)
+called `savePurchases` with `regTyCd: "M"` and `spplrInvcNo: null` — the same payload as a
+fully manual domestic purchase with no RRA link. Logs confirmed the wrong values:
+`POST /vsdc/trnsPurchase/savePurchases` with `regTyCd: "M"`, `spplrInvcNo: null`.
+
+**Root cause:** `action_confirm_ebm_purchase()` only checked `po.ebm_purchase_inbox_id` when
+determining whether the purchase was "formal":
+
+```python
+purchase_inbox = po.ebm_purchase_inbox_id if po else self.env['ebm.purchase.inbox']
+is_formal = bool(purchase_inbox)   # False for imports (they use ebm_import_inbox_id)
+reg_ty_cd = 'A' if is_formal else 'M'
+spplr_invc_no = purchase_inbox.rra_invc_no if is_formal else None
+```
+
+For imports `purchase_inbox` is always empty; the import link lives in `po.ebm_import_inbox_id`.
+
+**Decision:** Also check `po.ebm_import_inbox_id`. If set and `purchase_inbox` is empty, the
+bill is a formal import: `regTyCd = "A"` and `spplrInvcNo = import_inbox.declaration_no`.
+The endpoint itself (`savePurchases`) is still correct for both domestic and import — the RRA
+spec requires buyers to acknowledge every purchase via `savePurchases`, regardless of origin.
+The distinction is only in the metadata fields that tell RRA which prior record this acknowledges.
+
+**Update (Decision 30):** This decision was superseded. Further analysis showed that
+`savePurchases` is NOT correct for imports — the two pipelines are entirely separate per spec.
+Decision 29's premise was wrong; `action_confirm_ebm_purchase()` is never called for imports.
+
+**Files:** `models/account_move.py` — `action_confirm_ebm_purchase()` (~line 863)
+
+---
+
+### Decision 26: VAT Registered Toggle Must Open a Wizard, Not Write the Boolean Directly
+
+**Problem:** The `ebm_vat_registered` boolean field controls whether the company is VAT
+registered. Toggling it directly (without the migration wizard) would skip the product
+tax-type migration that makes the system consistent with VAT status. We needed the toggle
+click to open the wizard instead of writing the field.
+
+**First attempt:** `_onchange_ebm_vat_registered` raised `RedirectWarning` to open the
+wizard. This was completely ineffective in Odoo 17+ OWL — the form controller only reads
+`{value, warning}` from onchange responses and silently discards exceptions including
+`RedirectWarning`.
+
+**Decision:** Create a custom OWL field widget `vat_registered_toggle` that intercepts the
+toggle's `onChange` callback client-side and calls `actionService.doAction(...)` to open
+the migration wizard directly. The boolean field never gets written by the toggle — only
+the wizard's completion writes it.
+
+**Two critical Odoo 19 implementation lessons learned:**
+
+1. **Field registry format:** `registry.category("fields").add(name, TheClass)` registers a
+   bare class. Odoo 17+ reads `field.component` from the registry entry — on a bare class,
+   `.component` is `undefined`, causing an OWL render crash. The correct format is:
+   ```javascript
+   registry.category("fields").add(name, { ...existingDescriptor, component: MyClass });
+   ```
+
+2. **`BooleanToggleField.onChange` API:** In Odoo 19, `BooleanToggleField` uses a `CheckBox`
+   sub-component whose callback passes the new boolean value directly:
+   ```javascript
+   onChange(newValue) { ... }   // Odoo 19 — receives boolean
+   onChange(ev) { ... }         // Odoo 17 — receives DOM event, read ev.target.checked
+   ```
+   Our override uses `onChange(newValue)` and opens the wizard when `newValue === true`.
+
+**Python fallback:** `_onchange_ebm_vat_registered` now returns `{'warning': {...}}` (a
+proper Odoo onchange warning) rather than `RedirectWarning`. This fires only if the field
+is somehow set to `True` outside the widget (e.g., via RPC), providing a visible prompt.
+
+**Implementation:** `static/src/js/vat_registered_toggle.js` (new), `models/res_company.py`,
+`views/res_company_views.xml`.
+
+---
+
+### Decision 27: Inbox Records With RRA Confirmation or Linked Documents Are Undeletable
+
+**Problem:** Standard Odoo delete allows removing any record the user has access to.
+For purchase and import inbox records, deletion after RRA confirmation is unrecoverable:
+- The record represents a fiscal event RRA has logged
+- The `lastReqDt` cursor has moved past it — re-fetching will not return it
+- Any linked PO, receipt, or bill becomes an orphaned document without its RRA source
+
+**Decision:** Override `unlink()` on both `ebm.purchase.inbox` and `ebm.import.inbox` to
+block deletion when:
+- `rra_confirmed = True` (VSDC accepted the transaction)
+- `status ∈ {approved, rejected}` (fiscal decision recorded)
+- Any of `picking_id`, `po_id`, `move_id` is set (linked documents exist)
+
+Pure `pending` records with no linked documents can still be deleted — nothing has happened
+fiscally and the cursor concern doesn't apply if the record was never acted on.
+
+Users who want to suppress a confirmed record without deleting it are directed to
+"Mark Ignored", which sets `status = 'ignored'` and hides it from the default list filter
+while preserving the audit trail.
+
+**Implementation:** `unlink()` override in `models/ebm_purchase_inbox.py` and
+`models/ebm_import_inbox.py`.
+
+---
+
+### Decision 28: Inbox Form Buttons Should Reflect the Automatic Approval Flow
+
+**Problem:** The purchase inbox form had five buttons: "Receive into Stock",
+"Create Vendor Bill", "Approve with RRA", "Reject with RRA", "Mark Ignored". The import
+inbox was similar. Three of these were redundant given the architecture:
+
+- **"Create Vendor Bill":** The "Receive into Stock" PO flow already auto-creates a draft
+  bill. A separate button creates a second bill without the PO linkage.
+- **"Approve with RRA":** Approval is sent automatically via `savePurchases` when the
+  linked vendor bill is confirmed (Decision 20). A manual button that calls
+  `_send_purchase_decision_to_rra` directly bypasses the bill and sends a minimal payload
+  without full invoice data — this is the WRONG approval call.
+- **"Approve All with RRA":** Same reason; bulk manual approval is redundant and wrong.
+
+**Decision:** Remove all three from the UI. The remaining buttons form a complete, correct
+action set:
+- **"Receive into Stock"** → opens wizard → PO + draft bill created → navigate to bill
+- **"Reject with RRA"** → explicit user decision to reject (no automatic flow for this)
+- **"Mark Ignored"** → soft-hide records that are not actionable
+- **"Create Product"** (import only) → register an unrecognised product before PO creation
+
+**Files:** `views/ebm_purchase_inbox_views.xml`, `views/ebm_import_inbox_views.xml`
+
+---
+
+### Decision 25: Receipt Gate Must Validate Product Presence and Quantity Against the Bill
+
+**Problem:** The receipt gate (Decision 21) only checked that at least one vendor bill existed
+and had been acknowledged by RRA. It did not check:
+- Whether every product being received was declared on that bill
+- Whether the total quantity received (across all pickings) exceeded the billed quantity
+
+This meant a user could receive 3 products when the bill only declared 1, or receive 100 units
+when the bill declared 50 — both fiscal inconsistencies that would corrupt the RRA ledger.
+
+**Decision:** After the bill existence check, add a product/quantity cross-validation loop:
+
+1. **Build a map** of `product_id → total billed qty` from all sent bills for the PO.
+2. **For each move** in the current picking, check:
+   - The product exists in the map (product presence)
+   - `already_received + receiving_now ≤ billed_qty + ε` (quantity cap)
+3. Collect all violations; if any exist, raise a `UserError` with a line-by-line breakdown.
+
+The `0.001` tolerance (`ε`) accounts for floating-point rounding without masking real overages.
+
+**Scope:** Only formal purchases (`is_formal = True`) are subject to this check. Informal
+purchases have no RRA-sourced bill to validate against — they only require a posted Odoo bill.
+Partial deliveries are handled correctly: the `already_received` sum excludes the current
+picking's state and reads `m.quantity` (Odoo 17+ done-qty field) from other validated pickings.
+
+**Implementation:** `stock_picking._action_done` — added immediately after the
+`if not sent_bill: raise UserError(...)` guard in the `is_formal` branch.
+
+**Invariant added:** A formal incoming picking can only be validated if every product it carries
+was declared on the bill AND the cumulative received quantity across all pickings does not exceed
+the billed quantity.
+
+---
+
 ### Decision 24: `regTyCd` Must Reflect Whether the Purchase Was RRA-Sourced
 
 **Context:** The RRA spec defines two registration types for purchase submissions:
@@ -971,6 +1174,133 @@ first document's write-back branch. It does not happen automatically.
 
 ---
 
+### Problem: Receipt Gate Passed Even When Bill Declared Fewer Products or Smaller Quantities
+
+**When:** Validating a stock receipt for a formal (inbox-linked) purchase where the vendor bill
+covered fewer products or fewer units than were actually being received.
+
+**Symptom:** No error was raised. The receipt validated, Odoo's physical stock increased, and the
+divergence between the RRA ledger (what the bill declared) and the physical world (what was
+received) was never caught.
+
+**Root cause:** The receipt gate in `stock_picking._action_done` only checked for the existence
+of a sent bill:
+```python
+if not sent_bill:
+    raise UserError(...)
+# No further checks — product/qty validation was absent
+```
+A bill with 1 line could gate a 5-product receipt; a bill for 50 units could gate a 100-unit
+receipt. The gate was a binary "bill sent / not sent" check with no content validation.
+
+**Fix:** See Decision 25. Added a product presence check and a cumulative quantity cap check
+after the bill existence guard.
+
+**Key lesson:** A gate that only checks "a document exists" is half a gate. For fiscal
+compliance, the gate must also check "the document's content matches what you're trying to do."
+
+---
+
+### Problem: `RedirectWarning` in `onchange` Silently Ignored by Odoo 17+ OWL
+
+**When:** Clicking the "VAT Registered" boolean toggle in company settings. The toggle
+snapped back to OFF with no feedback — no wizard opened, no error shown.
+
+**Root cause:** The Python `_onchange_ebm_vat_registered` raised `RedirectWarning` with an
+action dict to redirect to the migration wizard. In Odoo 17+ OWL, the form controller
+deserialises onchange responses as `{value: {...}, warning: {...}}` — it does NOT execute
+actions or redirects from onchange results. The exception was caught server-side, serialised,
+and the OWL client silently discarded it because it didn't match the expected shape.
+
+**Fix:** See Decision 26. The Python fallback now returns `{'warning': {...}}`. The actual
+wizard-opening behaviour is handled by the `vat_registered_toggle` JS widget.
+
+**Key lesson:** `onchange` in Odoo 17+ can show warnings (`{'warning': {...}}`) and update
+field values (`{'value': {...}}`). It cannot open dialogs, execute server actions, or
+redirect to other views. Any UX that requires opening a dialog from a field interaction
+must be implemented in a client-side OWL component.
+
+---
+
+### Problem: OWL Field Registry Requires Descriptor Object, Not Bare Class
+
+**When:** After registering the `vat_registered_toggle` widget with
+`registry.add("vat_registered_toggle", VatRegisteredToggle)`, opening any form view that
+contained the field crashed with:
+
+```
+OwlError: An error occured in the owl lifecycle
+  Caused by: TypeError: can't access property "name",
+  ctx.cell.props.fieldInfo.field.component is undefined
+```
+
+**Root cause:** In Odoo 17+, the fields registry stores **descriptor objects**:
+```javascript
+{ component: TheClass, supportedTypes: [...], displayName: ..., ... }
+```
+When a bare class is registered, `field.component` is `undefined` — the OWL form template
+tries to instantiate `undefined` as a component and crashes.
+
+**Secondary symptom:** The crash happened during group rendering, leaving the DOM in a
+half-rendered state. All fields after the broken widget in the group had their labels and
+values swapped — a visual layout corruption caused by the render error, not a CSS bug.
+
+**Fix:** Register as a descriptor object, spread from the existing `boolean_toggle` entry:
+```javascript
+const booleanToggleDescriptor = registry.category("fields").get("boolean_toggle");
+registry.category("fields").add("vat_registered_toggle", {
+    ...booleanToggleDescriptor,
+    component: VatRegisteredToggle,
+});
+```
+Getting the descriptor from the registry (rather than importing from a path) also avoids
+hardcoding an import path that can shift between Odoo versions.
+
+**Key lesson:** Any custom field widget in Odoo 17+ must be registered as a descriptor
+object (`{component: Class, ...}`), never as a bare class. Always verify by checking an
+existing similar widget registration for the expected shape.
+
+---
+
+### Problem: `BooleanToggleField.onChange` Receives Boolean, Not DOM Event, in Odoo 19
+
+**When:** After fixing the descriptor format, clicking the VAT toggle now triggered a
+new crash:
+
+```
+TypeError: can't access property "checked", ev.target is undefined
+```
+
+**Root cause:** In Odoo 19, `BooleanToggleField` uses a `CheckBox` sub-component internally.
+The `CheckBox` component abstracts the checkbox DOM element and calls `onChange(newValue)`
+with the new boolean directly — not with a DOM Event. Our override used:
+```javascript
+onChange(ev) {
+    if (ev.target.checked) { ... }   // ev = true/false — ev.target is undefined
+```
+
+In Odoo 17, the pattern was different: `t-on-change="onChange"` on a raw `<input>` passed
+the DOM Event, so `ev.target.checked` was correct. The internal component abstraction was
+introduced in a later version.
+
+**Fix:** Changed the override signature to accept the boolean value:
+```javascript
+async onChange(newValue) {
+    if (newValue) {
+        // open wizard
+    } else {
+        await super.onChange(newValue);  // ON→OFF (testing mode)
+    }
+}
+```
+
+**Key lesson:** When subclassing a field component across Odoo versions, never assume the
+`onChange` event handler signature matches the DOM. Check whether the field uses an internal
+sub-component (`CheckBox`, `Select`, etc.) that normalises the event before calling
+`onChange`. Consult the source for the specific Odoo version being deployed on.
+
+---
+
 ### Problem: `rcptTyCd: "S"` on Purchase Inbox Approve/Reject Payloads
 
 **When:** Approving or rejecting a purchase from the inbox. RRA received a purchase payload
@@ -1008,6 +1338,50 @@ it was interpreted as the EBM original invoice number.
 invoice being reversed. For all `pchsSttsCd: "02"` (Approve) submissions it must be `0`.
 
 **Fix:** Hardcoded to `0`. The `self.ref` field has nothing to do with EBM invoice sequencing.
+
+---
+
+### Problem: Tax Type D (and A, C) Submitted with `taxRt: 18` and Non-Zero `taxAmt`
+
+**When:** Confirming a vendor bill where one or more products has `ebm_tax_ty_cd = 'D'`
+(non-VAT/exempt) but the Odoo tax attached to the product line has a rate of 18%.
+
+**Symptom:** VSDC rejected (or silently accepted but misbehaved on) payloads like:
+```
+taxTyCd: "D"
+taxRtD:  18.0      ← must be 0 per spec
+taxAmtD: 12,279,661.02  ← must be 0
+taxblAmt: 68,220,338.98 ← Odoo back-calculated this from 80.5M ÷ 1.18
+```
+The math was: the tax was configured as price-inclusive 18%, so Odoo's `price_subtotal`
+was already the back-calculated VAT-exclusive amount.
+
+**Root cause:** `action_confirm_ebm_purchase()` used `line.price_subtotal` as `taxblAmt`
+and read the Odoo tax rate for ALL tax types — not just Type B. Two sub-bugs:
+
+1. `taxbl_r = _q(line.price_subtotal)`: for D-type with an 18% inclusive tax, Odoo
+   back-calculates `price_subtotal = price_total / 1.18`, which is the VAT-exclusive base.
+   This understates `taxblAmt` for D-type (should be the full price, tax=0).
+
+2. Breakdown accumulation applied `real_rate` unconditionally to any tax type — so a
+   D-type product with an Odoo 18% tax produced `taxRtD = 18`.
+
+**Fix (for A/C/D types):**
+- `taxblAmt = price_total` (the full price; there is no tax to separate out)
+- `taxAmt = 0` (forced, regardless of Odoo tax amount)
+- `totAmt = price_total` (internally consistent: `taxblAmt + taxAmt = totAmt`)
+- `taxRt` stays at `Decimal('0')` (never updated — only Type B reads `real_rate`)
+
+The `splyAmt`/`dcAmt` discount back-calculation already uses `taxbl_r` as its base,
+so it now correctly derives the pre-discount gross from `price_total` for non-B items.
+
+**Why `price_total` and not `price_subtotal` for D-type?**
+For correctly configured D-type products (no Odoo tax): `price_total == price_subtotal`,
+so it makes no difference. For misconfigured D-type products with an 18% inclusive Odoo
+tax, `price_total` is what was entered (the actual invoice amount), while `price_subtotal`
+is a back-calculated artifact. The invoice amount is the correct taxable base.
+
+**Files:** `models/account_move.py` — `action_confirm_ebm_purchase()` item loop
 
 ---
 

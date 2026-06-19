@@ -53,8 +53,15 @@ class EbmPluReportWizard(models.TransientModel):
                     product = self.env['product.product'].search([('default_code', '=', item_cd)], limit=1)
                     if not product:
                         product = self.env['product.product'].search([('name', '=', item_nm)], limit=1)
-                        
-                    stock_qty = product.qty_available if product else 0.0
+
+                    # Remaining stock must be the EBM shadow balance (ebm_rsd_qty),
+                    # not Odoo's physical qty_available. Fall back to physical only
+                    # when the shadow ledger was never seeded for this product.
+                    if product:
+                        tmpl = product.product_tmpl_id
+                        stock_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+                    else:
+                        stock_qty = 0.0
                     
                     products_data[item_cd] = {
                         'itemCd': item_cd,

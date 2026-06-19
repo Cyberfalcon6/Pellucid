@@ -64,6 +64,11 @@ class PosOrder(models.Model):
     ebm_queue_id       = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no     = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False)
     ebm_qr_url         = fields.Char(string='EBM QR URL', compute='_compute_ebm_qr', store=False)
+    ebm_receipt_snapshot = fields.Text(
+        string='EBM Receipt Snapshot', readonly=True, copy=False,
+        help='Frozen JSON of the human-readable receipt fields captured at signing, '
+             'so a reprint reproduces the signed document even if master data changes.',
+    )
     ebm_orig_rcpt_no   = fields.Char(string='Original Receipt No.', readonly=True, copy=False)
     ebm_purchase_code  = fields.Char(string='EBM Purchase Code', help='RRA Purchase Code for B2B transactions')
     ebm_sales_ty_cd    = fields.Selection([
@@ -182,7 +187,8 @@ class PosOrder(models.Model):
                     try:
                         order._enqueue_pos_to_ebm()
                     except Exception as e:
-                        _logger.warning('EBM POS enqueue failed for %s: %s', order.name, e)
+                        _logger.error('EBM POS enqueue failed for %s: %s', order.name, e, exc_info=True)
+                        order.sudo().write({'ebm_status': 'error'})
         return orders
 
     def _check_ebm_stock_availability(self):
@@ -284,14 +290,6 @@ class PosOrder(models.Model):
 
     @staticmethod
     def _get_pos_line_tax_rate(line, tax_ty):
-        if line.tax_ids_after_fiscal_position:
-            for tax in line.tax_ids_after_fiscal_position:
-                if tax.amount:
-                    return tax.amount
-        elif line.tax_ids:
-            for tax in line.tax_ids:
-                if tax.amount:
-                    return tax.amount
         return EBM_TAX_RATES.get(tax_ty, 0.0)
 
     def _enqueue_pos_to_ebm(self, force=False):
@@ -308,8 +306,12 @@ class PosOrder(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
-        # VSDC reachability pre-check — mirrors account_move._check_vsdc_reachable call in action_post.
-        self._check_vsdc_reachable()
+        # NOTE: no VSDC health-check here. This method runs synchronously inside
+        # pos.order.create()/write() (the POS order sync), so a blocking HTTP
+        # round-trip made every payment hang ("Some process are still running in
+        # background…"), up to the 10s timeout when the VSDC was slow/offline.
+        # Enqueue must stay a cheap local DB write — the actual VSDC call (and its
+        # error handling/retry) happens at dispatch time via process_ebm_sync/cron.
 
         is_refund = self.amount_total < 0
         sales_ty = self.ebm_sales_ty_cd or 'N'
@@ -383,19 +385,15 @@ class PosOrder(models.Model):
             prc_r  = _q(price_unit_d)
             sply_r = _q(price_unit_d * qty_d)
 
+            discount_pct = Decimal(str(line.discount or 0.0))
+            dc_r    = _q(Decimal(str(sply_r)) * discount_pct / Decimal('100')) if discount_pct else 0
+            taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
             if company.ebm_price_type == 'inclusive':
-                # taxblAmt = net total including tax, after discount (Odoo already applies discount)
-                taxbl_r = _q(abs(line.price_subtotal_incl))
-                tax_r   = _q(Decimal(str(taxbl_r)) * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
-                tot_r   = taxbl_r
+                tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
+                tot_r = taxbl_r
             else:
-                # taxblAmt = net subtotal excluding tax, after discount
-                taxbl_r = _q(abs(line.price_subtotal))
-                tax_r   = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
-                tot_r   = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
-
-            # dcAmt derived from gross − net; guards against float noise producing negatives
-            dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
+                tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
+                tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
             item_list.append({
                 'itemSeq': seq,
@@ -607,16 +605,16 @@ class PosOrder(models.Model):
             tax_rt_d = Decimal(str(tax_rt))
             qty = abs(line.qty)
             sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(qty)))
+            discount_pct = Decimal(str(line.discount or 0.0))
+            dc_r    = _q(Decimal(str(sply_r)) * discount_pct / Decimal('100')) if discount_pct else 0
+            taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
             if company.ebm_price_type == 'inclusive':
-                taxbl_r = _q(abs(line.price_subtotal_incl))
                 tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
                 tot_r = taxbl_r
             else:
-                taxbl_r = _q(abs(line.price_subtotal))
                 tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
-            dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
-            prc_r = _q(sply_r / Decimal(str(qty))) if qty else Decimal('0')
+            prc_r = _q(Decimal(str(sply_r)) / Decimal(str(qty))) if qty else 0
             item_list.append({
                 'itemSeq': seq,
                 'itemCd': (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20],
@@ -674,7 +672,7 @@ class PosOrder(models.Model):
                 'qty': abs(line.qty),   # return = positive (incoming)
                 'sar_ty_cd': '03',
                 'pos_order_id': self.id,
-                'picking_id': self.picking_id.id if self.picking_id else False,
+                'picking_id': self.picking_ids[:1].id if self.picking_ids else False,
                 'company_id': company.id,
                 'ebm_queue_id': queue_item.id,
             })
@@ -713,16 +711,16 @@ class PosOrder(models.Model):
             tax_rt_d = Decimal(str(tax_rt))
             qty = abs(line.qty)
             sply_r = _q(Decimal(str(line.price_unit)) * Decimal(str(qty)))
+            discount_pct = Decimal(str(line.discount or 0.0))
+            dc_r    = _q(Decimal(str(sply_r)) * discount_pct / Decimal('100')) if discount_pct else 0
+            taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
             if company.ebm_price_type == 'inclusive':
-                taxbl_r = _q(abs(line.price_subtotal_incl))
                 tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
                 tot_r = taxbl_r
             else:
-                taxbl_r = _q(abs(line.price_subtotal))
                 tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
-            dc_r = _q(max(Decimal('0'), Decimal(str(sply_r)) - Decimal(str(taxbl_r))))
-            prc_r = _q(sply_r / Decimal(str(qty))) if qty else Decimal('0')
+            prc_r = _q(Decimal(str(sply_r)) / Decimal(str(qty))) if qty else 0
             item_list.append({
                 'itemSeq': seq,
                 'itemCd': (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20],
@@ -780,7 +778,7 @@ class PosOrder(models.Model):
                 'qty': -abs(line.qty),   # outgoing = negative
                 'sar_ty_cd': '11',
                 'pos_order_id': self.id,
-                'picking_id': self.picking_id.id if self.picking_id else False,
+                'picking_id': self.picking_ids[:1].id if self.picking_ids else False,
                 'company_id': company.id,
                 'ebm_queue_id': queue_item.id,
             })
@@ -879,6 +877,53 @@ class PosOrder(models.Model):
         order.invalidate_recordset()
         return self._get_ebm_receipt_data(order)
 
+    # ── Receipt snapshot (freeze human-readable fields at signing) ───────────
+    def _build_ebm_receipt_snapshot(self):
+        """Capture mutable, human-readable receipt fields as they are NOW.
+        Mirrors account.move._build_ebm_receipt_snapshot — see there for rationale.
+        Amounts/dates/SDC fields are already immutable on the order."""
+        self.ensure_one()
+        co = self.company_id
+        vat_reg = co.ebm_vat_registered
+        lines = {}
+        for line in self.lines:
+            tmpl = line.product_id.product_tmpl_id
+            lines[str(line.id)] = {
+                'name':    line.product_id.name or '',
+                'item_cd': tmpl.ebm_item_cd or line.product_id.default_code or '',
+                'tax_ty':  (tmpl.ebm_tax_ty_cd or 'B') if vat_reg else 'D',
+            }
+        return {
+            'company': {
+                'name':   co.name or '',
+                'street': co.street or '',
+                'city':   co.city or '',
+                'zip':    co.zip or '',
+                'phone':  co.phone or '',
+                'email':  co.email or '',
+                'vat':    co.vat or co.ebm_tin or '',
+                'mrc':    self.ebm_mrc_no or co.ebm_mrc_no or '',
+                'sdc_id': self.ebm_sdc_id or co.ebm_sdc_id or '',
+                'cis':    co.ebm_cis_version or '3.0.3',
+                'branch': co.ebm_branch_id or '00',
+            },
+            'customer': {
+                'name':  self.partner_id.name or '',
+                'vat':   (self.partner_id.vat or '').strip(),
+                'phone': self.partner_id.phone or '',
+            },
+            'lines': lines,
+        }
+
+    def _store_ebm_receipt_snapshot(self):
+        """Freeze the snapshot once, at first signing."""
+        for order in self:
+            if order.ebm_receipt_snapshot or not order.ebm_rcpt_sign:
+                continue
+            order.sudo().write({
+                'ebm_receipt_snapshot': json.dumps(order._build_ebm_receipt_snapshot()),
+            })
+
     def _get_ebm_receipt_data(self, order):
         """Return the EBM receipt fields for a single POS order as a dict."""
 
@@ -912,6 +957,7 @@ class PosOrder(models.Model):
             'ebm_orig_rcpt_no':    order.ebm_orig_rcpt_no or '',
             'ebm_sales_ty_cd':     order.ebm_sales_ty_cd or 'N',
             'ebm_rcpt_ty':         'REFUND' if order.amount_total < 0 else 'SALE',
+            'ebm_receipt_snapshot': order.ebm_receipt_snapshot or '',
             # Tax totals computed server-side and stored on the order
             'ebm_taxbl_amt_a': order.ebm_taxbl_amt_a or 0.0,
             'ebm_tax_amt_a':   order.ebm_tax_amt_a   or 0.0,

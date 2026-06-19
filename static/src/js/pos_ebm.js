@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import { patch } from "@web/core/utils/patch";
+import { useService } from "@web/core/utils/hooks";
 import { PosStore } from "@point_of_sale/app/services/pos_store";
 import { OrderReceipt } from "@point_of_sale/app/screens/receipt_screen/receipt/order_receipt";
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
@@ -307,41 +308,41 @@ patch(OrderPaymentValidation.prototype, {
     },
 
     async afterOrderValidation(...args) {
-        // Run original first (handles printing, preparation display, etc.)
-        const result = await super.afterOrderValidation(...args);
-
         try {
             const company = this.pos.company;
-            if (!company || !company.ebm_enabled || !company.ebm_initialized) return result;
-
             const order = this.order;
-            if (!order || typeof order.id !== 'number') return result;
-            if (order.ebm_rcpt_sign || order.ebm_status === 'sent') return result;
+            if (company && company.ebm_enabled && company.ebm_initialized
+                && order && typeof order.id === 'number'
+                && !order.ebm_rcpt_sign && order.ebm_status !== 'sent') {
 
-            // ── Persist EBM fields synchronously before screen advances ──
-            // These are quick local writes; they must land before the receipt is shown
-            // so the server has the correct codes when process_ebm_sync fires.
-            const fieldsToWrite = {};
-            if (order.ebm_purchase_code) fieldsToWrite.ebm_purchase_code = order.ebm_purchase_code;
-            if (order.ebm_refund_reason) fieldsToWrite.ebm_refund_reason = order.ebm_refund_reason;
-            fieldsToWrite.ebm_sales_ty_cd = order.ebm_sales_ty_cd || 'N';
-            await this.pos.orm.write('pos.order', [order.id], fieldsToWrite);
+                // ── Persist EBM fields so the server signs with the right codes ──
+                const fieldsToWrite = {};
+                if (order.ebm_purchase_code) fieldsToWrite.ebm_purchase_code = order.ebm_purchase_code;
+                if (order.ebm_refund_reason) fieldsToWrite.ebm_refund_reason = order.ebm_refund_reason;
+                fieldsToWrite.ebm_sales_ty_cd = order.ebm_sales_ty_cd || 'N';
+                await this.pos.orm.write('pos.order', [order.id], fieldsToWrite);
 
-            // ── Fire VSDC sync in background — do NOT await ──
-            // The payment screen is unblocked immediately. The cron retries on failure.
-            // [881] purchase-code rejections still surface as sticky notifications.
-            this._syncEbmBackground(order);
-
+                // ── Sign with the VSDC BEFORE printing ──
+                // The cashier must hand the customer the legal SIGNED receipt, not a
+                // provisional one — so we await the single signing round-trip here
+                // (the redundant health pre-check was removed server-side, so this is
+                // now one quick call). If it fails the cron retries and the receipt
+                // prints provisional instead of blocking the till indefinitely.
+                await this._syncEbmBackground(order);
+            }
         } catch (err) {
-            console.error("[EBM] afterOrderValidation setup failed:", err);
+            console.error("[EBM] pre-print VSDC sync failed (cron will retry):", err);
         }
 
-        return result;
+        // Print / preparation display now run with the signed data populated.
+        return await super.afterOrderValidation(...args);
     },
 
     _syncEbmBackground(order) {
-        console.log("[EBM] background VSDC sync started for order", order.id);
-        this.pos.orm.call("pos.order", "process_ebm_sync", [[order.id]])
+        console.log("[EBM] VSDC sync started for order", order.id);
+        // Returns the promise so callers can await signing before printing.
+        // The .catch() below swallows errors (cron retries), so awaiting never throws.
+        return this.pos.orm.call("pos.order", "process_ebm_sync", [[order.id]])
             .then((data) => {
                 if (data && data.ebm_status === "sent") {
                     order.ebm_status         = "sent";
@@ -354,7 +355,8 @@ patch(OrderPaymentValidation.prototype, {
                     order.ebm_sdc_id         = data.ebm_sdc_id;
                     order.ebm_mrc_no         = data.ebm_mrc_no;
                     order.ebm_rcpt_ty        = data.ebm_rcpt_ty;
-                    console.log("[EBM] signed in background. Receipt No:", data.ebm_rcpt_no);
+                    order.ebm_receipt_snapshot = data.ebm_receipt_snapshot;
+                    console.log("[EBM] signed. Receipt No:", data.ebm_rcpt_no);
                 } else {
                     console.warn("[EBM] process_ebm_sync non-sent status:", data);
                 }
@@ -389,13 +391,22 @@ patch(OrderPaymentValidation.prototype, {
  *    • Offline → check every 15 s (recover quickly)
  * ─────────────────────────────────────────────────────────────
  */
+const EBM_PAPER_SIZES = ['80mm', '58mm', 'A4'];
+
 patch(PosStore.prototype, {
     async setup() {
         // Declare reactive state BEFORE super so templates can bind on first render.
         this.ebmState = reactive({ vsdcStatus: 'unknown', checking: false });
+        this.ebmPaperSize = reactive({ size: '80mm' });
         this._vsdcPollTimer = null;
 
         const res = await super.setup(...arguments);
+
+        // Initialise paper size from the per-terminal pos.config setting.
+        const cfgSize = this.config?.ebm_receipt_paper_size;
+        if (cfgSize && EBM_PAPER_SIZES.includes(cfgSize)) {
+            this.ebmPaperSize.size = cfgSize;
+        }
 
         if (this.company.ebm_enabled && this.company.ebm_initialized) {
             await this.refreshVsdcStatus();   // immediate first check
@@ -403,6 +414,11 @@ patch(PosStore.prototype, {
         }
 
         return res;
+    },
+
+    cycleEbmPaperSize() {
+        const idx = EBM_PAPER_SIZES.indexOf(this.ebmPaperSize.size);
+        this.ebmPaperSize.size = EBM_PAPER_SIZES[(idx + 1) % EBM_PAPER_SIZES.length];
     },
 
     _scheduleVsdcPoll() {
@@ -423,9 +439,11 @@ patch(PosStore.prototype, {
 
         try {
             const companyId = this.company.id;
-            await this.orm.call("res.company", "action_vsdc_heartbeat", [[companyId]]);
-            const rows = await this.orm.read("res.company", [companyId], ["ebm_vsdc_status"]);
-            const next = rows?.[0]?.ebm_vsdc_status || 'unknown';
+            // Use the server's authoritative result directly (same check Settings
+            // uses). No field read-back — that removes a race and an extra failure
+            // point.
+            const status = await this.orm.call("res.company", "action_vsdc_heartbeat", [[companyId]]);
+            const next = status || 'offline';
             this.ebmState.vsdcStatus = next;
 
             if (prev !== 'online' && next === 'online') {
@@ -433,15 +451,19 @@ patch(PosStore.prototype, {
                     'EBM connection restored — receipts will be signed normally.',
                     { type: 'success', sticky: false }
                 );
-            }
-        } catch (_err) {
-            this.ebmState.vsdcStatus = 'offline';
-            if (prev === 'online') {
+            } else if (prev === 'online' && next !== 'online') {
                 this.notification.add(
                     'EBM VSDC is unreachable. Receipts will print as PENDING and be signed automatically once connectivity is restored.',
                     { type: 'warning', sticky: true }
                 );
             }
+        } catch (_err) {
+            // This is a transport error talking to OUR Odoo server (RPC/session/
+            // timeout) — it tells us nothing about whether the VSDC bridge is up.
+            // Flipping to OFFLINE here is exactly why the POS showed OFFLINE while
+            // a genuinely-reachable VSDC stayed ONLINE in Settings. Leave the last
+            // known status untouched instead of guessing offline.
+            console.warn("[EBM] heartbeat RPC failed; keeping last status:", this.ebmState.vsdcStatus, _err);
         } finally {
             this.ebmState.checking = false;
         }
@@ -454,6 +476,71 @@ patch(PosStore.prototype, {
  * ─────────────────────────────────────────────────────────────
  */
 patch(OrderReceipt.prototype, {
+    setup() {
+        super.setup(...arguments);
+        // OrderReceipt is a presentational component with no pos by default —
+        // it's rendered (often detached) for printing. Without the store we
+        // can't read the live paper-size toggle, so getEbmPaperSize() always
+        // fell back to 80mm and A4 never applied. useService("pos") works in
+        // both the on-screen and the print render (same app env).
+        this.pos = useService("pos");
+    },
+
+    getEbmPaperSize() {
+        return this.pos?.ebmPaperSize?.size || '80mm';
+    },
+
+    // ── Receipt snapshot (frozen-at-signing) helpers ──
+    // order.ebm_receipt_snapshot is a JSON string set when the order was signed.
+    // These return frozen values when present, else live ones — so a reprint
+    // reproduces the signed document even if company/product master data changed.
+    getEbmSnap(order) {
+        const raw = order && order.ebm_receipt_snapshot;
+        if (!raw) return null;
+        try { return JSON.parse(raw); } catch (e) { return null; }
+    },
+
+    ebmCompany(order) {
+        const s = this.getEbmSnap(order);
+        if (s && s.company) return s.company;
+        const c = order.company;
+        return {
+            name:   c.name || '',
+            street: c.street || '',
+            city:   c.city || '',
+            zip:    c.zip || '',
+            phone:  c.phone || '',
+            email:  c.email || '',
+            vat:    c.vat || c.ebm_tin || '',
+            mrc:    order.ebm_mrc_no || c.ebm_mrc_no || '',
+            sdc_id: order.ebm_sdc_id || c.ebm_sdc_id || '',
+            cis:    c.ebm_cis_version || '3.0.3',
+        };
+    },
+
+    ebmCustomer(order) {
+        const s = this.getEbmSnap(order);
+        if (s && s.customer) return s.customer;
+        const p = order.partner_id;
+        return {
+            name:  p ? (p.name || '') : '',
+            vat:   p && p.vat ? p.vat.trim() : '',
+            phone: p ? (p.phone || '') : '',
+        };
+    },
+
+    ebmLine(order, line) {
+        const s = this.getEbmSnap(order);
+        const sl = s && s.lines && s.lines[line.id];
+        if (sl) return sl;
+        const tmpl = line.product_id.product_tmpl_id;
+        return {
+            name:    line.product_id.name || '',
+            item_cd: (tmpl && tmpl.ebm_item_cd) || line.product_id.default_code || '',
+            tax_ty:  order.company.ebm_vat_registered ? ((tmpl && tmpl.ebm_tax_ty_cd) || 'B') : 'D',
+        };
+    },
+
     formatEbmString(str) {
         if (!str || str === "PENDING") return str;
         const clean = str.replace(/-/g, "");

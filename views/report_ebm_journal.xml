@@ -20,6 +20,7 @@
                     <!-- Parse JSON payload safely via Python method (QWeb has no json module) -->
                     <t t-set="payload" t-value="doc.get_payload_data()"/>
                     <t t-set="items" t-value="payload.get('itemList', [])"/>
+                    <t t-set="snc" t-value="doc.get_ebm_company_view()"/>
                     <t t-set="r_type" t-value="doc.receipt_type or (str(payload.get('salesTyCd', '')) + str(payload.get('rcptTyCd', ''))) or 'N/A'"/>
                     
                     <div class="page" style="font-family: monospace; font-size: 11px; margin: 0 auto; width: 100%; color: #000;">
@@ -35,9 +36,9 @@
                             <tr>
                                 <td style="width: 50%; padding: 10px; border-right: 1px solid black; vertical-align: top;">
                                     <strong>COMPANY:</strong><br/>
-                                    <t t-esc="doc.company_id.name"/><br/>
-                                    TIN: <t t-esc="doc.company_id.vat"/><br/>
-                                    Branch: <t t-esc="doc.company_id.ebm_branch_id or '00'"/><br/>
+                                    <t t-esc="snc['name']"/><br/>
+                                    TIN: <t t-esc="snc['vat']"/><br/>
+                                    Branch: <t t-esc="snc.get('branch') or '00'"/><br/>
                                 </td>
                                 <td style="width: 50%; padding: 10px; vertical-align: top;">
                                     <strong>TRANSACTION:</strong><br/>
@@ -47,7 +48,7 @@
                                     Operation: <t t-esc="doc.operation"/><br/>
                                     Customer TIN: <t t-esc="payload.get('custTin') or '-'"/><br/>
                                     Customer Mobile: <t t-esc="payload.get('custMblNo') or '-'"/><br/>
-                                    Receipt Date: <t t-esc="doc.get_formatted_vsdc_date()"/>
+                                    Time: <t t-esc="doc.get_local_datetime()"/>
                                 </td>
                             </tr>
                         </table>
@@ -131,11 +132,12 @@
                         <div style="width: 50%; float: right; padding-top: 10px;">
                             <strong>SDC Information</strong><br/>
                             <div style="font-size: 10px; word-wrap: break-word; font-family: monospace;">
-                                <div>SDC ID: <t t-esc="doc.company_id.ebm_sdc_id or '-'"/></div>
-                                <div>Receipt Date: <t t-esc="doc.get_formatted_vsdc_date()"/></div>
+                                <div>SDC ID: <t t-esc="snc['sdc_id'] or '-'"/></div>
+                                <div>VSDC Date: <t t-esc="doc.get_formatted_vsdc_date()"/></div>
+                                <div>Local Time: <t t-esc="doc.get_local_datetime()"/></div>
                                 <div>Intl Data: <t t-esc="doc.ebm_intrl_data"/></div>
                                 <div>Signature: <t t-esc="doc.ebm_rcpt_sign"/></div>
-                                <div>MRC: <t t-esc="doc.company_id.ebm_mrc_no"/></div>
+                                <div>MRC: <t t-esc="snc['mrc']"/></div>
                             </div>
                         </div>
                         <div style="clear: both;"></div>

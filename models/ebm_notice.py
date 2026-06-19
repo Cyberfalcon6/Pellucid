@@ -24,6 +24,7 @@ class EbmNotice(models.Model):
     registrar_name = fields.Char(string='Issued By', readonly=True)
     payload_hash = fields.Char(string='Payload Hash', index=True, copy=False)
     payload_json = fields.Text(string='Raw Payload JSON', readonly=True)
+    last_req_dt = fields.Datetime(string='Fetched At', readonly=True)
 
     @api.model
     def create_from_vsdc(self, company, notice_data):
@@ -74,7 +75,14 @@ class EbmNotice(models.Model):
             'registrar_name': registrar_name,
             'payload_hash': payload_hash,
             'payload_json': payload_json,
+            'last_req_dt': fields.Datetime.now(),
         })
+
+
+    @api.model
+    def action_fetch_notices(self):
+        """Fetch notices for the current company — called from the notices list view."""
+        return self.env.company.action_fetch_ebm_notices()
 
 
 class ResCompany(models.Model):
