@@ -8,3 +8,4 @@ from . import ebm_sales_type_wizard
 from . import ebm_receive_wizard
 from . import ebm_reset_req_dt_wizard
 from . import ebm_vat_migration_wizard
+from . import ebm_stock_adjustment_wizard

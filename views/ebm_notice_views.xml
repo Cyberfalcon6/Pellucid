@@ -11,6 +11,7 @@
                 <field name="notice_type" optional="show"/>
                 <field name="summary" string="Title"/>
                 <field name="registrar_name" string="Issued By" optional="show"/>
+                <field name="last_req_dt" string="Fetched At" optional="show"/>
             </list>
         </field>
     </record>
@@ -31,6 +32,7 @@
                             <field name="company_id"/>
                             <field name="notice_dt" string="Notice Date"/>
                             <field name="registrar_name" string="Issued By" invisible="not registrar_name"/>
+                            <field name="last_req_dt" string="Fetched At" readonly="1"/>
                         </group>
                         <group>
                             <field name="notice_type" string="Type" invisible="not notice_type"/>
@@ -56,6 +58,17 @@
                 </sheet>
             </form>
         </field>
+    </record>
+
+    <!-- Server action so "Fetch Notices" can live in the menu (and Action dropdown),
+         not as a list header button that only appears once a row is selected. -->
+    <record id="action_ebm_fetch_notices" model="ir.actions.server">
+        <field name="name">Fetch Notices from RRA</field>
+        <field name="model_id" ref="model_ebm_notice"/>
+        <field name="binding_model_id" ref="model_ebm_notice"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">action = model.action_fetch_notices()</field>
     </record>
 
     <record id="action_ebm_notices" model="ir.actions.act_window">

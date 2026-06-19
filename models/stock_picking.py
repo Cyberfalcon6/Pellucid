@@ -136,6 +136,50 @@ class StockPicking(models.Model):
                             '(EBM status: Sent) before receiving goods into stock.\n\n'
                             'Action: Post the bill and wait for RRA confirmation, then retry.'
                         )
+                    # Cross-check products and quantities against the RRA-confirmed bill.
+                    # A bill with 1 line cannot gate a 3-product receipt, and a bill for 10 units
+                    # cannot gate a receipt of 15 — both are fiscal inconsistencies.
+                    bill_qty_by_product = {}
+                    for bill in sent_bill:
+                        for line in bill.invoice_line_ids.filtered(
+                            lambda l: l.product_id and l.display_type == 'product' and l.quantity > 0
+                        ):
+                            pid = line.product_id.id
+                            bill_qty_by_product[pid] = bill_qty_by_product.get(pid, 0.0) + line.quantity
+                    problems = []
+                    for move in picking.move_ids.filtered(
+                        lambda m: m.product_id and m.product_uom_qty > 0
+                    ):
+                        product = move.product_id
+                        if product.id not in bill_qty_by_product:
+                            problems.append(
+                                f'  • {product.display_name}: not declared on the RRA-confirmed bill'
+                            )
+                            continue
+                        billed_qty = bill_qty_by_product[product.id]
+                        already_received = sum(
+                            m.quantity
+                            for p in po.picking_ids
+                            for m in p.move_ids
+                            if p.id != picking.id and p.state == 'done'
+                            and m.product_id.id == product.id
+                        )
+                        receiving_now = move.product_uom_qty
+                        if already_received + receiving_now > billed_qty + 0.001:
+                            problems.append(
+                                f'  • {product.display_name}: '
+                                f'bill allows {billed_qty:g} units, '
+                                f'already received {already_received:g}, '
+                                f'now receiving {receiving_now:g} '
+                                f'(total {already_received + receiving_now:g})'
+                            )
+                    if problems:
+                        raise UserError(
+                            f'Cannot validate receipt for "{po.name}": '
+                            'quantities or products do not match the RRA-confirmed bill.\n\n'
+                            + '\n'.join(problems)
+                            + '\n\nAdjust the bill lines or the receipt quantities to match, then retry.'
+                        )
                 else:
                     posted_bill = po.invoice_ids.filtered(
                         lambda inv: inv.move_type == 'in_invoice' and inv.state == 'posted'
@@ -177,6 +221,21 @@ class StockPicking(models.Model):
                         unmatched.write({'picking_id': picking.id})
                 except Exception as e:
                     _logger.warning('EBM: stock line picking link failed for %s: %s', picking.name, e)
+            # Same for POS orders. The synthetic stock_io line is created at the
+            # fiscal event (EBM send), which can happen BEFORE the POS picking is
+            # created — so picking_id was saved as False and never backfilled. The
+            # sale_id branch above does not cover POS (no sale_id), which is why POS
+            # stock_io lines showed "No Picking" despite a validated delivery.
+            if picking.pos_order_id:
+                try:
+                    unmatched = self.env['ebm.stock.line'].sudo().search([
+                        ('pos_order_id', '=', picking.pos_order_id.id),
+                        ('picking_id', '=', False),
+                    ])
+                    if unmatched:
+                        unmatched.write({'picking_id': picking.id})
+                except Exception as e:
+                    _logger.warning('EBM: POS stock line picking link failed for %s: %s', picking.name, e)
         return res
 
     def action_send_stock_to_ebm(self):

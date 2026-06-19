@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 import json as _json
+import pytz
 from odoo import api, fields, models
+
+_KIGALI = pytz.timezone('Africa/Kigali')
 
 
 class EbmLog(models.Model):
@@ -46,6 +49,44 @@ class EbmLog(models.Model):
         if len(raw) == 14 and raw.isdigit():
             return f"{raw[6:8]}/{raw[4:6]}/{raw[0:4]} {raw[8:10]}:{raw[10:12]}:{raw[12:14]}"
         return raw or ''
+
+    def get_local_datetime(self):
+        """Return this log's create_date formatted in Africa/Kigali local time.
+
+        create_date is stored in UTC by Odoo. The VSDC also returns its own
+        vsdcRcptPbctDate in UTC, which causes a 2-hour shift vs the printed
+        receipt (which uses the document's own date in local time). Using
+        create_date converted to Kigali time matches the wall-clock time the
+        transaction was processed and avoids the UTC-vs-local discrepancy.
+        """
+        self.ensure_one()
+        dt = self.create_date or fields.Datetime.now()
+        return dt.astimezone(_KIGALI).strftime('%d/%m/%Y %H:%M:%S')
+
+    def get_ebm_company_view(self):
+        """Frozen company identity for the EJ. Reads the receipt snapshot from the
+        linked invoice/POS order (captured at signing) so the audit copy keeps the
+        company name/TIN/branch as they were when signed; falls back to live values
+        for logs with no linked snapshot (older records, adjustments)."""
+        self.ensure_one()
+        src = self.move_id or self.pos_order_id
+        snap_json = getattr(src, 'ebm_receipt_snapshot', False) if src else False
+        if snap_json:
+            try:
+                co = _json.loads(snap_json).get('company') or {}
+                if co:
+                    return co
+            except Exception:
+                pass
+        c = self.company_id
+        return {
+            'name':   c.name or '',
+            'vat':    c.vat or c.ebm_tin or '',
+            'sdc_id': c.ebm_sdc_id or '',
+            'mrc':    c.ebm_mrc_no or '',
+            'branch': c.ebm_branch_id or '00',
+            'cis':    c.ebm_cis_version or '3.0.0',
+        }
 
     def get_payload_data(self):
         """Return the parsed payload dict for use in QWeb EJ templates.

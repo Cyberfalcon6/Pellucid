@@ -122,6 +122,13 @@
         sequence="15"/>
 
     <menuitem
+        id="menu_rra_ebm_fetch_notices"
+        name="Fetch Notices from RRA"
+        parent="menu_rra_ebm_operations"
+        action="action_ebm_fetch_notices"
+        sequence="16"/>
+
+    <menuitem
         id="menu_rra_ebm_logs"
         name="Transaction Logs"
         parent="menu_rra_ebm_operations"

@@ -12,11 +12,22 @@
     </record>
     <template id="report_ebm_closing_stock_template">
         <t t-call="web.html_container">
-            <t t-call="web.external_layout">
-                <div class="page" style="color: #000; font-family: sans-serif;">
-                    <div class="text-center mb-4">
-                        <h2>Closing Sock Report</h2>
-                    </div>
+            <t t-call="web.basic_layout">
+                <div class="page" style="color: #000; font-family: sans-serif; padding: 15px;">
+                    <!-- Header: RRA logo + title + EBM certification mark (matches other EBM documents) -->
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
+                        <tr>
+                            <td style="width: 80px; vertical-align: middle;">
+                                <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 55px;" alt="RRA Logo"/>
+                            </td>
+                            <td style="text-align: center; vertical-align: middle;">
+                                <h2 style="margin: 0;">EBM CLOSING STOCK REPORT</h2>
+                            </td>
+                            <td style="width: 80px; text-align: right; vertical-align: middle;">
+                                <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="height: 60px;" alt="EBM Checkmark"/>
+                            </td>
+                        </tr>
+                    </table>
                     <div class="row mb-4">
                         <div class="col-6">
                             <strong>Company:</strong> <t t-esc="docs.company_id.name"/><br/>
@@ -26,14 +37,17 @@
                             <strong>Report Date:</strong> <t t-esc="docs.report_date.strftime('%Y-%m-%d')"/><br/>
                         </div>
                     </div>
+                    <div class="text-muted small mb-2" style="font-style: italic;">
+                        Quantities reflect the EBM remaining stock.
+                    </div>
                     <t t-if="docs.line_ids">
                         <table class="table table-sm table-bordered mt-3">
                             <thead class="table-light">
                                 <tr>
                                     <th>Product</th>
                                     <th>EBM Item Code</th>
-                                    <th class="text-end">Current Qty</th>
-                                    <th class="text-end">Qty at Date</th>
+                                    <th class="text-end">EBM Qty at Date</th>
+                                    <th class="text-end">Current EBM Qty</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -41,8 +55,8 @@
                                     <tr>
                                         <td><t t-esc="line.product_id.display_name"/></td>
                                         <td style="font-family: monospace;"><t t-esc="line.item_cd"/></td>
-                                        <td class="text-end"><t t-esc="'{0:,.2f}'.format(line.current_qty)"/></td>
                                         <td class="text-end"><t t-esc="'{0:,.2f}'.format(line.qty_at_date)"/></td>
+                                        <td class="text-end"><t t-esc="'{0:,.2f}'.format(line.current_qty)"/></td>
                                     </tr>
                                 </t>
                             </tbody>

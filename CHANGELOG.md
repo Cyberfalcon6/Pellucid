@@ -4,6 +4,45 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.13] - 2026-06-18
+
+### POS Stock IO: `picking_id` AttributeError, `ebm_rsd_qty` not decrementing, and cron recovery sweep [CRITICAL]
+
+**Bug:** After every POS sale, `_enqueue_synthetic_stock_io()` and
+`_enqueue_synthetic_stock_refund_io()` crashed with:
+```
+AttributeError: 'pos.order' object has no attribute 'picking_id'
+```
+
+`pos.order` has `picking_ids` (one2many), not a single `picking_id`. The crash occurred while
+building the `ebm.stock.line` vals list, after the `ebm.queue` item was already created. This
+meant the queue item was left as `'pending'` with no linked stock lines, and `_try_dispatch_now()`
+was never called.
+
+**Cascading effect on `ebm_rsd_qty`:** `_update_ebm_shadow_qty()` searches for
+`ebm.stock.line` records linked to the queue item to determine the qty delta. Because no stock
+lines were ever created (exception before `create(sl_vals)`), the shadow qty was never updated —
+`ebm_rsd_qty` on `product.template` never decremented after POS sales.
+
+**Fix:** Replace `self.picking_id.id if self.picking_id else False` with
+`self.picking_ids[:1].id if self.picking_ids else False` in both methods (lines 666 and 772 of
+`models/pos_order.py`).
+
+**Also fixed in this release:** The stock_io items were queued (not dispatched immediately)
+because the `_try_dispatch_now()` call at the end of each method was unreachable. This is now
+resolved — the cron is still the fallback but immediate dispatch works again.
+
+**Bulletproof recovery sweep (`_recover_unconfirmed_stock_lines`):** Even if
+`_update_ebm_shadow_qty()` fails silently in the future (exception caught to preserve the VSDC
+'sent' status), the queue item would remain 'sent' and the cron would never retry it — permanently
+losing the decrement. A new recovery method is called on every cron tick, inside the advisory lock,
+per company. It searches for `ebm.stock.line` records with `vsdc_confirmed=False` whose parent
+queue item is already 'sent' (VSDC confirmed), and re-runs `_update_ebm_shadow_qty()`. The
+`vsdc_confirmed=False` guard in that method makes it idempotent — confirmed lines are never
+double-counted.
+
+---
+
 ## [3.1.5] - 2026-06-18
 
 ### Purchase Flow Hardening, Payload Spec Fixes, and `float/Decimal` Arithmetic Fixes
@@ -269,6 +308,437 @@ When the PO flow completes for an import, the created bill is written back to
 `import_inbox_id.move_id` (same as the purchase inbox already did).
 
 **Files:** `wizard/ebm_receive_wizard.py`, `wizard/ebm_receive_wizard_views.xml`
+
+---
+
+#### 11. Receipt Gate: Product and Quantity Consistency Against RRA-Confirmed Bill [ENFORCEMENT]
+
+**Enhancement:** The incoming receipt gate previously only verified that a vendor bill existed and
+had been acknowledged by RRA (`ebm_status == 'sent'`). A formal receipt with three products could
+pass the gate even if the bill declared only one product; a receipt for 100 units could pass even
+if the bill declared 50.
+
+**New check (formal purchases only):** After confirming that a sent bill exists, the gate now
+cross-validates every stock move in the picking against the bill's invoice lines:
+
+1. **Product presence:** Every product in the picking must appear on the RRA-confirmed bill.
+   If a product is missing from the bill, the receipt is blocked with a line-level error.
+
+2. **Quantity cap:** For each product, the sum of (already received on prior validated pickings)
+   + (about to receive on this picking) must not exceed the billed quantity. Partial deliveries are
+   supported — the cap is enforced cumulatively across all pickings for the same PO.
+
+**Error message example:**
+```
+Cannot validate receipt for "P00042":
+quantities or products do not match the RRA-confirmed bill.
+
+  • Widget Pro 2000: not declared on the RRA-confirmed bill
+  • Component A: bill allows 50 units, already received 30, now receiving 25 (total 55)
+
+Adjust the bill lines or the receipt quantities to match, then retry.
+```
+
+This check only fires for **formal purchases** (PO linked to `ebm_purchase_inbox_id` or
+`ebm_import_inbox_id`). Informal purchases (no inbox link) only require a posted bill and are not
+quantity-checked — they have no RRA record to validate against.
+
+**Files:** `models/stock_picking.py`
+
+---
+
+## [3.1.12] - 2026-06-18
+
+### POS EBM Failure Visibility + float/Decimal Hotfix
+
+---
+
+#### 1. POS EBM Failures No Longer Silent [COMPLIANCE FIX]
+
+**Problem:** When `_enqueue_pos_to_ebm()` crashed in the `create()` path (POS order created
+directly in `paid` state), the exception was caught by a bare `except Exception`, logged only as
+a `WARNING`, and discarded. The order was saved as paid, money changed hands, but no EBM record
+was sent to RRA — with zero indication to staff.
+
+**Fix:**
+- Changed `_logger.warning` → `_logger.error(..., exc_info=True)` so the full traceback appears in logs.
+- Added `order.sudo().write({'ebm_status': 'error'})` so the order is flagged red in the backend.
+- Added `ebm_status` badge (green/orange/red) to the POS order **form view** (EBM Information group).
+- Added `ebm_status` as an optional column in the POS order **list view** — staff can filter/sort
+  to identify any orders that need manual EBM submission or retry.
+
+**Files changed:** `models/pos_order.py`, `views/pos_order_views.xml`
+
+---
+
+#### 2. `float - Decimal` TypeError in POS Item Loop [HOTFIX]
+
+**Problem:** The 3.1.11 arithmetic rewrite introduced `sply_r - dc_r` where `sply_r` is a `float`
+(returned by `_q()`) and `dc_r` is a `Decimal`. Python 3 forbids mixed float/Decimal arithmetic,
+causing a `TypeError` that crashed every POS sale before any EBM request was made.
+
+**Fix:** Wrapped `sply_r` with `Decimal(str(sply_r))` before all intermediate arithmetic in all
+three POS methods (`_enqueue_pos_to_ebm`, refund stockIO, sale stockIO). Same fix applied to
+`prc_r = _q(Decimal(str(sply_r)) / Decimal(str(qty)))` in the stockIO methods.
+
+**Files changed:** `models/pos_order.py`
+
+---
+
+## [3.1.11] - 2026-06-18
+
+### POS EBM Amounts Decoupled from Odoo Tax System
+
+---
+
+#### 1. POS Payloads (saveSales, stockIO) No Longer Derived from Odoo Tax Values [ARCHITECTURAL FIX]
+
+**Problem:** The same architectural flaw fixed in 3.1.10 for purchase/invoice methods also
+existed in `pos_order.py`. Three methods derived `taxblAmt`/`taxAmt` from Odoo-computed
+values (`line.price_subtotal_incl`, `line.price_subtotal`) instead of `price_unit × qty`:
+
+- `_enqueue_pos_to_ebm()` — the main `saveSales` payload builder
+- `_enqueue_synthetic_stock_refund_io()` — POS refund stockIO
+- `_enqueue_synthetic_stock_io()` — POS sale stockIO
+
+`dcAmt` was also derived after-the-fact as `sply_r - taxbl_r` (a hack that silently depended on
+Odoo's discount application). Additionally, `_get_pos_line_tax_rate()` read `line.tax_ids` and
+`line.tax_ids_after_fiscal_position` before falling back to `EBM_TAX_RATES` — meaning an Odoo
+tax mismatch could corrupt the EBM rate.
+
+**Fix:**
+1. `_get_pos_line_tax_rate()` simplified to `return EBM_TAX_RATES.get(tax_ty, 0.0)` — Odoo tax
+   fields are never consulted.
+2. All three payload builders now compute forward:
+   - `dc_r = sply_r × discount% / 100`
+   - `taxbl_r = sply_r − dc_r`
+   - `tax_r = taxbl_r × EBM_TAX_RATES[tax_ty] / 100` (exclusive) or back-calculated (inclusive)
+   `line.price_subtotal`, `line.price_subtotal_incl`, and `line.tax_ids` are no longer read.
+
+**Files changed:** `models/pos_order.py`
+
+---
+
+## [3.1.10] - 2026-06-18
+
+### Purchase EBM Amounts Decoupled from Odoo Tax System
+
+---
+
+#### 1. `savePurchases` and StockIO Payloads No Longer Derived from Odoo Tax Values [ARCHITECTURAL FIX]
+
+**Problem:** The EBM tax classification (`ebm_tax_ty_cd` / `ebm_effective_tax_ty_cd`) is a
+separate field from Odoo's internal tax system (`line.tax_ids`). These are orthogonal: the
+EBM field tells RRA the tax category; the Odoo tax drives journal entries and accounting
+reports. They are not required to agree, and in practice often don't.
+
+Despite this, both `action_confirm_ebm_purchase()` and `_enqueue_purchase_stock_io()` derived
+`taxblAmt` and `taxAmt` from `line.price_subtotal` / `line.price_total` — values that Odoo
+computes from whatever Odoo taxes happen to be on the line. This caused:
+- D-type items with an 18% Odoo tax: `price_subtotal = price_total / 1.18`, producing
+  non-zero `taxAmt` and `taxRtD: 18` (VSDC rejects this).
+- Any mismatch between Odoo tax and EBM tax type would corrupt the payload.
+
+The sales side (`_enqueue_synthetic_stock_io`) already did this correctly — it uses
+`EBM_TAX_RATES[tax_ty]` and `price_unit` as the base. The purchase side did not.
+
+**Fix:** Both purchase methods now mirror the sales approach:
+1. `splyAmt = price_unit × qty` (pre-discount gross — the raw entered price, no Odoo tax)
+2. `dcAmt = splyAmt × discount% / 100`
+3. `taxblAmt = splyAmt − dcAmt`
+4. `taxAmt = taxblAmt × EBM_TAX_RATES[tax_ty] / 100`
+5. `totAmt = taxblAmt + taxAmt`
+
+`line.price_subtotal`, `line.price_total`, and `line.tax_ids` are no longer read by either
+method. The `tax_breakdown` rate-update block (which read `sum(t.amount for t in line.tax_ids)`)
+was also removed — the rates were already correctly initialized from `EBM_TAX_RATES` at the
+top of `action_confirm_ebm_purchase()`.
+
+**Files changed:** `models/account_move.py` — `action_confirm_ebm_purchase()` item loop,
+`_enqueue_purchase_stock_io()` tax/price block
+
+---
+
+## [3.1.9] - 2026-06-18
+
+### Tax Type D Bug in Purchase StockIO and Import Remark Fix
+
+---
+
+#### 1. Tax Type D (and A, C) Incorrectly Computed in Purchase StockIO Payload [BUG FIX]
+
+**Bug:** `_enqueue_purchase_stock_io()` used `line.price_subtotal` as `taxblAmt` and
+computed `taxAmt = price_total - price_subtotal` for ALL tax types. For D-type items with
+a misconfigured 18% Odoo tax, `price_subtotal` was Odoo's back-calculated VAT-exclusive
+amount (`price_total / 1.18`), producing a non-zero `taxAmt` that should be 0.
+
+This is the same root cause as the `savePurchases` bug fixed in 3.1.8, now in the
+stockIO path. The `savePurchases` and stockIO payloads are built by different methods;
+fixing one did not fix the other.
+
+**Fix:** Same pattern as `action_confirm_ebm_purchase()`: for Type B use `price_subtotal`
+as `taxblAmt` and compute `taxAmt` from the difference; for Types A/C/D use `price_total`
+as `taxblAmt` and force `taxAmt = 0`.
+
+**Files changed:** `models/account_move.py` — `_enqueue_purchase_stock_io()` (~line 980)
+
+---
+
+#### 2. StockIO Remark Says "Purchase receipt" for Import Movements [UX FIX]
+
+**Bug:** `_enqueue_purchase_stock_io()` always produced `"remark": "Purchase receipt: BILL/..."`.
+Since `sar_ty_cd` (`'01'` = Import, `'02'` = Purchase) was already passed to the method,
+there was no reason to use the wrong label for imports.
+
+**Fix:** `f'{"Import" if sar_ty_cd == "01" else "Purchase"} receipt: {self.name}'`
+
+**Files changed:** `models/account_move.py` — `_enqueue_purchase_stock_io()` remark field
+
+---
+
+## [3.1.8] - 2026-06-18
+
+### Import Pipeline Separation and Tax Type D Rate Fix
+
+---
+
+#### 1. Import Bills Must Use `updateImportItems`, Not `savePurchases` [CRITICAL BUG FIX]
+
+**Bug:** Confirming a vendor bill linked to a formal import called `savePurchases`
+(`/vsdc/trnsPurchase/savePurchases`). Per the RRA EBM 2.1 spec, imports and domestic
+purchases are two completely separate, non-overlapping pipelines:
+
+| Flow | Confirm Endpoint | Stock IO |
+|---|---|---|
+| Import (customs) | `/imports/updateImportItems` | `sarTyCd: "01"` |
+| Purchase (local) | `/trnsPurchase/savePurchases` | `sarTyCd: "02"` |
+
+Calling `savePurchases` for an import is a mis-routing — the payload shape is wrong
+(`spplrTin`, `spplrNm` not part of import schema; `taskCd`, `dclNo`, `hsCd` missing).
+
+**Root cause (3.1.7 partial fix):** The previous fix corrected `regTyCd` and `spplrInvcNo`
+inside `action_confirm_ebm_purchase()`, but still called `savePurchases`. The real issue is
+that imports should never enter the `savePurchases` path at all.
+
+**Fix:** Split `_trigger_purchase_ebm()` into separate branches:
+
+- `is_formal_import` → calls `import_inbox._send_import_decision_to_rra('3')`
+  (`updateImportItems`), sets `ebm_status = 'sent'/'queued'` directly on the bill (the
+  receipt gate checks this), then does `stockIO(01)`. Does NOT call `action_confirm_ebm_purchase()`.
+- `is_formal_purchase` → unchanged: calls `action_confirm_ebm_purchase()` → `savePurchases`
+  → `stockIO(02)`.
+- Informal → `stockIO(06)` only.
+
+At stock receipt, `_auto_approve_with_rra()` sees `rra_confirmed=True` (set by the immediate
+dispatch at bill confirmation) and is a no-op — no double-send.
+
+**Files changed:** `models/account_move.py` — `_trigger_purchase_ebm()` (refactored)
+
+---
+
+#### 2. Tax Type D (and A, C) Incorrectly Taxed at 18% [CRITICAL BUG FIX]
+
+**Bug:** Products with `taxTyCd: "D"` (non-VAT/exempt) were being submitted with
+`taxRtD: 18.0` and `taxAmtD: <18% of price>`. VSDC hardcodes `taxRt = 0` for non-B types
+and rejects payloads that violate this. Same pattern applies to Types A and C.
+
+**Root cause:** `action_confirm_ebm_purchase()` used `line.price_subtotal` as `taxblAmt` and
+read the Odoo tax rate for ALL tax types:
+
+```python
+taxbl_r = _q(line.price_subtotal)        # ← price_subtotal is VAT-exclusive (already back-
+tot_r   = _q(line.price_total)            #   calculated by Odoo when an 18% tax is on the line)
+tax_r   = _q(tot_r - taxbl_r)            # ← non-zero when Odoo has 18% on a D-type product
+...
+real_rate = sum(t.amount for t in line.tax_ids)
+if real_rate:
+    tax_breakdown[tax_ty]['rate'] = Decimal(str(real_rate))  # ← sets taxRtD=18
+```
+
+When a Type D product has an 18% Odoo tax (even as a misconfiguration), Odoo's
+`price_subtotal` back-calculates the VAT-exclusive amount, producing a non-zero `tax_r` and
+a non-zero `taxRtD`.
+
+**Fix:**
+- For Type B: unchanged — `taxblAmt = price_subtotal`, `taxAmt = tot - taxbl`, `taxRt` from Odoo tax.
+- For Types A/C/D: `taxblAmt = price_total` (full price, no tax applies), `taxAmt = 0`,
+  `taxRt = 0` (left at the initialized `Decimal('0')` — never overwritten).
+
+```python
+if tax_ty == 'B':
+    taxbl_r = _q(line.price_subtotal)
+    tot_r   = _q(line.price_total)
+    tax_r   = _q(Decimal(str(tot_r)) - Decimal(str(taxbl_r)))
+else:
+    taxbl_r = _q(line.price_total)  # full price, tax = 0
+    tot_r   = taxbl_r
+    tax_r   = 0
+```
+
+`splyAmt`/`dcAmt` discount back-calculation uses `taxbl_r` as its base in both cases —
+now correctly derives pre-discount gross from the full price for non-B types.
+
+**Files changed:** `models/account_move.py` — `action_confirm_ebm_purchase()` item loop and breakdown accumulation
+
+---
+
+## [3.1.7] - 2026-06-18
+
+### Import Bill `savePurchases` Routing Fix
+
+---
+
+#### 1. Import Vendor Bills Sent `regTyCd: "M"` and `spplrInvcNo: null` Instead of Formal Import Values [BUG FIX]
+
+**Bug:** Confirming a vendor bill linked to a formal import (PO has `ebm_import_inbox_id` set)
+triggered `savePurchases` with `regTyCd: "M"` and `spplrInvcNo: null` — the same payload as a
+completely manual (non-RRA-linked) domestic purchase.
+
+**Root cause:** `action_confirm_ebm_purchase()` only checked `po.ebm_purchase_inbox_id` to
+determine whether the purchase was "formal":
+
+```python
+purchase_inbox = po.ebm_purchase_inbox_id if po else self.env['ebm.purchase.inbox']
+is_formal = bool(purchase_inbox)          # True only for domestic purchase inbox
+reg_ty_cd = 'A' if is_formal else 'M'
+spplr_invc_no = purchase_inbox.rra_invc_no if is_formal else None
+```
+
+When the PO was linked to an import inbox (`ebm_import_inbox_id`) rather than the domestic
+purchase inbox, `purchase_inbox` was empty → `is_formal = False` → `regTyCd: "M"` and
+`spplrInvcNo: null`.
+
+**Fix:** Also check `po.ebm_import_inbox_id`. If set, `is_formal = True`, `regTyCd = "A"`,
+and `spplrInvcNo = import_inbox.declaration_no` (the RRA declaration reference).
+
+```python
+purchase_inbox = po.ebm_purchase_inbox_id if po else self.env['ebm.purchase.inbox']
+import_inbox   = po.ebm_import_inbox_id   if po else self.env['ebm.import.inbox']
+is_formal = bool(purchase_inbox) or bool(import_inbox)
+reg_ty_cd = 'A' if is_formal else 'M'
+if purchase_inbox:
+    spplr_invc_no = purchase_inbox.rra_invc_no
+elif import_inbox:
+    spplr_invc_no = import_inbox.declaration_no
+else:
+    spplr_invc_no = None
+```
+
+**Files changed:** `models/account_move.py` (lines ~863-876)
+
+---
+
+## [3.1.6] - 2026-06-18
+
+### Inbox UX Cleanup, VAT Toggle Wizard, Items Table, and Deletion Guard
+
+---
+
+#### 1. VAT Registered Toggle Now Opens Migration Wizard Directly [UX FIX]
+
+**Problem:** The "VAT Registered" boolean toggle in company settings was supposed to open
+the VAT Registration Migration wizard when clicked (turning it from OFF to ON). Instead,
+clicking it produced no visible response — the toggle snapped back to OFF silently.
+
+**Root cause (layer 1 — Python):** The `_onchange_ebm_vat_registered` method raised
+`RedirectWarning` to redirect the user to the wizard. In Odoo 17+ OWL, `RedirectWarning`
+raised inside an `onchange` RPC is silently discarded — the OWL form controller only
+processes `{value: ..., warning: ...}` from onchange responses; it never executes redirect
+actions. The exception was swallowed and nothing happened.
+
+**Fix (layer 1):** Changed `_onchange_ebm_vat_registered` to return a `warning` dict
+(visible dialog) and reset the field to `False`. This is now a last-resort fallback only.
+
+**Root cause (layer 2 — JavaScript):** `onchange` cannot reliably open a wizard dialog in
+Odoo 17+. The only reliable mechanism is a button (`type="object"`) or a client-side
+`action` service call.
+
+**Fix (layer 2):** Created a custom OWL field widget `vat_registered_toggle`
+(`static/src/js/vat_registered_toggle.js`) that subclasses `BooleanToggleField`. When the
+toggle fires OFF → ON, the widget calls `actionService.doAction(...)` to open the migration
+wizard directly — bypassing the `onchange` mechanism entirely.
+
+**Implementation notes:**
+- The widget descriptor is obtained from `registry.category("fields").get("boolean_toggle")`
+  rather than via a versioned import path — more resilient across Odoo versions.
+- The descriptor is spread when registering: `{ ...booleanToggleDescriptor, component: VatRegisteredToggle }`.
+  Odoo 17+ field registry requires an object with `component` property, not a bare class.
+- In Odoo 19, `BooleanToggleField.onChange` receives a `boolean` value (from its internal
+  `CheckBox` sub-component), not a DOM event. The override uses `async onChange(newValue)`
+  accordingly.
+
+**Files:** `models/res_company.py`, `static/src/js/vat_registered_toggle.js`,
+`views/res_company_views.xml`, `__manifest__.py`
+
+---
+
+#### 2. Redundant Inbox Action Buttons Removed [CLEANUP]
+
+**Removed from purchase inbox form:**
+- **"Create Vendor Bill"** (`action_convert_to_bill`) — the "Receive into Stock" wizard
+  already creates a draft bill as part of the PO flow; a separate button is redundant.
+- **"Approve with RRA"** (`action_approve_purchase`) — approval is sent automatically when
+  the linked vendor bill is confirmed and `savePurchases` succeeds. A manual button that
+  bypasses the bill flow could send a minimal approval to RRA without the full bill data.
+
+**Removed from import inbox form:**
+- **"Approve with RRA"** (`action_approve_import`) — same as above.
+- **"Create Bill"** (`action_create_bill`) — redundant for the same reason as purchase inbox.
+
+**"Approve All with RRA" list server action** unbound from both inbox list views
+(`binding_model_id` set to `False`). Since individual approval is automatic, bulk manual
+approval has no valid use case.
+
+**Kept:** "Receive into Stock", "Reject with RRA", "Mark Ignored", "Create Product" (import).
+
+**Files:** `views/ebm_purchase_inbox_views.xml`, `views/ebm_import_inbox_views.xml`
+
+---
+
+#### 3. Purchase Inbox Items Table [UX]
+
+**Enhancement:** The purchase inbox form previously showed item details only as a raw
+JSON code block (`item_list_json`). For a record with many line items, this required
+manually parsing the JSON to understand what was purchased.
+
+A computed `Html` field `item_list_html` now parses `item_list_json` and renders a
+structured Bootstrap table above the raw JSON:
+
+| # | Item Code | Item Name | Qty | Unit | Price | Supply Amt | Disc% | Disc Amt | Tax | Taxable Amt | Tax Amt | Total Amt |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+
+Columns omitted from the table (still readable in raw JSON): barcode (`bcd`), package unit
+(`pkgUnitCd`), package count (`pkg`), item class code (`itemClsCd`). Discount columns show
+`—` when zero to reduce visual noise.
+
+The raw JSON block is preserved below the table for complete field access.
+
+**Files:** `models/ebm_purchase_inbox.py`, `views/ebm_purchase_inbox_views.xml`
+
+---
+
+#### 4. Inbox Deletion Guard — Cannot Delete Confirmed or Linked Records [COMPLIANCE]
+
+**Problem:** Purchase inbox and import inbox records could be deleted via Odoo's standard
+delete action even after they had been approved with RRA or linked to Odoo documents. Once
+deleted, the record cannot be recovered — the RRA fetch cursor (`lastReqDt`) has already
+moved past it, so re-fetching will not return it.
+
+**Fix:** Added `unlink()` override to both `ebm.purchase.inbox` and `ebm.import.inbox`
+that blocks deletion when any of the following is true:
+
+| Condition | Blocked | Reason |
+|---|---|---|
+| `rra_confirmed = True` | ✓ | RRA has a confirmed ledger entry — deleting creates an unrecoverable ghost |
+| `status = 'approved'` or `'rejected'` | ✓ | Fiscal event already reported to RRA |
+| `picking_id` / `po_id` / `move_id` set | ✓ | Linked documents would become orphaned |
+| `status = 'pending'`, no linked docs | ✗ | Safe — nothing has happened yet |
+| `status = 'ignored'`, no linked docs | ✗ | Safe — no fiscal action taken |
+
+Error message points users to "Mark Ignored" as the correct action for records they no
+longer need to act on.
+
+**Files:** `models/ebm_purchase_inbox.py`, `models/ebm_import_inbox.py`
 
 ---
 

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_ebm_stock_adjustment_wizard_form" model="ir.ui.view">
+        <field name="name">ebm.stock.adjustment.wizard.form</field>
+        <field name="model">ebm.stock.adjustment.wizard</field>
+        <field name="arch" type="xml">
+            <form string="EBM Stock Adjustment">
+
+                <div class="alert alert-info mb-3" role="alert">
+                    Sends a stock adjustment to RRA so their shadow stock matches your
+                    physical inventory. <b>IN</b> = physical is higher than RRA knows (increases
+                    RRA shadow). <b>OUT</b> = physical is lower than RRA knows (decreases RRA shadow).
+                    Products not yet initialised in the VSDC are excluded — use
+                    <i>Push Initial EBM Stock</i> for those.
+                </div>
+
+                <group>
+                    <field name="reason"
+                           placeholder="e.g. Physical count discrepancy after audit..."/>
+                </group>
+
+                <field name="line_ids" widget="one2many">
+                    <list editable="bottom"
+                          decoration-muted="not include or (delta &gt;= -0.001 and delta &lt;= 0.001)"
+                          decoration-success="include and delta &gt; 0.001"
+                          decoration-danger="include and delta &lt; -0.001">
+                        <field name="product_tmpl_id" readonly="1" string="Product"/>
+                        <field name="physical_qty"    readonly="1" string="Physical"/>
+                        <field name="ebm_shadow_qty"  readonly="1" string="RRA Shadow"/>
+                        <field name="delta"           readonly="1" string="Gap"
+                               help="Physical − RRA shadow. Green = we have more; Red = RRA thinks we have more."/>
+                        <field name="direction" readonly="1" widget="badge"
+                               decoration-success="direction == 'in'"
+                               decoration-danger="direction == 'out'"/>
+                        <field name="adjustment_qty" string="Adj. Qty"/>
+                        <field name="include"/>
+                    </list>
+                </field>
+
+                <footer>
+                    <button name="action_confirm" type="object"
+                            string="Adjust &amp; Send to RRA"
+                            class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+
+            </form>
+        </field>
+    </record>
+
+</odoo>

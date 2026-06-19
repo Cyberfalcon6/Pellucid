@@ -76,12 +76,18 @@
                                     invisible="not ebm_enabled"
                                     help="Ping the VSDC to confirm it is reachable before starting a sales session."/>
                             <separator/>
-                            <field name="ebm_vat_registered" widget="boolean_toggle"
-                                   readonly="ebm_vat_registered and not ebm_allow_vat_toggle_for_testing"/>
-                            <div invisible="ebm_vat_registered">
+                            <!-- Toggle + button share ONE label/widget cell via o_row.
+                                 A standalone <div>/<button> directly in a 2-col group
+                                 consumes a single cell and shifts every following
+                                 label/widget pair (colspan is not honored here). -->
+                            <label for="ebm_vat_registered" string="VAT Registered"/>
+                            <div class="o_row">
+                                <field name="ebm_vat_registered" widget="vat_registered_toggle" nolabel="1"
+                                       readonly="ebm_vat_registered and not ebm_allow_vat_toggle_for_testing"/>
                                 <button name="action_open_vat_migration_wizard" type="object"
                                         string="Register for VAT"
-                                        class="btn-warning"
+                                        class="btn-warning ms-2"
+                                        invisible="ebm_vat_registered"
                                         help="Open the VAT Registration Migration wizard to transition this company to VAT registered status and update product tax types."/>
                             </div>
                             <field name="ebm_allow_vat_toggle_for_testing" widget="boolean_toggle"/>

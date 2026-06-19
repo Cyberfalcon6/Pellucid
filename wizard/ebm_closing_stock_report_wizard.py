@@ -14,8 +14,10 @@ class EbmClosingStockReportLine(models.TransientModel):
         'product.product', string='Product', readonly=True,
     )
     item_cd = fields.Char(string='EBM Item Code', readonly=True)
-    current_qty = fields.Float(string='Current Quantity', readonly=True)
-    qty_at_date = fields.Float(string='Quantity at Report Date', readonly=True)
+    current_qty = fields.Float(string='Current EBM Qty', readonly=True,
+                               help='Current EBM remaining stock (shadow ledger balance reported to RRA).')
+    qty_at_date = fields.Float(string='EBM Qty at Report Date', readonly=True,
+                               help='EBM remaining stock as of end-of-day on the report date.')
 
 
 class EbmClosingStockReport(models.TransientModel):
@@ -40,8 +42,12 @@ class EbmClosingStockReport(models.TransientModel):
 
         # Include products that are either company-specific or shared (company_id=False).
         # Filtering company_id = X alone excludes all shared products, returning nothing.
+        # NOTE (Odoo 19): the legacy ('type', '=', 'product') selector no longer matches —
+        # storable products now carry type='consu' + is_storable=True. Using the old domain
+        # returned zero products, which is why the report printed empty.
         product_domain = [
-            ('type', '=', 'product'),  # storable only — services have no stock
+            ('is_storable', '=', True),  # storable only — services/consumables have no EBM stock
+            ('product_tmpl_id.ebm_registered', '=', True),  # only items registered with EBM
             '|',
             ('product_tmpl_id.company_id', '=', self.company_id.id),
             ('product_tmpl_id.company_id', '=', False),
@@ -50,31 +56,43 @@ class EbmClosingStockReport(models.TransientModel):
             force_company=self.company_id.id
         ).search(product_domain)
 
-        future_moves = self.env['stock.move'].search([
-            ('state', '=', 'done'),
-            ('date', '>', date_to_dt),
+        # Remaining stock on RRA reports must reflect the EBM *shadow* ledger
+        # (product.ebm_rsd_qty), NOT Odoo's physical on-hand qty. The shadow qty is
+        # the balance as last confirmed to the VSDC. Historical "qty at date" is
+        # reconstructed from the confirmed ebm.stock.line trail (rsd_qty = balance
+        # AFTER each movement).
+        all_lines = self.env['ebm.stock.line'].search([
             ('product_id', 'in', products.ids),
-        ])
-
-        future_net = {product.id: 0.0 for product in products}
-        for move in future_moves:
-            qty_done = getattr(move, 'quantity', False) or getattr(move, 'quantity_done', 0.0)
-            src_usage = move.location_id.usage
-            dest_usage = move.location_dest_id.usage
-            if dest_usage == 'internal' and src_usage != 'internal':
-                future_net[move.product_id.id] += qty_done
-            elif src_usage == 'internal' and dest_usage != 'internal':
-                future_net[move.product_id.id] -= qty_done
+            ('vsdc_confirmed', '=', True),
+            ('company_id', '=', self.company_id.id),
+        ], order='product_id, date asc, id asc')
+        lines_by_product = {}
+        for sl in all_lines:
+            lines_by_product.setdefault(sl.product_id.id, []).append(sl)
 
         line_values = []
         for product in products:
-            current_qty = float(product.qty_available or 0.0)
-            closing_qty = round(current_qty - future_net.get(product.id, 0.0), 2)
+            tmpl = product.product_tmpl_id
+            # Current EBM (shadow) balance — fall back to physical only when never seeded.
+            current_qty = float(tmpl.ebm_rsd_qty) if tmpl.ebm_rsd_initialized \
+                else float(product.qty_available or 0.0)
+
+            # EBM balance as of end-of-day on the report date.
+            product_lines = lines_by_product.get(product.id, [])
+            before = [sl for sl in product_lines if sl.date and sl.date <= date_to_dt]
+            if before:
+                qty_at_date = before[-1].rsd_qty            # balance after last movement on/before date
+            elif product_lines:
+                first = product_lines[0]
+                qty_at_date = first.rsd_qty - first.qty     # opening balance before the first movement
+            else:
+                qty_at_date = current_qty                   # no EBM movements → unchanged
+
             line_values.append((0, 0, {
                 'product_id': product.id,
-                'item_cd': product.product_tmpl_id.ebm_item_cd or '',
-                'current_qty': current_qty,
-                'qty_at_date': closing_qty,
+                'item_cd': tmpl.ebm_item_cd or '',
+                'current_qty': round(current_qty, 2),
+                'qty_at_date': round(qty_at_date, 2),
             }))
 
         self.line_ids = [(5, 0, 0)] + line_values

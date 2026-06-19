@@ -41,3 +41,5 @@ access_ebm_vat_migration_wizard_manager,EBM VAT Migration Wizard,model_ebm_vat_m
 access_ebm_vat_migration_line_manager,EBM VAT Migration Line,model_ebm_vat_migration_line,account.group_account_manager,1,1,1,1
 access_ebm_stock_line_user,ebm.stock.line user,model_ebm_stock_line,account.group_account_user,1,0,0,0
 access_ebm_stock_line_manager,ebm.stock.line manager,model_ebm_stock_line,account.group_account_manager,1,1,1,1
+access_ebm_stock_adjustment_wizard,EBM Stock Adjustment Wizard,model_ebm_stock_adjustment_wizard,account.group_account_manager,1,1,1,1
+access_ebm_stock_adjustment_line,EBM Stock Adjustment Line,model_ebm_stock_adjustment_line,account.group_account_manager,1,1,1,1

@@ -62,6 +62,17 @@
                         <group>
                             <field name="ebm_registered" readonly="1" />
                             <field name="ebm_item_cd" readonly="1" string="EBM Item Code" />
+                            <field name="ebm_registered_price" readonly="1"
+                                   invisible="not ebm_registered"
+                                   string="RRA Registered Price"
+                                   help="Sales price sent to RRA at registration. Divergence from the current Sales Price means the item should be re-registered." />
+                            <label for="list_price" string="Current Sales Price"
+                                   invisible="not ebm_registered" />
+                            <div invisible="not ebm_registered">
+                                <field name="list_price" nolabel="1" readonly="1" class="d-inline-block"/>
+                                <span invisible="list_price - ebm_registered_price &lt; 0.01 and list_price - ebm_registered_price &gt; -0.01"
+                                      class="badge text-bg-warning ms-2">Price changed — re-register</span>
+                            </div>
                             <field name="ebm_stock_master_sent" readonly="1" />
                             <field name="ebm_rsd_qty" readonly="1" string="EBM Remaining Qty" />
                         </group>
@@ -151,4 +162,22 @@
             action = model.action_bulk_sync_ebm_registration_status()
         </field>
     </record>
+
+    <record id="action_ebm_stock_adjustment" model="ir.actions.server">
+        <field name="name">EBM Stock Adjustment</field>
+        <field name="model_id" ref="product.model_product_template"/>
+        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">
+action = {
+    'type': 'ir.actions.act_window',
+    'name': 'EBM Stock Adjustment',
+    'res_model': 'ebm.stock.adjustment.wizard',
+    'view_mode': 'form',
+    'target': 'new',
+}
+        </field>
+    </record>
+
 </odoo>

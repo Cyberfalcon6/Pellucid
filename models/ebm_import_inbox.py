@@ -77,6 +77,26 @@ class EbmImportInbox(models.Model):
 
     last_req_dt = fields.Datetime(string='Fetched At', readonly=True)
 
+    # ─── ORM Overrides ────────────────────────────────────────────────────────
+
+    def unlink(self):
+        for rec in self:
+            if rec.rra_confirmed or rec.status in ('approved', 'rejected'):
+                raise UserError(
+                    f'Cannot delete import inbox record "{rec.declaration_no or rec.id}": '
+                    'it has already been confirmed with RRA.\n\n'
+                    'Deleting it is permanent — the RRA fetch cursor (lastReqDt) has '
+                    'already moved past this record, so it cannot be re-fetched.\n\n'
+                    'Use "Mark Ignored" if you no longer need to act on it.'
+                )
+            if rec.picking_id or rec.po_id or rec.move_id:
+                raise UserError(
+                    f'Cannot delete import inbox record "{rec.declaration_no or rec.id}": '
+                    'it has linked Odoo documents (purchase order, receipt, or vendor bill).\n\n'
+                    'Unlink or delete the related documents first.'
+                )
+        return super().unlink()
+
     @api.depends('impt_item_stts_cd')
     def _compute_stts_name(self):
         mapping = {'1': 'Unsent', '2': 'Waiting', '3': 'Approved', '4': 'Cancelled'}

@@ -10,15 +10,20 @@ class EbmVatMigrationWizard(models.TransientModel):
     company_id = fields.Many2one('res.company', required=True)
     product_line_ids = fields.One2many('ebm.vat.migration.line', 'wizard_id', string='Products')
 
-    @api.model_create_multi
-    def create(self, vals_list):
-        records = super().create(vals_list)
-        for rec in records:
-            rec._populate_lines()
-        return records
+    @api.model
+    def default_get(self, fields_list):
+        """Populate the product lines when the dialog OPENS.
 
-    def _populate_lines(self):
-        """Create migration lines for all registered products with non-VAT tax type."""
+        Must be default_get, not create(): a wizard opened with target='new' shows
+        defaults immediately but does not call create() until it is confirmed — so
+        populating in create() left the list empty on screen. Under a non-VAT
+        company every registered product is reported as Type D, so we list them all
+        and pre-fill any stored A/B/C (else B) as the new type."""
+        res = super().default_get(fields_list)
+        # Only Type-D (or untyped, effectively-D) registered products. Products
+        # explicitly typed A/B/C are deliberately excluded — under a non-VAT company
+        # they're already blocked from sale by the guard until VAT registration, and
+        # they keep their existing type, so they don't need re-typing here.
         non_vat_code_ids = self.env['ebm.code'].search([
             ('code_class', '=', '04'),
             ('code', 'in', ['D', '']),
@@ -29,13 +34,15 @@ class EbmVatMigrationWizard(models.TransientModel):
             ('ebm_tax_ty_id', '=', False),
             ('ebm_tax_ty_id', 'in', non_vat_code_ids),
         ])
+        lines = []
         for product in products:
-            self.env['ebm.vat.migration.line'].create({
-                'wizard_id': self.id,
+            lines.append((0, 0, {
                 'product_id': product.id,
                 'current_tax_type': product.ebm_tax_ty_id.code or 'D',
                 'new_tax_type': 'B',
-            })
+            }))
+        res['product_line_ids'] = lines
+        return res
 
     def action_confirm(self):
         self.ensure_one()
