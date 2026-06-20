@@ -8,6 +8,7 @@ _RW_TZ = pytz.timezone('Africa/Kigali')
 CATEGORY_LABELS = {
     'imports':   'Import Items',
     'purchases': 'Purchase Inbox',
+    'notices':   'Notices',
     'codes':     'Standard Codes & Item Classes',
 }
 
@@ -23,6 +24,7 @@ class EbmResetReqDtWizard(models.TransientModel):
     category = fields.Selection([
         ('imports',   'Import Items'),
         ('purchases', 'Purchase Inbox'),
+        ('notices',   'Notices'),
         ('codes',     'Standard Codes & Item Classes'),
     ], string='Category', required=True, default='imports',
        help='Which inbox / data set to reset the fetch date for.')
@@ -46,6 +48,8 @@ class EbmResetReqDtWizard(models.TransientModel):
                 rec.current_val = str(co.ebm_last_import_req_dt) if co.ebm_last_import_req_dt else 'Not set (will fetch from epoch)'
             elif rec.category == 'purchases':
                 rec.current_val = str(co.ebm_last_purchase_req_dt) if co.ebm_last_purchase_req_dt else 'Not set (will fetch from epoch)'
+            elif rec.category == 'notices':
+                rec.current_val = str(co.ebm_last_notice_req_dt) if co.ebm_last_notice_req_dt else 'Not set (will fetch from epoch)'
             elif rec.category == 'codes':
                 rec.current_val = co.ebm_last_sync_dt or 'Not set (will fetch from epoch)'
             else:
@@ -63,6 +67,8 @@ class EbmResetReqDtWizard(models.TransientModel):
             co.write({'ebm_last_import_req_dt': self.new_req_dt})
         elif self.category == 'purchases':
             co.write({'ebm_last_purchase_req_dt': self.new_req_dt})
+        elif self.category == 'notices':
+            co.write({'ebm_last_notice_req_dt': self.new_req_dt})
         elif self.category == 'codes':
             # ebm_last_sync_dt is a Char in YYYYMMDDHHMMSS (Kigali local time).
             dt_local = pytz.utc.localize(self.new_req_dt).astimezone(_RW_TZ)
@@ -91,6 +97,8 @@ class EbmResetReqDtWizard(models.TransientModel):
             return self.env['ebm.import.inbox'].with_company(self.company_id).action_fetch_from_rra()
         elif self.category == 'purchases':
             return self.env['ebm.purchase.inbox'].with_company(self.company_id).action_fetch_from_rra()
+        elif self.category == 'notices':
+            return self.company_id.action_fetch_ebm_notices()
         elif self.category == 'codes':
             return self.company_id.action_sync_codes()
 
@@ -122,6 +130,9 @@ class ResCompanyResetReqDt(models.Model):
 
     def action_reset_purchase_req_dt(self):
         return self._open_reset_req_dt_wizard('purchases')
+
+    def action_reset_notice_req_dt(self):
+        return self._open_reset_req_dt_wizard('notices')
 
     def action_reset_codes_req_dt(self):
         return self._open_reset_req_dt_wizard('codes')

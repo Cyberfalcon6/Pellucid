@@ -116,6 +116,11 @@ class ResCompany(models.Model):
         readonly=True,
         help='Last time import items were fetched from RRA.',
     )
+    ebm_last_notice_req_dt = fields.Datetime(
+        string='Last Notice Fetch',
+        readonly=True,
+        help='Last time notices were fetched from RRA.',
+    )
     ebm_codes_sync_state = fields.Selection(
         selection=[
             ('idle', 'Idle'),
