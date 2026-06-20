@@ -5,6 +5,7 @@ import logging
 from datetime import datetime
 from odoo import api, fields, models
 from odoo.exceptions import UserError
+from .ebm_purchase_inbox import _dt_to_rra
 
 _logger = logging.getLogger(__name__)
 
@@ -96,7 +97,8 @@ class ResCompany(models.Model):
             raise UserError('EBM is not initialized for this company.')
 
         client = self._get_vsdc_client()
-        result = client.get_notices()
+        last_req_dt_value = _dt_to_rra(self.ebm_last_notice_req_dt)
+        result = client.get_notices(last_req_dt=last_req_dt_value)
         if isinstance(result, dict):
             notices = result.get('data') or result
         else:
@@ -121,6 +123,10 @@ class ResCompany(models.Model):
             notice = self.env['ebm.notice'].sudo().create_from_vsdc(self, notice_data)
             if notice:
                 created += 1
+
+        # Only advance the cursor when RRA actually returned notices.
+        if expanded:
+            self.sudo().write({'ebm_last_notice_req_dt': fields.Datetime.now()})
 
         action = self.env.ref('rra_ebm_connector.action_ebm_notices').read()[0]
         action['domain'] = [('company_id', '=', self.id)]

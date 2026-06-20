@@ -200,6 +200,22 @@
                                     icon="fa-calendar"
                                     help="Open the wizard to change the lastReqDt for the purchase inbox."/>
                         </div>
+                        <!-- Notices -->
+                        <field name="ebm_last_notice_req_dt" readonly="1" string="Last Notice Fetch"/>
+                        <div class="o_row" colspan="2">
+                            <button name="action_fetch_ebm_notices"
+                                    type="object"
+                                    string="Fetch Notices Now"
+                                    class="btn-secondary"
+                                    icon="fa-cloud-download"
+                                    help="Pull new notices from RRA/VSDC using the current lastReqDt."/>
+                            <button name="action_reset_notice_req_dt"
+                                    type="object"
+                                    string="Reset Notice Date…"
+                                    class="btn-secondary"
+                                    icon="fa-calendar"
+                                    help="Open the wizard to change the lastReqDt for notices."/>
+                        </div>
                         <!-- Standard Codes -->
                         <div class="o_row" colspan="2">
                             <button name="action_reset_codes_req_dt"
