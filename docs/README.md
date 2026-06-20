@@ -63,7 +63,7 @@ Go to **Settings → EBM Initialization Wizard**
 This software is **proprietary and confidential**. 
 
 - **Licensed under**: Custom EBM Connector License
-- **Copyright**: Your Company Name © 2026
+- **Copyright**: iConsult © 2026
 - **License Activation**: Required on first use
 - **Support**: contact@iconsult.rw
 
