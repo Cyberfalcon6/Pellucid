@@ -178,8 +178,11 @@ class EbmImportInbox(models.Model):
             })
             new_count += 1
 
-        # Always advance the date after a successful API call.
-        company.sudo().write({'ebm_last_import_req_dt': fields.Datetime.now()})
+        # Only advance the cursor when RRA actually returned items. Advancing on
+        # an empty response would place the cursor ahead of any imports RRA adds
+        # backdated to the gap window, causing them to be missed on the next fetch.
+        if import_list:
+            company.sudo().write({'ebm_last_import_req_dt': fields.Datetime.now()})
 
         if total_from_rra == 0:
             message = 'No import items found on RRA for this period.'
