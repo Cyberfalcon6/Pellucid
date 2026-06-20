@@ -257,7 +257,7 @@ class ProductTemplate(models.Model):
 
     def _coerce_type_from_ebm_item_ty(self, vals):
         """If ebm_item_ty_id is being set and Odoo product type is not explicitly
-        provided, auto-set type='product' for physical goods (1,2) or 'service' (3)."""
+        provided, auto-set type/is_storable for physical goods (1,2) or 'service' (3)."""
         if 'ebm_item_ty_id' not in vals or 'type' in vals:
             return vals
         ty_id = vals['ebm_item_ty_id']
@@ -265,7 +265,7 @@ class ProductTemplate(models.Model):
             return vals
         ty_cd = self.env['ebm.code'].browse(ty_id).code
         if ty_cd in ('1', '2'):
-            return dict(vals, type='product')
+            return dict(vals, type='consu', is_storable=True)
         if ty_cd == '3':
             return dict(vals, type='service')
         return vals
@@ -287,28 +287,28 @@ class ProductTemplate(models.Model):
 
     # ─── Restrict tax type for non-VAT companies ──────────────────────────────
 
-    @api.constrains('type', 'ebm_item_ty_id')
+    @api.constrains('is_storable', 'ebm_item_ty_id')
     def _check_storable_when_physical_ebm_type(self):
         for rec in self:
             ty_cd = rec.ebm_item_ty_id.code if rec.ebm_item_ty_id else ''
-            if ty_cd and ty_cd != '3' and rec.type != 'product':
+            if ty_cd and ty_cd != '3' and not rec.is_storable:
                 raise ValidationError(
                     f'Product "{rec.name}": EBM type "{rec.ebm_item_ty_id.name}" '
-                    f'requires inventory tracking. Set the product type to Storable, '
+                    f'requires inventory tracking. Enable "Track Inventory", '
                     f'or change the EBM type to Service.'
                 )
 
-    @api.onchange('type')
+    @api.onchange('type', 'is_storable')
     def _onchange_type_ebm_guard(self):
-        """Block setting a non-storable type when the EBM type is a physical good."""
+        """Block removing inventory tracking when the EBM type is a physical good."""
         ty_cd = self.ebm_item_ty_id.code if self.ebm_item_ty_id else ''
-        if ty_cd and ty_cd != '3' and self.type != 'product':
-            self.type = 'product'
+        if ty_cd and ty_cd != '3' and (self.type == 'service' or not self.is_storable):
+            self.type = 'consu'
+            self.is_storable = True
             return {
                 'warning': {
-                    'title': 'Product Type Locked',
+                    'title': 'Inventory Tracking Required',
                     'message': (
-                        f'Cannot set product type to non-storable: '
                         f'EBM type "{self.ebm_item_ty_id.name}" requires inventory tracking. '
                         f'Change the EBM type to Service first if this product does not carry stock.'
                     ),
@@ -321,21 +321,22 @@ class ProductTemplate(models.Model):
         ty_cd = self.ebm_item_ty_id.code if self.ebm_item_ty_id else ''
         if not ty_cd:
             return
-        if ty_cd != '3':  # anything except Service → must be storable
-            if self.type != 'product':
-                self.type = 'product'
+        if ty_cd != '3':  # Raw Material or Finished Product → must be storable
+            if not self.is_storable:
+                self.type = 'consu'
+                self.is_storable = True
                 return {
                     'warning': {
                         'title': 'Inventory Tracking Enabled',
                         'message': (
-                            'Product type has been set to Storable (inventory tracked) '
-                            'because only Service products can have tracking disabled. '
+                            'Inventory tracking has been enabled '
+                            'because only Service products can have it disabled. '
                             'Stock movements will now be reported to RRA.'
                         ),
                     }
                 }
         else:  # Service
-            if self.type == 'product':
+            if self.is_storable:
                 self.type = 'service'
 
     @api.onchange('ebm_tax_ty_id')

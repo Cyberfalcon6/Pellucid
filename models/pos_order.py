@@ -200,7 +200,7 @@ class PosOrder(models.Model):
                 continue
             required_qty = {}
             for line in order.lines.filtered(
-                    lambda l: l.product_id and l.product_id.type == 'product' and l.qty > 0):
+                    lambda l: l.product_id and l.product_id.is_storable and l.qty > 0):
                 required_qty[line.product_id.id] = required_qty.get(line.product_id.id, 0.0) + line.qty
             for product_id, qty in required_qty.items():
                 product = self.env['product.product'].browse(product_id)
