@@ -230,9 +230,11 @@ class EbmPurchaseInbox(models.Model):
             })
             new_count += 1
 
-        # Always advance the date after a successful API call so the next fetch
-        # only asks for purchases created after this moment.
-        company.sudo().write({'ebm_last_purchase_req_dt': fields.Datetime.now()})
+        # Only advance the cursor when RRA actually returned items. Advancing on
+        # an empty response would place the cursor ahead of any purchases RRA adds
+        # backdated to the gap window, causing them to be missed on the next fetch.
+        if purchase_list:
+            company.sudo().write({'ebm_last_purchase_req_dt': fields.Datetime.now()})
 
         if total_from_rra == 0:
             message = 'No purchases found on RRA for this period.'
