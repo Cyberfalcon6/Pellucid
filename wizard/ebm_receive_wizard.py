@@ -160,11 +160,40 @@ class EbmReceiveWizard(models.TransientModel):
 
     # ── PO Flow ───────────────────────────────────────────────────────────────
 
-    def _create_po_receipt(self, mapped_lines):
-        if not self.partner_id:
-            raise UserError('A vendor is required to create a Purchase Order. Please select a vendor.')
+    def _resolve_vendor(self):
+        """Return the vendor to use for the PO/bill.
 
+        Priority:
+        1. Explicitly selected in the wizard.
+        2. Auto-found by the inbox supplier TIN.
+        3. Auto-created from inbox supplier data (minimal contact).
+        """
+        if self.partner_id:
+            return self.partner_id
+        inbox = (self.purchase_inbox_id if self.source == 'purchase'
+                 else self.import_inbox_id if self.source == 'import'
+                 else self.env['ebm.purchase.inbox'])
+        if not inbox:
+            raise UserError('No vendor selected and no inbox record to derive one from.')
+        tin  = getattr(inbox, 'spplr_tin', '') or ''
+        name = getattr(inbox, 'spplr_nm', '') or getattr(inbox, 'exptr_nm', '') or 'Unknown Supplier'
+        if tin:
+            partner = self.env['res.partner'].search(
+                [('vat', '=', tin), ('parent_id', '=', False)], limit=1
+            ) or self.env['res.partner'].search([('vat', '=', tin)], limit=1)
+            if partner:
+                return partner
+        # Auto-create a minimal supplier contact so the PO can be saved.
+        return self.env['res.partner'].create({
+            'name': name,
+            'vat': tin or False,
+            'is_company': True,
+            'supplier_rank': 1,
+        })
+
+    def _create_po_receipt(self, mapped_lines):
         company = self.company_id
+        vendor = self._resolve_vendor()
         po_lines = [(0, 0, {
             'name': line.rra_item_nm or line.product_id.name,
             'product_id': line.product_id.id,
@@ -175,7 +204,7 @@ class EbmReceiveWizard(models.TransientModel):
         }) for line in mapped_lines]
 
         po = self.env['purchase.order'].create({
-            'partner_id': self.partner_id.id,
+            'partner_id': vendor.id,
             'company_id': company.id,
             'origin': self._get_origin(),
             'order_line': po_lines,
@@ -189,10 +218,6 @@ class EbmReceiveWizard(models.TransientModel):
 
         self._link_picking(picking, po=po)
 
-        # Create a draft vendor bill linked to each PO line so the user only
-        # needs to confirm it after the receipt is validated — no manual bill
-        # creation needed. purchase_line_id on each line ensures the RRA inbox
-        # detection chain works at confirmation time.
         bill_lines = [(0, 0, {
             'product_id': pol.product_id.id,
             'name': pol.name,
@@ -203,7 +228,7 @@ class EbmReceiveWizard(models.TransientModel):
 
         bill = self.env['account.move'].create({
             'move_type': 'in_invoice',
-            'partner_id': po.partner_id.id,
+            'partner_id': vendor.id,
             'invoice_origin': po.name,
             'ref': self._get_origin() or False,
             'invoice_line_ids': bill_lines,

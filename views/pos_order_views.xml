@@ -29,6 +29,11 @@
                     <field name="ebm_refund_reason"
                            invisible="amount_total &gt;= 0"
                            help="Reason code for refunds (POS refunds only)."/>
+                    <button name="action_print_electronic_journal"
+                           type="object"
+                           string="Print Electronic Journal"
+                           class="btn-secondary"
+                           invisible="state != 'done' or not ebm_rcpt_no or not company_id.ebm_enabled"/>
                 </group>
             </xpath>
 

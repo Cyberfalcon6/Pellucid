@@ -9,7 +9,7 @@
                 <sheet>
                     <group>
                         <group string="Vendor">
-                            <field name="partner_id" placeholder="Select vendor…"/>
+                            <field name="partner_id" placeholder="Select vendor… (optional — auto-resolved from supplier TIN if left blank)"/>
                             <field name="source" invisible="1"/>
                             <field name="use_po_flow" invisible="1"/>
                         </group>

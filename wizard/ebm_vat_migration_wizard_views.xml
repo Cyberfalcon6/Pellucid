@@ -8,28 +8,29 @@
         <field name="arch" type="xml">
             <form>
                 <div class="alert alert-warning" role="alert">
-                    <strong> VAT Registration Migration</strong><br/>
-                    You are transitioning to VAT registered status. Below are all products currently set as
-                    <strong>non-VAT (Type D)</strong>. You must select the correct tax type for each product.<br/>
-                    This action is <strong>mandatory</strong> and cannot be skipped.
-                </div>
+                    <strong> VAT Registration Migration</strong><br /> You are transitioning to VAT
+                    registered status. Below are all products currently set as <strong>non-VAT (Type
+                    D)</strong>. You must select the correct tax type for each product.<br /> This
+                    action is <strong>mandatory</strong> and cannot be skipped. </div>
 
                 <group>
-                    <field name="company_id" readonly="1" string="Company"/>
+                    <field name="company_id" readonly="1" string="Company" />
                 </group>
 
-                <separator string="Products to Migrate"/>
+                <separator string="Products to Migrate" />
                 <field name="product_line_ids" readonly="0">
                     <list editable="top" create="0" delete="0">
-                        <field name="product_id" readonly="1" string="Product"/>
-                        <field name="current_tax_type" readonly="1" string="Current Type"/>
-                        <field name="new_tax_type" string="New Tax Type" required="1"/>
+                        <field name="product_id" readonly="1" force_save="1" string="Product" />
+                        <field name="current_tax_type" readonly="1" force_save="1"
+                            string="Current Type" />
+                        <field name="new_tax_type" string="New Tax Type" required="1" />
                     </list>
                 </field>
 
                 <footer>
-                    <button name="action_confirm" type="object" string="Complete Migration" class="btn-primary"/>
-                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                    <button name="action_confirm" type="object" string="Complete Migration"
+                        class="btn-primary" />
+                    <button string="Cancel" class="btn-secondary" special="cancel" />
                 </footer>
             </form>
         </field>

@@ -691,7 +691,7 @@
                                 <div>Client Name: <t t-esc="sncu['name']"/></div>
                                 <t t-set="a4_vat" t-value="(sncu['vat'] or '').strip()"/>
                                 <t t-set="a4_has_tin" t-value="bool(a4_vat) and a4_vat.isdigit() and len(a4_vat) == 9 and a4_vat != '999999999'"/>
-                                <div>Client TIN: <t t-esc="a4_vat if a4_has_tin else 'null'"/></div>
+                                <t t-if="a4_has_tin"><div>Client TIN: <t t-esc="a4_vat"/></div></t>
                                 <t t-if="sncu['phone']">
                                     <div>Client Tel: <t t-esc="sncu['phone']"/></div>
                                 </t>
@@ -706,7 +706,7 @@
                                         REF. NORMAL RECEIPT#: <t t-esc="o.reversed_entry_id.ebm_invoice_no or o.reversed_entry_id.name or o.ref or ''"/>
                                     </div>
                                     <div style="border: 1px solid black; padding: 8px;">
-                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <t t-esc="formatted_confirm_time"/>
+                                        Date : <t t-esc="formatted_date"/>&#160;&#160;Time : <t t-esc="formatted_confirm_time"/>
                                     </div>
                                 </t>
                                 <t t-else="">
@@ -714,7 +714,7 @@
                                         INVOICE NO : <t t-esc="o.ebm_invoice_no or o.name"/>
                                     </div>
                                     <div style="border: 1px solid black; padding: 8px;">
-                                        Date : <t t-esc="formatted_date"/> &amp;nbsp;&amp;nbsp; Time : <t t-esc="formatted_confirm_time"/>
+                                        Date : <t t-esc="formatted_date"/>&#160;&#160;Time : <t t-esc="formatted_confirm_time"/>
                                     </div>
                                 </t>
                             </td>

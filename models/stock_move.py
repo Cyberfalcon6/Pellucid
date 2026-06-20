@@ -137,10 +137,12 @@ class StockMove(models.Model):
 
         self.ebm_status = 'queued'
         ref = f"ADJ-{self.id}"
-        self.env['ebm.queue'].sudo().enqueue(
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
             operation='stock_io',
             ref=ref,
             payload=payload,
             stock_move=self,
             company=company,
         )
+        # Dispatch immediately; cron remains the fallback on failure
+        queue_item._try_dispatch_now()

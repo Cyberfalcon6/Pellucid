@@ -536,7 +536,7 @@ class PosOrder(models.Model):
             'rptNo': self.ebm_invoice_no,
             'trdeNm': co.name or '',
             'adrs': ', '.join(adrs_parts),
-            'topMsg': "\n".join(filter(None, [co.name, ', '.join(adrs_parts) or None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None, ('Tel: ' + co.phone) if co.phone else None])),
+            'topMsg': "\n".join(filter(None, [co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,
@@ -968,5 +968,72 @@ class PosOrder(models.Model):
             'ebm_taxbl_amt_d': order.ebm_taxbl_amt_d or 0.0,
             'ebm_tax_amt_d':   order.ebm_tax_amt_d   or 0.0,
         }
+
+    def action_print_electronic_journal(self):
+        self.ensure_one()
+        return self.env.ref('rra_ebm_connector.action_report_ebm_ej_from_pos').report_action(self)
+
+    def get_payload_data(self):
+        """Return the EBM payload dict for Electronic Journal report.
+        Mirrors the ebm.log method so the EJ template works from POS orders too."""
+        self.ensure_one()
+        import json
+        payload = {}
+        # Try to get from linked queue entry
+        if self.ebm_queue_id and self.ebm_queue_id.payload_json:
+            try:
+                payload = json.loads(self.ebm_queue_id.payload_json)
+            except Exception:
+                pass
+        # Fallback to linked log
+        if not payload:
+            log = self.env['ebm.log'].sudo().search([
+                ('pos_order_id', '=', self.id),
+                ('status', '=', 'success'),
+            ], limit=1)
+            if log and log.payload_json:
+                try:
+                    payload = json.loads(log.payload_json)
+                except Exception:
+                    pass
+        return payload
+
+    def get_ebm_company_view(self):
+        """Return frozen company identity for EJ (mirrors ebm.log method)."""
+        self.ensure_one()
+        import json
+        snap_json = self.ebm_receipt_snapshot or False
+        if snap_json:
+            try:
+                co = json.loads(snap_json).get('company') or {}
+                if co:
+                    return co
+            except Exception:
+                pass
+        c = self.company_id
+        return {
+            'name':   c.name or '',
+            'vat':    c.vat or c.ebm_tin or '',
+            'sdc_id': c.ebm_sdc_id or '',
+            'mrc':    c.ebm_mrc_no or '',
+            'branch': c.ebm_branch_id or '00',
+            'cis':    c.ebm_cis_version or '3.0.0',
+        }
+
+    def get_formatted_vsdc_date(self):
+        """Format VSDC date for EJ (mirrors ebm.log method)."""
+        self.ensure_one()
+        raw = (self.ebm_vsdc_rcpt_date or '').strip()
+        if len(raw) == 14 and raw.isdigit():
+            return f"{raw[6:8]}/{raw[4:6]}/{raw[0:4]} {raw[8:10]}:{raw[10:12]}:{raw[12:14]}"
+        return raw or ''
+
+    def get_local_datetime(self):
+        """Return local time formatted for EJ (mirrors ebm.log method)."""
+        self.ensure_one()
+        import pytz
+        _KIGALI = pytz.timezone('Africa/Kigali')
+        dt = self.date_order or self.create_date or fields.Datetime.now()
+        return dt.astimezone(_KIGALI).strftime('%d/%m/%Y %H:%M:%S')
 
 
