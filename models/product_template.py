@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from ..vsdc_client import EBMConnectionError, EBMAPIError
 
 _logger = logging.getLogger(__name__)
@@ -255,13 +255,30 @@ class ProductTemplate(models.Model):
         fields.append('ebm_item_cd')  # RRA item code — shown on the A4 POS invoice layout
         return fields
 
+    def _coerce_type_from_ebm_item_ty(self, vals):
+        """If ebm_item_ty_id is being set and Odoo product type is not explicitly
+        provided, auto-set type='product' for physical goods (1,2) or 'service' (3)."""
+        if 'ebm_item_ty_id' not in vals or 'type' in vals:
+            return vals
+        ty_id = vals['ebm_item_ty_id']
+        if not ty_id:
+            return vals
+        ty_cd = self.env['ebm.code'].browse(ty_id).code
+        if ty_cd in ('1', '2'):
+            return dict(vals, type='product')
+        if ty_cd == '3':
+            return dict(vals, type='service')
+        return vals
+
     @api.model_create_multi
     def create(self, vals_list):
+        vals_list = [self._coerce_type_from_ebm_item_ty(v) for v in vals_list]
         records = super().create(vals_list)
         records._auto_assign_ebm_item_cd()
         return records
 
     def write(self, vals):
+        vals = self._coerce_type_from_ebm_item_ty(vals)
         res = super().write(vals)
         trigger = {'ebm_item_ty_id', 'ebm_pkg_unit_id', 'ebm_qty_unit_id', 'ebm_orign_nat_cd'}
         if trigger & set(vals.keys()):
@@ -269,6 +286,57 @@ class ProductTemplate(models.Model):
         return res
 
     # ─── Restrict tax type for non-VAT companies ──────────────────────────────
+
+    @api.constrains('type', 'ebm_item_ty_id')
+    def _check_storable_when_physical_ebm_type(self):
+        for rec in self:
+            ty_cd = rec.ebm_item_ty_id.code if rec.ebm_item_ty_id else ''
+            if ty_cd and ty_cd != '3' and rec.type != 'product':
+                raise ValidationError(
+                    f'Product "{rec.name}": EBM type "{rec.ebm_item_ty_id.name}" '
+                    f'requires inventory tracking. Set the product type to Storable, '
+                    f'or change the EBM type to Service.'
+                )
+
+    @api.onchange('type')
+    def _onchange_type_ebm_guard(self):
+        """Block setting a non-storable type when the EBM type is a physical good."""
+        ty_cd = self.ebm_item_ty_id.code if self.ebm_item_ty_id else ''
+        if ty_cd and ty_cd != '3' and self.type != 'product':
+            self.type = 'product'
+            return {
+                'warning': {
+                    'title': 'Product Type Locked',
+                    'message': (
+                        f'Cannot set product type to non-storable: '
+                        f'EBM type "{self.ebm_item_ty_id.name}" requires inventory tracking. '
+                        f'Change the EBM type to Service first if this product does not carry stock.'
+                    ),
+                }
+            }
+
+    @api.onchange('ebm_item_ty_id')
+    def _onchange_ebm_item_ty_id(self):
+        """Non-service EBM types must have inventory tracking on."""
+        ty_cd = self.ebm_item_ty_id.code if self.ebm_item_ty_id else ''
+        if not ty_cd:
+            return
+        if ty_cd != '3':  # anything except Service → must be storable
+            if self.type != 'product':
+                self.type = 'product'
+                return {
+                    'warning': {
+                        'title': 'Inventory Tracking Enabled',
+                        'message': (
+                            'Product type has been set to Storable (inventory tracked) '
+                            'because only Service products can have tracking disabled. '
+                            'Stock movements will now be reported to RRA.'
+                        ),
+                    }
+                }
+        else:  # Service
+            if self.type == 'product':
+                self.type = 'service'
 
     @api.onchange('ebm_tax_ty_id')
     def _onchange_ebm_tax_ty_id(self):
@@ -731,6 +799,9 @@ class ProductTemplate(models.Model):
             )
         except Exception as e:
             raise UserError(f"Composition sync failed: {e}")
+    def action_saveStockMaster(self):
+        self.ensure_one()
+        
 
 class ProductProduct(models.Model):
     _inherit = 'product.product'

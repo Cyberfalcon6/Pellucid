@@ -1,19 +1,12 @@
 # -*- coding: utf-8 -*-
-import time as _time
-from decimal import Decimal, ROUND_HALF_UP
 import logging
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
-from ..vsdc_client import VSDCClient
 
 _logger = logging.getLogger(__name__)
-_CENTS = Decimal('0.01')
-EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
 
-
-def _q(v):
-    return float(Decimal(str(v)).quantize(_CENTS, rounding=ROUND_HALF_UP))
+_PENDING_STATES = ('confirmed', 'assigned', 'waiting', 'partially_available')
 
 
 class EbmStockAdjustmentWizard(models.TransientModel):
@@ -23,7 +16,7 @@ class EbmStockAdjustmentWizard(models.TransientModel):
     reason = fields.Char(
         string='Reason',
         required=True,
-        help='Sent to RRA as the remark on the adjustment stockIO.',
+        help='Logged locally as the reason for this shadow quantity reset.',
     )
     line_ids = fields.One2many('ebm.stock.adjustment.line', 'wizard_id', string='Products')
     company_id = fields.Many2one('res.company', default=lambda self: self.env.company)
@@ -38,34 +31,59 @@ class EbmStockAdjustmentWizard(models.TransientModel):
         for tmpl in self.env['product.template'].browse(template_ids):
             if not tmpl.is_storable:
                 continue
-            if not tmpl.ebm_rsd_initialized:
-                continue  # not yet seeded via VSDC — use "Push Initial EBM Stock" first
             physical_qty = tmpl.qty_available
-            ebm_qty = tmpl.ebm_rsd_qty
-            delta = _q(physical_qty - ebm_qty)
+            ebm_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else 0.0
+            delta = round(physical_qty - ebm_qty, 4)
+
+            # Count pending stock moves: these may fully explain the gap, so
+            # adjusting the shadow would corrupt it. The user must validate or
+            # cancel those moves first.
+            variant_ids = tmpl.product_variant_ids.ids
+            pending_moves = self.env['stock.move'].search_count([
+                ('product_id', 'in', variant_ids),
+                ('state', 'in', _PENDING_STATES),
+                ('picking_id', '!=', False),
+            ])
+
             lines.append((0, 0, {
                 'product_tmpl_id': tmpl.id,
                 'physical_qty': physical_qty,
                 'ebm_shadow_qty': ebm_qty,
                 'delta': delta,
                 'adjustment_qty': abs(delta),
-                'include': abs(delta) > 0.001,
+                'pending_move_count': pending_moves,
+                # Auto-uncheck if pending moves exist — the gap is likely explained
+                # by in-flight transfers that haven't been validated yet.
+                'include': abs(delta) > 0.001 and not pending_moves,
             }))
         res['line_ids'] = lines
         return res
 
     def action_confirm(self):
-        company = self.company_id or self.env.company
-        if not (company.ebm_enabled and company.ebm_initialized):
-            raise UserError('EBM is not configured for this company.')
         to_process = self.line_ids.filtered(lambda l: l.include and l.adjustment_qty > 0.001)
         if not to_process:
             raise UserError(
                 'No lines selected for adjustment. '
                 'Tick "Include" and set a non-zero quantity on at least one line.'
             )
+
+        # Hard-block: never adjust a product that still has pending moves.
+        # The gap is most likely caused by unvalidated transfers, not a real discrepancy.
+        blocked = to_process.filtered(lambda l: l.pending_move_count > 0)
+        if blocked:
+            names = '\n'.join(
+                f'  • {l.product_tmpl_id.name} ({l.pending_move_count} pending move(s))'
+                for l in blocked
+            )
+            raise UserError(
+                'The following products have unvalidated stock moves that may already '
+                'explain the gap between physical and shadow stock.\n\n'
+                f'{names}\n\n'
+                'Validate or cancel those moves first, then reopen this wizard.'
+            )
+
         for line in to_process:
-            line._enqueue_adjustment(self.reason, company)
+            line._apply_local_adjustment(self.reason)
         return {'type': 'ir.actions.act_window_close'}
 
 
@@ -89,12 +107,17 @@ class EbmStockAdjustmentLine(models.TransientModel):
         [('in', 'IN ▲'), ('out', 'OUT ▼')],
         string='Direction',
         compute='_compute_direction',
-        help='IN (sarTyCd 02): increases RRA shadow to match higher physical stock.\n'
-             'OUT (sarTyCd 13): decreases RRA shadow to match lower physical stock.',
+        help='IN: shadow qty will be increased to close gap.\nOUT: shadow qty will be decreased.',
     )
     adjustment_qty = fields.Float(
         'Adj. Qty', digits='Product Unit of Measure',
         help='Quantity to report. Defaults to the full gap; reduce for a partial adjustment.',
+    )
+    pending_move_count = fields.Integer(
+        'Pending Moves', readonly=True,
+        help='Number of unvalidated stock moves for this product. '
+             'If non-zero the gap is likely explained by in-flight transfers — '
+             'validate or cancel those moves before adjusting the shadow stock.',
     )
     include = fields.Boolean('Include', default=True)
 
@@ -108,93 +131,33 @@ class EbmStockAdjustmentLine(models.TransientModel):
             else:
                 rec.direction = False
 
-    def _enqueue_adjustment(self, reason, company):
-        """Build and enqueue a stockIO adjustment for this line."""
+    def _apply_local_adjustment(self, reason):
+        """Reset the local EBM shadow qty — no VSDC ping, no queue entry.
+
+        The wizard is purely an Odoo-side reconciliation tool. When you need
+        RRA to know about a real stock movement use the normal inventory
+        adjustment (which goes through stock.move → stock_io → saveStockMaster).
+        """
         self.ensure_one()
         tmpl = self.product_tmpl_id
-        product = tmpl.product_variant_ids[:1]
-        if not product:
-            _logger.warning('EBM stock adjustment: no variant for %s — skipping', tmpl.name)
-            return
 
-        qty = _q(self.adjustment_qty)
-        # delta > 0 → physical > EBM → increase EBM shadow → adjust_in ('02')
-        # delta < 0 → physical < EBM → decrease EBM shadow → adjust_out ('13')
-        sar_ty_cd = '02' if self.delta > 0 else '13'
-        signed_qty = qty if self.delta > 0 else -qty  # signed for shadow qty update
+        # Read current shadow and physical from DB — not from wizard line fields,
+        # which are readonly and may not be transmitted back by the client.
+        current_rsd = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else 0.0
+        physical = round(sum(tmpl.product_variant_ids.mapped('qty_available')), 4)
 
-        tax_ty = 'D' if not company.ebm_vat_registered else (tmpl.ebm_effective_tax_ty_cd or 'B')
-        tax_rt = EBM_TAX_RATES.get(tax_ty, 0.0)
-        tax_rt_d = Decimal(str(tax_rt))
+        # Direction from DB state, not from self.delta which may be 0 if the
+        # client didn't transmit the readonly field.
+        increase = physical >= current_rsd
+        signed_qty = self.adjustment_qty if increase else -self.adjustment_qty
+        new_rsd = round(current_rsd + signed_qty, 4)
 
-        unit_cost_d = Decimal(str(product.standard_price or 0.0))
-        qty_d = Decimal(str(qty))
-        sply_d = unit_cost_d * qty_d
-
-        if company.ebm_price_type == 'inclusive':
-            tax_r = _q(sply_d * tax_rt_d / (Decimal('100') + tax_rt_d)) if tax_rt else 0.0
-            tot_r = _q(sply_d)
-            taxbl_r = _q(Decimal(str(tot_r)) - Decimal(str(tax_r)))
-        else:
-            taxbl_r = _q(sply_d)
-            tax_r = _q(Decimal(str(taxbl_r)) * tax_rt_d / Decimal('100'))
-            tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
-
-        sply_r = _q(sply_d)
-        prc_r = _q(unit_cost_d)
-        item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20]
-        ref = f'StockAdj:{item_cd}'
-
-        payload = {
-            'sarNo': int(_time.time()) + tmpl.id,
-            'orgSarNo': 0,
-            'regTyCd': 'M',
-            'custNm': 'Stock Adjustment',
-            'custBhfId': '00',
-            'sarTyCd': sar_ty_cd,
-            'ocrnDt': VSDCClient.format_date(fields.Date.today()),
-            'totItemCnt': 1,
-            'totTaxblAmt': taxbl_r,
-            'totTaxAmt': tax_r,
-            'totAmt': tot_r,
-            'remark': (reason or '')[:100],
-            'regrId': (self.env.user.login or 'system')[:20],
-            'regrNm': (self.env.user.name or 'System')[:20],
-            'modrId': (self.env.user.login or 'system')[:20],
-            'modrNm': (self.env.user.name or 'System')[:20],
-            'itemList': [{
-                'itemSeq': 1,
-                'itemCd': item_cd,
-                'itemClsCd': tmpl.ebm_item_cls_cd or '5000000000',
-                'itemNm': tmpl.name[:50],
-                'bcd': (tmpl.ebm_bcd or product.barcode or '')[:20],
-                'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT',
-                'pkg': 1,
-                'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
-                'qty': qty,
-                'prc': prc_r,
-                'splyAmt': sply_r,
-                'totDcAmt': 0.0,
-                'taxblAmt': taxbl_r,
-                'taxTyCd': tax_ty,
-                'taxAmt': tax_r,
-                'totAmt': tot_r,
-            }],
-        }
-
-        queue_item = self.env['ebm.queue'].sudo().enqueue(
-            operation='stock_io',
-            ref=ref,
-            payload=payload,
-            company=company,
-        )
-        # Stock line links the queue item to the product so _update_ebm_shadow_qty() can run
-        self.env['ebm.stock.line'].sudo().create({
-            'ref': ref,
-            'product_id': product.id,
-            'qty': signed_qty,
-            'sar_ty_cd': sar_ty_cd,
-            'company_id': company.id,
-            'ebm_queue_id': queue_item.id,
+        old_rsd = current_rsd
+        tmpl.sudo().write({
+            'ebm_rsd_qty': new_rsd,
+            'ebm_rsd_initialized': True,
         })
-        queue_item._try_dispatch_now()
+        _logger.info(
+            'EBM shadow reset [%s]: %.4f → %.4f (physical=%.4f, reason: %s)',
+            tmpl.name, old_rsd, new_rsd, physical, reason,
+        )

@@ -105,6 +105,20 @@
                 .company-info .ebm-logo img { height: 40px; width: auto; max-width: 40px; display: block; }
                 .company-details { flex: 1; text-align: center; min-width: 0; word-break: break-word; overflow-wrap: break-word; }
                 .company-details>div { line-height: 1.5; margin-bottom: 1px; }
+
+                <t t-if="getEbmPaperSize() == 'A4'">
+                @media print {
+                    @page {
+                        size: A4 portrait;
+                        margin: 10mm;
+                    }
+                    .pos-receipt {
+                        width: 190mm !important;
+                        font-family: Arial, sans-serif !important;
+                        font-size: 13px !important;
+                    }
+                }
+                </t>
                 </style>
             </t>
         </xpath>
@@ -439,7 +453,7 @@
                                 <div>Client Name: <t t-esc="ecu.name || 'Walk-in Customer'"/></div>
                                 <t t-set="a4_vat" t-value="ecu.vat ? ecu.vat.trim() : ''"/>
                                 <t t-set="a4_has_tin" t-value="a4_vat and a4_vat.length === 9 and a4_vat !== '999999999'"/>
-                                <div>Client TIN: <t t-esc="a4_has_tin ? a4_vat : 'null'"/></div>
+                                <t t-if="a4_has_tin"><div>Client TIN: <t t-esc="a4_vat"/></div></t>
                                 <t t-if="ecu.phone">
                                     <div>Client Tel: <t t-esc="ecu.phone"/></div>
                                 </t>

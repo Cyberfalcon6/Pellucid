@@ -678,10 +678,22 @@ class EbmQueue(models.Model):
                     except Exception as e:
                         _logger.warning('EBM: synthetic POS stock IO failed for %s: %s', self.pos_order_id.name, e)
         elif self.stock_move_id:
-            self.stock_move_id.sudo().write({
-                'ebm_status': 'sent',
-                'ebm_sar_no': rcpt.get('sarNo', self.ref),
-            })
+            if self.operation == 'stock_io':
+                self.stock_move_id.sudo().write({
+                    'ebm_status': 'sent',
+                    'ebm_sar_no': rcpt.get('sarNo', self.ref),
+                })
+                # Update local shadow stock FIRST, then enqueue stock_master so
+                # it reads the freshly-updated ebm_rsd_qty as the rsdQty value.
+                try:
+                    self._update_shadow_qty_for_adjustment(self.stock_move_id)
+                except Exception as e:
+                    _logger.warning('EBM: shadow qty update failed for adjustment %s: %s', self.stock_move_id.id, e)
+                try:
+                    self._enqueue_stock_master_for_stock_move(self.stock_move_id)
+                except Exception as e:
+                    _logger.warning('EBM: stock master enqueue failed for adjustment %s: %s', self.stock_move_id.id, e)
+            # stock_master: nothing to write back
         elif self.purchase_inbox_id:
             # Inbox approval/rejection — the decision is encoded in the payload.
             payload = json.loads(self.payload_json or '{}')
@@ -700,13 +712,22 @@ class EbmQueue(models.Model):
             })
         else:
             # No linked document — manual adjustment (e.g. EBM stock adjustment wizard).
-            # Still update shadow qty so ebm_rsd_qty tracks the confirmed movement.
+            # Shadow qty was already updated eagerly in the wizard, but re-run here to
+            # handle cron retries where the eager update may not have run.
             if self.operation == 'stock_io':
                 try:
                     self._update_ebm_shadow_qty()
                 except Exception as e:
                     _logger.warning(
                         'EBM: shadow qty update failed for unlinked adjustment %s: %s',
+                        self.ref, e,
+                    )
+                # Send saveStockMaster so RRA's stockMaster reflects the reconciled qty
+                try:
+                    self._enqueue_stock_master_for_unlinked_adjustment()
+                except Exception as e:
+                    _logger.warning(
+                        'EBM: stock master enqueue failed for unlinked adjustment %s: %s',
                         self.ref, e,
                     )
 
@@ -805,6 +826,100 @@ class EbmQueue(models.Model):
             # Fire immediately; cron remains the fallback on failure.
             queue_item._try_dispatch_now()
 
+    def _update_shadow_qty_for_adjustment(self, stock_move):
+        """Update ebm_rsd_qty after a standalone inventory adjustment is VSDC-confirmed.
+
+        Called from _write_back_to_source when operation='stock_io' and stock_move_id
+        is set. Reads direction from sarTyCd in the payload:
+          '06' = Incoming (inventory → internal) → shadow increases
+          '16' = Outgoing (internal → inventory) → shadow decreases
+        """
+        payload = json.loads(self.payload_json or '{}')
+        sar_ty_cd = payload.get('sarTyCd', '')
+        if sar_ty_cd not in ('06', '16'):
+            return
+        item_list = payload.get('itemList', [])
+        qty = float(item_list[0].get('qty', 0.0)) if item_list else 0.0
+        if not qty:
+            return
+
+        product = stock_move.product_id
+        if not product:
+            return
+        tmpl = product.product_tmpl_id
+
+        with self.env.cr.savepoint():
+            self.env.cr.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtext(%s))",
+                [f'ebm_rsd_{tmpl.id}'],
+            )
+            tmpl_fresh = tmpl.with_context(prefetch_fields=False)
+            current_rsd = tmpl_fresh.ebm_rsd_qty if tmpl_fresh.ebm_rsd_initialized else 0.0
+            signed = qty if sar_ty_cd == '06' else -qty
+            new_rsd = round(current_rsd + signed, 4)
+            tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
+            _logger.info(
+                'EBM shadow update [%s] adj %s: %.4f → %.4f',
+                tmpl.name, sar_ty_cd, current_rsd, new_rsd,
+            )
+
+    def _enqueue_stock_master_for_stock_move(self, stock_move):
+        """Enqueue one saveStockMaster after stock adjustment is confirmed sent."""
+        parent_payload = json.loads(self.payload_json or '{}')
+        user_id = parent_payload.get('regrId') or (self.env.user.login or 'system')[:20]
+        user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
+
+        product = stock_move.product_id
+        if not product:
+            return
+        tmpl = product.product_tmpl_id
+        item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+        rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='stock_master',
+            ref=f'StockMaster:{item_cd}@ADJ{stock_move.id}',
+            payload={
+                'itemCd': item_cd,
+                'rsdQty': round(rsd_qty, 2),
+                'regrId': user_id,
+                'regrNm': user_name,
+            },
+            company=stock_move.company_id,
+        )
+        # Fire immediately; cron remains the fallback on failure.
+        queue_item._try_dispatch_now()
+
+    def _enqueue_stock_master_for_unlinked_adjustment(self):
+        """Enqueue saveStockMaster for each product on a wizard adjustment (no document link).
+        Reads products from the linked ebm.stock.line records."""
+        parent_payload = json.loads(self.payload_json or '{}')
+        user_id = parent_payload.get('regrId') or (self.env.user.login or 'system')[:20]
+        user_name = parent_payload.get('regrNm') or (self.env.user.name or 'System')[:20]
+        stock_lines = self.env['ebm.stock.line'].sudo().search([
+            ('ebm_queue_id', '=', self.id),
+        ])
+        seen = set()
+        for sl in stock_lines:
+            product = sl.product_id
+            if product.id in seen:
+                continue
+            seen.add(product.id)
+            tmpl = product.product_tmpl_id
+            item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+            queue_item = self.env['ebm.queue'].sudo().enqueue(
+                operation='stock_master',
+                ref=f'StockMaster:{item_cd}@{self.ref}',
+                payload={
+                    'itemCd': item_cd,
+                    'rsdQty': round(rsd_qty, 2),
+                    'regrId': user_id,
+                    'regrNm': user_name,
+                },
+                company=self.company_id,
+            )
+            queue_item._try_dispatch_now()
+
     def _update_ebm_shadow_qty(self):
         """Update product.ebm_rsd_qty and confirm ebm.stock.line records
         after a stock_io is confirmed by VSDC. Called inside the advisory lock,
@@ -833,7 +948,9 @@ class EbmQueue(models.Model):
             if self.operation not in ('stock_io', 'stock_master'):
                 self.pos_order_id.sudo().write({'ebm_status': status})
         elif self.stock_move_id:
-            self.stock_move_id.sudo().write({'ebm_status': status})
+            # Don't overwrite status for synthetic stock_master ops — adjustment is already sent
+            if self.operation not in ('stock_master',):
+                self.stock_move_id.sudo().write({'ebm_status': status})
 
     # ─────────────────────────────────────────────────────────────────────────
     # Dashboard data
@@ -943,12 +1060,19 @@ class EbmQueue(models.Model):
                     'diff':        round(actual - ebm_q, 2),
                 })
 
-        # ── Unmatched: synthetic stock lines without a physical counterpart ──
-        # (POS lines excluded because POS pickings are auto-created at session close)
+        # ── Unmatched: stock lines confirmed by VSDC but no physical picking yet ──
+        # Adjustment-family codes ('06', '13', '16') and internal transfers ('12')
+        # have no physical picking to wait for — UNLESS they are backed by a
+        # commercial document (move_id set). Informal purchases use sarTyCd '06'
+        # but still have a bill (move_id != False) and DO need a physical receipt.
+        # Rule: exclude only if (adjustment/internal type) AND (no bill link).
         unmatched_count = self.env['ebm.stock.line'].sudo().search_count([
             ('vsdc_confirmed', '=', True),
             ('has_physical_move', '=', False),
             ('pos_order_id', '=', False),
+            '|',
+            ('sar_ty_cd', 'not in', ['06', '12', '13', '16']),
+            ('move_id', '!=', False),
         ])
 
         return {

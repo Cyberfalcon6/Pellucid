@@ -4,6 +4,147 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.17] - 2026-06-20
+
+### Shadow Stock Wizard, Inventory Adjustment Sync, Product Type Guard, Supplier Data Authority, A4 Receipt Fixes
+
+---
+
+#### 1. EBM Shadow Stock Wizard — Local-Only Reconciliation
+
+**What it does:** Allows operators to reconcile the gap between Odoo's physical stock count and
+`ebm_rsd_qty` (the shadow quantity Odoo tracks as what RRA believes we hold). Adjustments apply
+directly to `ebm_rsd_qty` with no VSDC call, no queue entry.
+
+**Pending moves guard:** If a product has unvalidated stock moves (confirmed/assigned transfers
+not yet done), the wizard auto-unchecks that product and blocks confirmation with a `UserError`
+listing the affected products. The gap is almost certainly explained by those in-flight moves —
+validate or cancel them first.
+
+**Key fix:** Readonly wizard line fields now carry `force_save="1"` so the web client transmits
+their values on save. Without this, `self.delta` arrived as `0` server-side and direction was
+always wrong.
+
+**Files:** `wizard/ebm_stock_adjustment_wizard.py`, `wizard/ebm_stock_adjustment_wizard_views.xml`
+
+---
+
+#### 2. Inventory Adjustment Now Updates Shadow Stock After VSDC Confirmation
+
+**Bug:** A standard Odoo Inventory Adjustment (Inventory → Adjustments) correctly sent a
+`stockIO` to VSDC, but after VSDC confirmed it, `_write_back_to_source` never updated
+`ebm_rsd_qty`. The physical stock and VSDC ledger moved; Odoo's shadow copy stayed stale.
+
+**Fix:** `_write_back_to_source` now calls `_update_shadow_qty_for_adjustment()` after confirming
+a `stock_move_id`-based `stockIO`. The method reads `sar_ty_cd` and `qty` from the queue payload
+and applies the signed delta under the advisory lock.
+
+**Files:** `models/ebm_queue.py`
+
+---
+
+#### 3. Unmatched Stock Line Count — Standalone Adjustments Excluded
+
+**Bug:** Shadow-only adjustments (type `'06'`/`'16'`, no `move_id`) appeared in the dashboard
+"Unmatched EBM Stock Movements" count. They have no physical move by design and would stale
+forever, inflating the count.
+
+**Fix:** Updated the unmatched domain in both Python and JS to:
+```
+sar_ty_cd NOT IN ['06','12','13','16'] OR move_id IS NOT NULL
+```
+Informal purchases (`sar_ty_cd='06'` with a linked bill) are still counted as unmatched.
+Pure standalone adjustments (`sar_ty_cd IN ['06','16']` and `move_id=False`) are excluded.
+
+**Files:** `models/ebm_queue.py`, `static/src/js/ebm_dashboard.js`
+
+---
+
+#### 4. Purchase Tax Convention Verified Correct (No Change)
+
+Real RRA purchase inbox data from multiple suppliers confirmed that the current implementation
+is correct: `taxAmt = taxblAmt × 18/118` and `totAmt = taxblAmt` (inclusive convention).
+No code change was required.
+
+---
+
+#### 5. Non-Service EBM Product Type Enforces Inventory Tracking
+
+**Bug:** A product set as "Finished Product" in EBM but "Consumable" in Odoo had
+`is_storable = False`, causing `stockIO` and `stockMaster` to be silently skipped at
+purchase confirmation.
+
+**Rule:** Any EBM product type other than Service (`code != '3'`) must be Storable in Odoo.
+
+**Enforcement (three layers):**
+- `@api.onchange('ebm_item_ty_id')` — sets `type='product'` immediately in the form with a warning
+- `@api.onchange('type')` — reverts non-storable change if EBM type is physical, with a warning
+- `@api.constrains('type', 'ebm_item_ty_id')` — ORM-level hard block on any write/create
+- `_coerce_type_from_ebm_item_ty()` in `write()`/`create()` — silently auto-corrects when
+  `ebm_item_ty_id` is set programmatically
+
+**Existing products:** Run a one-time fix in the Odoo shell after upgrading:
+```python
+env['product.template'].search([
+    ('ebm_item_ty_id.code', '!=', '3'),
+    ('ebm_item_ty_id', '!=', False),
+    ('type', '!=', 'product'),
+]).write({'type': 'product'})
+env.cr.commit()
+```
+
+**Files:** `models/product_template.py`
+
+---
+
+#### 6. `savePurchases` Uses RRA Inbox Supplier Data as Authority
+
+**Bug:** `savePurchases` read `spplrTin` and `spplrNm` from `partner_id.vat` / `partner_id.name`
+on the vendor bill. If the Odoo partner didn't match the actual RRA supplier (wrong TIN, missing
+contact, auto-created placeholder), the wrong supplier was sent to RRA.
+
+**Fix:** When a `purchase_inbox` is linked (via `po.ebm_purchase_inbox_id`), use
+`purchase_inbox.spplr_tin` and `purchase_inbox.spplr_nm`. These come directly from the seller's
+VSDC submission and are exactly what RRA has on record. `partner_id` fields are only the fallback
+for informal/manual purchases.
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 7. Receive Wizard — Vendor Is Now Optional
+
+**Bug:** If the supplier's TIN didn't match any Odoo contact, the wizard blocked with
+`UserError('A vendor is required...')`, preventing the receipt from being created at all.
+
+**Fix:** `_resolve_vendor()` implements a priority chain: wizard selection → TIN lookup → 
+auto-create minimal supplier contact from inbox data. The wizard proceeds regardless. The PO and
+bill still get a valid `partner_id`, but `savePurchases` always uses the inbox supplier data
+(fix #6 above), so the auto-created contact is structural only.
+
+**Files:** `wizard/ebm_receive_wizard.py`, `wizard/ebm_receive_wizard_views.xml`
+
+---
+
+#### 8. A4 Receipt — TIN Display and POS Print Width
+
+**Bug 1:** `Client TIN: null` — when a customer has no valid TIN, the literal string `"null"`
+was printed. Fixed in both the backend A4 template and the POS A4 template by hiding the line
+entirely with `t-if`/`t-if` when no valid TIN.
+
+**Bug 2:** `&nbsp;&nbsp;` printed as literal text — `&amp;nbsp;` in XML becomes `&nbsp;` in the
+text node; QWeb escapes it again to `&amp;nbsp;` in HTML output. Fixed by using `&#160;&#160;`
+(numeric character reference, resolves to actual U+00A0 before QWeb sees it).
+
+**Bug 3:** POS A4 constrained to thermal width — the POS receipt CSS set `width: 210mm` but no
+`@page { size: A4; }` rule, so the browser's print dialog clipped the content at its own default
+page width. Fixed by injecting `@media print { @page { size: A4 portrait; margin: 10mm; } }`
+inside the `<style>` block when `getEbmPaperSize() == 'A4'`.
+
+**Files:** `views/report_ebm_receipt.xml`, `static/src/xml/pos_receipt.xml`
+
+---
+
 ## [3.1.13] - 2026-06-18
 
 ### POS Stock IO: `picking_id` AttributeError, `ebm_rsd_qty` not decrementing, and cron recovery sweep [CRITICAL]

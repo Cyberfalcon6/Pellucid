@@ -1502,4 +1502,196 @@ rra_ebm_connector/
 
 ---
 
-*Last updated: 2026-06-17 — v3.1.4*
+*Last updated: 2026-06-20 — v3.1.17*
+
+---
+
+### Decision 31: EBM Shadow Stock Wizard Is Local-Only — No VSDC Ping
+
+**Context:** The physical stock count and `ebm_rsd_qty` (the shadow qty Odoo tracks as what RRA
+believes we have) can drift over time due to rounding, delayed syncs, or informal adjustments.
+A wizard was built to let operators reconcile the two.
+
+**Problem:** Initial implementation sent the adjustment through the VSDC queue as a `stockIO`,
+which told RRA about a correction it didn't need to know about. The wizard was for Odoo's internal
+ledger only.
+
+**Decision:** The wizard applies directly to `ebm_rsd_qty` on `product.template` with no queue
+entry and no VSDC call whatsoever. This is purely an Odoo-side reconciliation tool. If a real
+stock discrepancy needs to be reported to RRA, the operator uses the standard Odoo Inventory
+Adjustment (which routes through `stock.move` → `stockIO` → RRA).
+
+**Implementation:**
+- `wizard/ebm_stock_adjustment_wizard.py` — `_apply_local_adjustment()` writes directly to
+  `ebm_rsd_qty` and `ebm_rsd_initialized`. No queue creation, no `_enqueue_*` call.
+- View label: "Apply Local Adjustment". Alert text: "Local reconciliation only — no data is
+  sent to RRA."
+
+---
+
+### Decision 32: Shadow Adjustment Is Blocked When Pending Moves Exist
+
+**Context:** The gap between physical stock and `ebm_rsd_qty` is often explained by in-flight
+stock moves (confirmed transfers not yet validated). Adjusting the shadow while those moves
+are pending would corrupt `ebm_rsd_qty` — when the moves validate later, the shadow would be
+updated again, double-counting the gap.
+
+**Decision:** Before allowing a shadow adjustment for a product, count its unvalidated stock moves
+(`state in confirmed/assigned/waiting/partially_available`). If any exist:
+- The line is auto-unchecked in the wizard.
+- The `adjustment_qty` and `include` fields are locked (read-only).
+- Attempting to confirm via `action_confirm()` raises `UserError` listing the blocked products.
+
+The operator must validate or cancel those moves first, then reopen the wizard.
+
+**Implementation:** `wizard/ebm_stock_adjustment_wizard.py` — `default_get()` counts pending
+moves per product and sets `pending_move_count`. `action_confirm()` hard-blocks any line with
+`pending_move_count > 0`. View uses `decoration-warning` on those rows.
+
+---
+
+### Decision 33: Unmatched Stock Line Count Excludes Standalone Adjustments
+
+**Context:** The dashboard "Unmatched EBM Stock Movements" count showed standalone shadow
+adjustments (type `'06'`/`'16'`, no `move_id`) as unmatched — they had `has_physical_move=False`
+and no `pos_order_id`, so they matched the original filter. But a shadow-only adjustment by
+definition has no physical move to ever match, so it would stale forever.
+
+**Decision:** The unmatched rule is:
+```
+vsdc_confirmed=True AND has_physical_move=False AND pos_order_id=False
+AND (sar_ty_cd NOT IN ['06','12','13','16'] OR move_id IS NOT NULL)
+```
+
+The `OR move_id IS NOT NULL` clause preserves informal purchases (`sar_ty_cd='06'` with a
+linked bill) as unmatched, because those DO have a physical receipt expected. Pure standalone
+adjustments (`sar_ty_cd IN ['06','16']` and `move_id=False`) are excluded.
+
+**Files:** `models/ebm_queue.py` (`get_dashboard_data`) and
+`static/src/js/ebm_dashboard.js` (`openUnmatchedStockLines` domain).
+
+---
+
+### Decision 34: Normal Inventory Adjustment Must Update Shadow Stock After VSDC Confirmation
+
+**Context:** When an operator uses Odoo's standard Inventory Adjustment (not the shadow wizard),
+it creates a `stock.move` which is intercepted and sent to VSDC as a `stockIO` (type `'06'`
+adj-in or `'16'` adj-out). The VSDC write-back (`_write_back_to_source`) set `ebm_status='sent'`
+and enqueued `stockMaster`, but never updated `ebm_rsd_qty`. So the physical stock changed,
+the VSDC ledger changed, but Odoo's shadow copy stayed stale.
+
+**Decision:** After confirming a `stock_move_id`-based `stockIO` in `_write_back_to_source`,
+call `_update_shadow_qty_for_adjustment()` which reads `sar_ty_cd` and `qty` from the queue's
+payload and applies the signed delta to `ebm_rsd_qty` under the advisory lock.
+
+**Implementation:** `models/ebm_queue.py` — `_update_shadow_qty_for_adjustment()` and the call
+site in `_write_back_to_source`, `stock_move_id` branch.
+
+---
+
+### Decision 35: Purchase Tax Convention Is Inclusive, Not Exclusive
+
+**Context:** An earlier analysis suggested the purchase `stockIO` was using tax-exclusive
+calculations while sales used inclusive. This was flagged as a potential bug.
+
+**Decision:** No change needed. Verification against actual RRA purchase inbox data from multiple
+suppliers confirmed that all purchases on this company's RRA account use inclusive convention:
+`totAmt = taxblAmt` (the price already includes VAT) and `taxAmt = taxblAmt × 18/118`. The
+code at `account_move.py` lines 1076-1077 already implements this:
+```python
+tax_amt = (taxbl_amt * ebm_rate_d / Decimal('118')).quantize(...)
+tot_amt = taxbl_amt
+```
+This is correct for an inclusive-pricing company (`ebm_price_type = 'inclusive'`).
+
+---
+
+### Decision 36: Non-Service EBM Product Type Requires Inventory Tracking (Storable)
+
+**Context:** A product with EBM type "Finished Product" or "Raw Material" but Odoo type
+"Consumable" (`type='consu'`) passes the `is_storable` check as `False`, causing `_enqueue_purchase_stock_io` and `_enqueue_synthetic_stock_io` to silently skip it — no stockIO,
+no stockMaster, no shadow update.
+
+**Decision:** Any product whose EBM type is not Service (code `'3'`) must have `type='product'`
+(storable) in Odoo. This is enforced at three levels:
+
+1. **`@api.onchange('ebm_item_ty_id')`** — sets `type='product'` immediately in the form
+   when a physical EBM type is chosen, with a warning toast.
+2. **`@api.onchange('type')`** — reverts `type` back to `'product'` if the user tries to
+   change it while a physical EBM type is set, with a blocking warning.
+3. **`@api.constrains('type', 'ebm_item_ty_id')`** — ORM-level constraint that raises
+   `ValidationError` on any `write()`/`create()` that violates the rule, regardless of
+   caller (UI, script, or RPC).
+4. **`_coerce_type_from_ebm_item_ty()`** in `write()`/`create()` — silently auto-corrects
+   `type` to `'product'` when `ebm_item_ty_id` is set programmatically and `type` is not
+   explicitly provided.
+
+The inverse (Service EBM type → allow non-storable) is also enforced: setting EBM type to
+Service allows `type='service'`.
+
+**Files:** `models/product_template.py`
+
+---
+
+### Decision 37: `savePurchases` Supplier Data Must Come From the RRA Inbox, Not the Odoo Partner
+
+**Context:** `savePurchases` requires `spplrTin` and `spplrNm` — the seller's TIN and name.
+These were read from `self.partner_id.vat` and `self.partner_id.name` on the vendor bill.
+This is fragile: the Odoo partner might not exist, might have an incorrect TIN, or might be
+a generic placeholder created just to satisfy the PO requirement.
+
+**Decision:** When a `purchase_inbox` is linked to the bill (via `po.ebm_purchase_inbox_id`),
+use `purchase_inbox.spplr_tin` and `purchase_inbox.spplr_nm` as the authoritative supplier
+identity. These values came directly from the seller's own VSDC submission to RRA and are
+exactly what RRA has on record. Fall back to `partner_id.vat`/`partner_id.name` only for
+informal/manual purchases with no inbox link.
+
+**Files:** `models/account_move.py` — `action_confirm_ebm_purchase()`, payload construction
+(lines ~980-982).
+
+---
+
+### Decision 38: Receive Wizard Vendor Is Optional — Auto-Resolved From Inbox
+
+**Context:** The "Receive & Match" wizard required the operator to select an Odoo vendor before
+creating the PO. If the supplier's TIN didn't match any Odoo contact (common for new or
+foreign suppliers), the wizard blocked with a `UserError`.
+
+**Decision:** Vendor selection is optional. `_resolve_vendor()` implements a priority chain:
+1. Wizard `partner_id` if explicitly selected.
+2. Odoo contact found by matching `purchase_inbox.spplr_tin` against `res.partner.vat`.
+3. Auto-create a minimal supplier contact from `spplr_nm`/`spplr_tin` so the PO can proceed.
+
+The PO and bill still receive a real `partner_id` (Odoo requires one), but the `savePurchases`
+payload always uses the inbox's `spplr_tin`/`spplr_nm` (Decision 37), so the auto-created
+contact is only a structural requirement, not the source of truth for RRA.
+
+**Files:** `wizard/ebm_receive_wizard.py` — `_resolve_vendor()`, `_create_po_receipt()`
+
+---
+
+### Decision 39: A4 Receipt Fixes — TIN Display and POS Print Width
+
+**Context:** Three bugs were found in receipt output:
+
+1. **`Client TIN: null`** — when a customer has no valid TIN, the template rendered the
+   Python/JS `None`/`null` string literally instead of hiding the line.
+
+2. **`&nbsp;` as literal text** — in the A4 QWeb template, `&amp;nbsp;` in XML becomes
+   `&nbsp;` in the text node, which QWeb then escapes again to `&amp;nbsp;` in HTML output,
+   rendering as literal `&nbsp;` text on the PDF.
+
+3. **POS A4 constrained to thermal width** — the POS A4 receipt sets `.pos-receipt { width:
+   210mm }` in CSS, but without `@media print { @page { size: A4; } }`, the browser's print
+   dialog uses its own page size. The 210mm content overflowed the narrow page and was clipped.
+
+**Fixes:**
+- Both backend (`report_ebm_receipt.xml`) and POS (`pos_receipt.xml`) A4 templates: hide the
+  Client TIN line entirely with `t-if`/`t-if` when no valid TIN rather than printing `'null'`.
+- Backend template: replace `&amp;nbsp;&amp;nbsp;` with `&#160;&#160;` (numeric character
+  reference resolves to the actual U+00A0 character, bypasses the double-escaping).
+- POS template: added `@media print { @page { size: A4 portrait; margin: 10mm; } }` inside
+  the `<style>` block when `getEbmPaperSize() == 'A4'`, and overrides `.pos-receipt` font to
+  Arial for the formal A4 layout.
+
+**Files:** `views/report_ebm_receipt.xml`, `static/src/xml/pos_receipt.xml`

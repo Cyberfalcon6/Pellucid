@@ -116,7 +116,7 @@ class EbmDashboard extends Component {
             name: 'Unmatched EBM Stock Movements',
             res_model: 'ebm.stock.line',
             view_mode: 'list,form',
-            domain: [['vsdc_confirmed', '=', true], ['has_physical_move', '=', false], ['pos_order_id', '=', false]],
+            domain: [['vsdc_confirmed', '=', true], ['has_physical_move', '=', false], ['pos_order_id', '=', false], '|', ['sar_ty_cd', 'not in', ['06', '12', '13', '16']], ['move_id', '!=', false]],
             views: [[false, 'list'], [false, 'form']],
         });
     }

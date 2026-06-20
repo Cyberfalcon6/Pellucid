@@ -242,17 +242,39 @@ class AccountMove(models.Model):
         for move in self:
             if move.move_type not in ('out_invoice', 'out_refund'):
                 continue
-            for line in move.invoice_line_ids.filtered(
-                    lambda l: l.product_id and l.display_type == 'product'):
+            product_lines = move.invoice_line_ids.filtered(
+                lambda l: l.product_id and l.display_type == 'product'
+            )
+            if not product_lines:
+                raise UserError(
+                    f"Cannot post invoice {move.name} — it has no product lines. "
+                    "Every invoice must have at least one product with a quantity and price."
+                )
+            for line in product_lines:
                 if not line.quantity:
                     raise UserError(
                         f"Product {line.product_id.name} has 0 quantity. "
-                        "Set a valid quantity before posting — EBM does not accept zero-quantity lines."
+                        "Set a valid quantity before posting. EBM does not accept zero-quantity lines."
                     )
                 if not line.price_unit:
                     raise UserError(
                         f"Product {line.product_id.name} has a price of 0. "
-                        "Set a valid price before posting — EBM does not accept zero-priced lines."
+                        "Set a valid price before posting. EBM does not accept zero-priced lines."
+                    )
+
+            # Validate EBM product classification codes BEFORE posting
+            # (not after, so user gets immediate feedback on missing item class codes)
+            if move.company_id.ebm_enabled:
+                missing_cls = []
+                for line in product_lines:
+                    product = line.product_id.product_tmpl_id
+                    if not product.ebm_item_cls_id:
+                        missing_cls.append(product.name)
+                if missing_cls:
+                    raise UserError(
+                        'The following products are missing their EBM Item Class Code (ebm_item_cls_cd). '
+                        'Please configure it on each product before posting the invoice:\n\n'
+                        + '\n'.join(f'  • {name}' for name in missing_cls)
                     )
 
     def _check_ebm_stock_availability(self):
@@ -475,6 +497,16 @@ class AccountMove(models.Model):
             raise UserError(
                 f'Company "{company.name}" does not have an MRC (Machine Registration Code) configured. '
                 'Please set the MRC in the company settings before submitting invoices to EBM.'
+            )
+
+        # Validate that invoice has at least one product line
+        product_lines = self.invoice_line_ids.filtered(
+            lambda l: l.product_id and l.display_type == 'product'
+        )
+        if not product_lines:
+            raise UserError(
+                f"Cannot send invoice {self.name} to EBM — it has no product lines. "
+                "Every invoice must have at least one product with a quantity and price."
             )
 
         if not self.ebm_invoice_no:
@@ -764,7 +796,7 @@ class AccountMove(models.Model):
             'rptNo': self.ebm_invoice_no,
             'trdeNm': co.name or '',
             'adrs': ', '.join(adrs_parts),
-            'topMsg': "\n".join(filter(None, [co.name, ', '.join(adrs_parts) or None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None, ('Tel: ' + co.phone) if co.phone else None])),
+            'topMsg': "\n".join(filter(None, [co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,
@@ -890,7 +922,7 @@ class AccountMove(models.Model):
             prc_r   = _q(prc_d)
 
             ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
-            tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
+            tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('118'))
             tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
             
@@ -945,9 +977,14 @@ class AccountMove(models.Model):
         payload = {
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': 0,
-            'spplrTin': self.partner_id.vat or '999999999',
+            # Prefer the RRA inbox supplier data — it is authoritative (straight from
+            # the seller's VSDC submission). Fall back to the Odoo partner only when
+            # there is no linked inbox (manual / informal purchase).
+            'spplrTin': (purchase_inbox.spplr_tin if purchase_inbox and purchase_inbox.spplr_tin
+                         else (self.partner_id.vat or '').strip() or '999999999'),
             'spplrBhfId': '00',
-            'spplrNm': self.partner_id.name or '',
+            'spplrNm': (purchase_inbox.spplr_nm if purchase_inbox and purchase_inbox.spplr_nm
+                        else self.partner_id.name or ''),
             'spplrInvcNo': spplr_invc_no,
             'spplrSdcId': None,
             'regTyCd': reg_ty_cd, 'pchsTyCd': 'N', 'rcptTyCd': 'P',
@@ -1041,8 +1078,8 @@ class AccountMove(models.Model):
             tot_dc_amt = (sply_amt * discount_pct / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP) if discount_pct else Decimal('0')
             taxbl_amt  = (sply_amt - tot_dc_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
             ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
-            tax_amt    = (taxbl_amt * ebm_rate_d / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            tot_amt    = (taxbl_amt + tax_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tax_amt    = (taxbl_amt * ebm_rate_d / Decimal('118')).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tot_amt    = (taxbl_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
             prc        = prc_d.quantize(_CENTS, rounding=ROUND_HALF_UP)
             user = self.env.user
 
@@ -1314,7 +1351,7 @@ class AccountMove(models.Model):
         item_list = []
         for seq, line in enumerate(storable_lines, start=1):
             tmpl = line.product_id.product_tmpl_id
-            tax_ty = tmpl.ebm_effective_tax_ty_cd or 'B'
+            tax_ty = tmpl.ebm_effective_tax_ty_cd or ('B' if company.ebm_vat_registered else 'D')
             tax_rt = EBM_TAX_RATES.get(tax_ty, 0.0)
             qty = line.quantity
             discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
@@ -1336,12 +1373,12 @@ class AccountMove(models.Model):
             item_list.append({
                 'itemSeq': seq,
                 'itemCd': (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{tmpl.id}')[:20],
-                'itemClsCd': tmpl.ebm_item_cls_cd or '5000000000',
+                'itemClsCd': tmpl.ebm_item_cls_cd,
                 'itemNm': line.product_id.name,
                 'bcd': (tmpl.ebm_bcd or line.product_id.barcode or '')[:20],
-                'pkgUnitCd': tmpl.ebm_pkg_unit_cd or 'NT',
+                'pkgUnitCd': tmpl.ebm_pkg_unit_cd,
                 'pkg': 1,
-                'qtyUnitCd': tmpl.ebm_qty_unit_cd or 'U',
+                'qtyUnitCd': tmpl.ebm_qty_unit_cd,
                 'qty': qty,
                 'prc': prc_r,
                 'splyAmt': sply_r,
@@ -1447,3 +1484,70 @@ class AccountMove(models.Model):
                 f"{names}.\n\nTo reverse a submitted invoice, issue a Credit Note (refund) instead."
             )
         return super().unlink()
+
+    def action_print_electronic_journal(self):
+        self.ensure_one()
+        return self.env.ref('rra_ebm_connector.action_report_ebm_ej_from_invoice').report_action(self)
+
+    def get_payload_data(self):
+        """Return the EBM payload dict for Electronic Journal report.
+        Mirrors the ebm.log method so the EJ template works from invoices too."""
+        self.ensure_one()
+        import json
+        payload = {}
+        # Try to get from linked queue entry
+        if self.ebm_queue_id and self.ebm_queue_id.payload_json:
+            try:
+                payload = json.loads(self.ebm_queue_id.payload_json)
+            except Exception:
+                pass
+        # Fallback to linked log
+        if not payload:
+            log = self.env['ebm.log'].sudo().search([
+                ('move_id', '=', self.id),
+                ('status', '=', 'success'),
+            ], limit=1)
+            if log and log.payload_json:
+                try:
+                    payload = json.loads(log.payload_json)
+                except Exception:
+                    pass
+        return payload
+
+    def get_ebm_company_view(self):
+        """Return frozen company identity for EJ (mirrors ebm.log method)."""
+        self.ensure_one()
+        import json
+        snap_json = self.ebm_receipt_snapshot or False
+        if snap_json:
+            try:
+                co = json.loads(snap_json).get('company') or {}
+                if co:
+                    return co
+            except Exception:
+                pass
+        c = self.company_id
+        return {
+            'name':   c.name or '',
+            'vat':    c.vat or c.ebm_tin or '',
+            'sdc_id': c.ebm_sdc_id or '',
+            'mrc':    c.ebm_mrc_no or '',
+            'branch': c.ebm_branch_id or '00',
+            'cis':    c.ebm_cis_version or '3.0.0',
+        }
+
+    def get_formatted_vsdc_date(self):
+        """Format VSDC date for EJ (mirrors ebm.log method)."""
+        self.ensure_one()
+        raw = (self.ebm_vsdc_rcpt_date or '').strip()
+        if len(raw) == 14 and raw.isdigit():
+            return f"{raw[6:8]}/{raw[4:6]}/{raw[0:4]} {raw[8:10]}:{raw[10:12]}:{raw[12:14]}"
+        return raw or ''
+
+    def get_local_datetime(self):
+        """Return local time formatted for EJ (mirrors ebm.log method)."""
+        self.ensure_one()
+        import pytz
+        _KIGALI = pytz.timezone('Africa/Kigali')
+        dt = self.ebm_confirm_datetime or self.create_date or fields.Datetime.now()
+        return dt.astimezone(_KIGALI).strftime('%d/%m/%Y %H:%M:%S')
