@@ -1,22 +1,140 @@
-2026-06-21 11:42:37,634 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM → POST http://vsdc_bridge:8080/vsdc/imports/updateImportItems | {"tin": "999969260", "bhfId": "00", "taskCd": "2278703", "dclNo": "C1861-2020-21KA", "dclDe": "20250701", "itemSeq": 2, "hsCd": "87084000000", "itemClsCd": "4321150300", "itemCd": "RW2BGU0000071", "imptItemSttsCd": "3", "modrNm": "Administrator", "modrId": "info@terrassawines.c"}
-2026-06-21 11:42:38,674 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM ← http://vsdc_bridge:8080/vsdc/imports/updateImportItems | {"resultCd": "000", "resultMsg": "It is succeeded", "resultDt": "20260621145059", "data": null}
-2026-06-21 11:42:38,744 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.models.ebm_queue: EBM queue: enqueued stock_io [BILL/2026/06/0035] id=850
-2026-06-21 11:42:38,745 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM → POST http://vsdc_bridge:8080/vsdc/stock/saveStockItems | {"tin": "999969260", "bhfId": "00", "sarNo": 311, "orgSarNo": 0, "regTyCd": "M", "custTin": null, "custNm": null, "custBhfId": null, "sarTyCd": "01", "ocrnDt": "20260621", "totItemCnt": 1, "totTaxblAmt": 316.0, "totTaxAmt": 56.88, "totAmt": 316.0, "remark": "Import receipt: BILL/2026/06/0035", "regrNm": "Administrator", "regrId": "info@terrassawines.c", "modrNm": "Administrator", "modrId": "info@terrassawines.c", "rsdQty": 317.0, "itemList": [{"itemSeq": 1, "itemCd": "RW2BGU0000071", "itemClsCd": "4321150300", "itemNm": "Asus Notebook A7", "bcd": "", "pkgUnitCd": "BG", "pkg": 1, "qtyUnitCd": "U", "qty": 316.0, "prc": 1.0, "splyAmt": 316.0, "totDcAmt": 0.0, "taxblAmt": 316.0, "taxTyCd": "B", "taxAmt": 56.88, "totAmt": 316.0}]}
-2026-06-21 11:42:39,420 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM ← http://vsdc_bridge:8080/vsdc/stock/saveStockItems | {"resultCd": "000", "resultMsg": "It is succeeded", "resultDt": "20260621145059", "data": null}
-2026-06-21 11:42:39,424 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.models.ebm_queue: EBM queue: enqueued stock_master [StockMaster:RW2BGU0000071@BILL/2026/06/0035] id=851
-2026-06-21 11:42:39,427 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM → POST http://vsdc_bridge:8080/vsdc/stockMaster/saveStockMaster | {"tin": "999969260", "bhfId": "00", "itemCd": "RW2BGU0000071", "rsdQty": 317.0, "regrNm": "Administrator", "regrId": "info@terrassawines.c", "modrNm": "Administrator", "modrId": "info@terrassawines.c"}
-2026-06-21 11:42:40,074 37 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM ← http://vsdc_bridge:8080/vsdc/stockMaster/saveStockMaster | {"resultCd": "000", "resultMsg": "It is succeeded", "resultDt": "20260621145100", "data": null}
-
-
-
-
-
-
-2026-06-21 11:51:34,647 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM → POST http://vsdc_bridge:8080/vsdc/trnsSales/saveSales | {"tin": "999969260", "bhfId": "00", "taxprNm": "DevInc", "invcNo": 312, "orgInvcNo": 0, "cfmDt": "20260621135134", "salesDt": "20260621", "stockRlsDt": "20260621135134", "salesSttsCd": "02", "rcptTyCd": "S", "salesTyCd": "N", "pmtTyCd": "01", "prcOrdCd": null, "custNm": "Walk-in Customer", "custBhfId": "00", "prchrAcptcYn": "Y", "totItemCnt": 1, "taxblAmtA": 0.0, "taxRtA": 0, "taxAmtA": 0.0, "taxblAmtB": 310400.0, "taxRtB": 18, "taxAmtB": 47349.15, "taxblAmtC": 0.0, "taxRtC": 0, "taxAmtC": 0.0, "taxblAmtD": 0.0, "taxRtD": 0, "taxAmtD": 0.0, "totTaxblAmt": 310400.0, "totTaxAmt": 47349.15, "totAmt": 310400.0, "remark": "", "regrId": "info@terrassawines.c", "regrNm": "Administrator", "modrId": "info@terrassawines.c", "modrNm": "Administrator", "itemList": [{"itemSeq": 1, "itemCd": "RW2BGU0000061", "itemClsCd": "4322261200", "itemNm": "Cisco Switch", "bcd": "", "pkgUnitCd": "BG", "pkg": 1, "qtyUnitCd": "U", "qty": 1.0, "prc": 320000.0, "splyAmt": 320000.0, "dcRt": 3.0, "dcAmt": 9600.0, "taxblAmt": 310400.0, "taxTyCd": "B", "taxAmt": 47349.15, "totAmt": 310400.0, "itemExprDt": ""}], "custTin": "791727429", "custMblNo": "+250 791 727 429", "receipt": {"rptNo": 312, "trdeNm": "DevInc", "adrs": "KN 22 St, Kigali", "topMsg": "DevInc\nKN 22 St, Kigali\nTel: +250791727429\nEmail: info@iconsult.rw\nTIN: 999969260", "btmMsg": "", "prchrAcptcYn": "Y", "custTin": null, "custMblNo": "+250 791 727 429"}}
-2026-06-21 11:51:36,109 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM ← http://vsdc_bridge:8080/vsdc/trnsSales/saveSales | {"resultCd": "000", "resultMsg": "It is succeeded", "resultDt": "20260621115134", "data": {"rcptNo": 349, "intrlData": "GPQY6AENCBIBAXR6OI2AYW4CLA", "rcptSign": "FKMQQE33JK3ISL5C", "totRcptNo": 349, "vsdcRcptPbctDate": "20260621115134", "sdcId": "SDC010000059", "mrcNo": "STR00000060"}}
-2026-06-21 11:51:36,128 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.models.ebm_queue: EBM queue: enqueued stock_io [SyntheticIO:INV/2026/00160] id=853
-2026-06-21 11:51:36,226 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM → POST http://vsdc_bridge:8080/vsdc/stock/saveStockItems | {"tin": "999969260", "bhfId": "00", "sarNo": 312, "orgSarNo": 0, "regTyCd": "M", "custNm": "Walk-in Customer", "custBhfId": "00", "sarTyCd": "11", "ocrnDt": "20260621", "totItemCnt": 1, "totTaxblAmt": 310400.0, "totTaxAmt": 47349.15, "totAmt": 310400.0, "remark": "INV/2026/00160", "regrId": "info@terrassawines.c", "regrNm": "Administrator", "modrId": "info@terrassawines.c", "modrNm": "Administrator", "itemList": [{"itemSeq": 1, "itemCd": "RW2BGU0000061", "itemClsCd": "4322261200", "itemNm": "Cisco Switch", "bcd": "", "pkgUnitCd": "BG", "pkg": 1, "qtyUnitCd": "U", "qty": 1.0, "prc": 320000.0, "splyAmt": 320000.0, "totDcAmt": 9600.0, "taxblAmt": 310400.0, "taxTyCd": "B", "taxAmt": 47349.15, "totAmt": 310400.0}]}
-2026-06-21 11:51:36,937 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM ← http://vsdc_bridge:8080/vsdc/stock/saveStockItems | {"resultCd": "000", "resultMsg": "It is succeeded", "resultDt": "20260621145957", "data": null}
-2026-06-21 11:51:36,953 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.models.ebm_queue: EBM queue: enqueued stock_master [StockMaster:RW2BGU0000061@INV/2026/00160] id=854
-2026-06-21 11:51:36,965 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM → POST http://vsdc_bridge:8080/vsdc/stockMaster/saveStockMaster | {"tin": "999969260", "bhfId": "00", "itemCd": "RW2BGU0000061", "rsdQty": 56410.0, "regrNm": "Administrator", "regrId": "info@terrassawines.c", "modrNm": "Administrator", "modrId": "info@terrassawines.c"}
-2026-06-21 11:51:37,607 30 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM ← http://vsdc_bridge:8080/vsdc/stockMaster/saveStockMaster | {"resultCd": "000", "resultMsg": "It is succeeded", "resultDt": "20260621145958", "data": null}
+"resultCd": "000",
+    "resultMsg": "It is succeeded",
+    "resultDt": "20260621171747",
+    "data": {
+        "itemList": [
+            {
+                "taskCd": "22860010",
+                "dclDe": "20200219",
+                "itemSeq": 2,
+                "dclNo": "C1454-2020-KESCT",
+                "hsCd": "25221000001",
+                "itemNm": "MELWIT-52",
+                "imptItemsttsCd": "2",
+                "orgnNatCd": "KE",
+                "exptNatCd": "KE",
+                "pkg": 560,
+                "pkgUnitCd": null,
+                "qty": 28000,
+                "qtyUnitCd": "KGM",
+                "totWt": 28000,
+                "netWt": 28000,
+                "spplrNm": "MINERAL ENTERPRISES LIMITED\nP.O.BOX 51962-00200\nNAIROBI-KENYA",
+                "agntNm": "WINER'S CLEARING AGENCY LTD",
+                "invcFcurAmt": 2660,
+                "invcFcurCd": "USD",
+                "invcFcurExcrt": 936.83
+            },
+            {
+                "taskCd": "2278703",
+                "dclDe": "20250701",
+                "itemSeq": 2,
+                "dclNo": "C1861-2020-21KA",
+                "hsCd": "87084000000",
+                "itemNm": "1XPINION AND GEAR FOR KILN MAIN DRI",
+                "imptItemsttsCd": "2",
+                "orgnNatCd": "ZA",
+                "exptNatCd": "ZA",
+                "pkg": 2,
+                "pkgUnitCd": null,
+                "qty": 316,
+                "qtyUnitCd": "KGM",
+                "totWt": 316,
+                "netWt": 316,
+                "spplrNm": "HARCLIFF \nINTERNATIONAL(PTY)LTD\nSOUTH AFRICA",
+                "agntNm": "GORILLA LOGISTICS LTD",
+                "invcFcurAmt": 206244.19,
+                "invcFcurCd": "ZAR",
+                "invcFcurExcrt": 62.77
+            },
+            {
+                "taskCd": "2290955",
+                "dclDe": "20200226",
+                "itemSeq": 4,
+                "dclNo": "C675-2020-TZDL",
+                "hsCd": "73181500000",
+                "itemNm": "M 24 HT NUT WITH WASHER",
+                "imptItemsttsCd": "2",
+                "orgnNatCd": "IN",
+                "exptNatCd": "IN",
+                "pkg": 1,
+                "pkgUnitCd": null,
+                "qty": 51,
+                "qtyUnitCd": "KGM",
+                "totWt": 51.5,
+                "netWt": 51.5,
+                "spplrNm": "MOUNT MERU INDIA PVT LTD\nUNIT NO.03, 9TH FLOOR,\nD WING, TIMES SQUARE PHASE D IT PARK,\nANDHERI KURLA ROAD, MAROL, ANDHERI EAST,\nMUMBAI 400059, INDIA",
+                "agntNm": "C&A",
+                "invcFcurAmt": 36902.54,
+                "invcFcurCd": "USD",
+                "invcFcurExcrt": 937.64
+            },
+            {
+                "taskCd": "2290684",
+                "dclDe": "20200226",
+                "itemSeq": 26,
+                "dclNo": "C2453-2020-21KA",
+                "hsCd": "84835000000",
+                "itemNm": "FLY WHEEL",
+                "imptItemsttsCd": "2",
+                "orgnNatCd": "IN",
+                "exptNatCd": "IN",
+                "pkg": 3,
+                "pkgUnitCd": null,
+                "qty": 1,
+                "qtyUnitCd": "NMB",
+                "totWt": 1,
+                "netWt": 1,
+                "spplrNm": "LALIT HARDWARE STORES\n18 NETAJI SUBHASH ROAD\nCALCUTTA 700001 W BENGAL INDIA\nPHONE 033-22108718 22436836\nE-mail:pkrungta@hotmail.com",
+                "agntNm": "SAFE LOGISTICS CO LTD",
+                "invcFcurAmt": 4244.31,
+                "invcFcurCd": "USD",
+                "invcFcurExcrt": 937.64
+            },
+            {
+                "taskCd": "2291183",
+                "dclDe": "20200225",
+                "itemSeq": 2,
+                "dclNo": "C34-2020-32RB",
+                "hsCd": "73239300000",
+                "itemNm": "STAINLESS STEEL CONTAINER(2.0L)",
+                "imptItemsttsCd": "2",
+                "orgnNatCd": "CN",
+                "exptNatCd": "CN",
+                "pkg": 17,
+                "pkgUnitCd": null,
+                "qty": 34,
+                "qtyUnitCd": "KGM",
+                "totWt": 34,
+                "netWt": 34,
+                "spplrNm": "CD No.1",
+                "agntNm": "SOCIETE NOUVELLE DE DEDOUANEMENT",
+                "invcFcurAmt": 4824.76,
+                "invcFcurCd": "USD",
+                "invcFcurExcrt": 937.64
+            },
+            {
+                "taskCd": "2284513",
+                "dclDe": "20200217",
+                "itemSeq": 22,
+                "dclNo": "C578-2020-TZDL",
+                "hsCd": "72142000000",
+                "itemNm": "DEFORMED -ONCE FOLDED",
+                "imptItemsttsCd": "2",
+                "orgnNatCd": "TR",
+                "exptNatCd": "TR",
+                "pkg": 14,
+                "pkgUnitCd": null,
+                "qty": 27950,
+                "qtyUnitCd": "KGM",
+                "totWt": 27950,
+                "netWt": 27950,
+                "spplrNm": "KAPTAN METAL \nDIS TICARET ve NAKLIYAT A.S\nISTANBUL\nTURKEY",
+                "agntNm": "ALFABEMA LTD",
+                "invcFcurAmt": 288108.8,
+                "invcFcurCd": "USD",
+                "invcFcurExcrt": 936.83
+            }
+        ]
+    }
+}

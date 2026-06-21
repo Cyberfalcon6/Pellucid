@@ -109,6 +109,16 @@
                             <field name="company_id"/>
                         </group>
                     </group>
+                    <group string="Supplier">
+                        <group>
+                            <field name="spplr_nm"/>
+                            <field name="agnt_nm"/>
+                        </group>
+                        <group>
+                            <field name="orgn_nat_cd"/>
+                            <field name="expt_nat_cd"/>
+                        </group>
+                    </group>
                     <group string="Item Details">
                         <group>
                             <field name="item_nm"/>
@@ -119,11 +129,18 @@
                             <field name="qty_unit_cd"/>
                             <field name="pkg"/>
                             <field name="pkg_unit_cd"/>
+                            <field name="tot_wt"/>
+                            <field name="net_wt"/>
                         </group>
                     </group>
                     <group string="Financials">
                         <group>
-                            <field name="prc"/>
+                            <field name="invc_fcur_amt"/>
+                            <field name="invc_fcur_cd"/>
+                            <field name="invc_fcur_excrt"/>
+                        </group>
+                        <group>
+                            <field name="prc" string="Unit Price (RWF)"/>
                             <field name="sply_amt"/>
                             <field name="tot_amt"/>
                         </group>
