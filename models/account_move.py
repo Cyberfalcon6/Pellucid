@@ -915,7 +915,7 @@ class AccountMove(models.Model):
             # those are internal Odoo accounting values, orthogonal to the EBM tax type.
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
             qty_d  = Decimal(str(line.quantity)) if line.quantity else Decimal('1')
-            prc_d  = Decimal(str(tmpl.ebm_registered_price or tmpl.standard_price or 0))
+            prc_d  = Decimal(str(line.price_unit or tmpl.standard_price or 0))
             sply_r = _q(prc_d * qty_d)
             dc_r   = _q(sply_r * discount_pct / Decimal('100')) if discount_pct else 0
             taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
