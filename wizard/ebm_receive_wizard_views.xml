@@ -25,8 +25,8 @@
                             <field name="product_id" string="Odoo Product"
                                    options="{'no_create': True}"
                                    placeholder="Select product…"/>
-                            <field name="qty" string="Qty"/>
-                            <field name="price_unit" string="Unit Price"/>
+                            <field name="qty" string="Qty" readonly="1"/>
+                            <field name="price_unit" string="RRA Unit Price" readonly="1"/>
                             <field name="tax_ty_cd" string="Tax" readonly="1" width="50"/>
                         </list>
                     </field>

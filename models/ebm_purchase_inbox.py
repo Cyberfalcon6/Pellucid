@@ -27,7 +27,7 @@ def _cfm_dt_to_rra(raw):
 class EbmPurchaseInbox(models.Model):
     _name = 'ebm.purchase.inbox'
     _description = 'RRA Purchase Inbox'
-    _order = 'pch_dt desc, id desc'
+    _order = 'last_req_dt desc, id desc'
     _rec_name = 'rra_invc_no'
 
     # ─── RRA Data Fields ─────────────────────────────────────────────────────
@@ -44,9 +44,12 @@ class EbmPurchaseInbox(models.Model):
     cfm_dt = fields.Char(string='Confirmed At', readonly=True)
 
     tot_item_cnt = fields.Integer(string='Item Count', readonly=True)
-    tot_taxbl_amt = fields.Float(string='Taxable Amount', readonly=True, digits=(16, 2))
-    tot_tax_amt = fields.Float(string='Tax Amount', readonly=True, digits=(16, 2))
-    tot_amt = fields.Float(string='Total Amount', readonly=True, digits=(16, 2))
+    currency_id = fields.Many2one(
+        'res.currency', related='company_id.currency_id', readonly=True, store=False,
+    )
+    tot_taxbl_amt = fields.Monetary(string='Taxable Amount', readonly=True, currency_field='currency_id')
+    tot_tax_amt   = fields.Monetary(string='Tax Amount', readonly=True, currency_field='currency_id')
+    tot_amt       = fields.Monetary(string='Total Amount', readonly=True, currency_field='currency_id')
 
     item_list_json = fields.Text(string='Items (Raw JSON)', readonly=True)
     item_list_html = fields.Html(compute='_compute_item_list_html', sanitize=False)

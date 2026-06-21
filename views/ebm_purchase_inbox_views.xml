@@ -28,12 +28,9 @@
                 <field name="spplr_nm" string="Supplier Name"/>
                 <field name="spplr_bhf_id" string="Branch"/>
                 <field name="tot_item_cnt" string="Items"/>
-                <field name="tot_taxbl_amt" string="Taxable" widget="monetary"
-                       options="{'currency_field': False}"/>
-                <field name="tot_tax_amt" string="Tax" widget="monetary"
-                       options="{'currency_field': False}"/>
-                <field name="tot_amt" string="Total" widget="monetary"
-                       options="{'currency_field': False}"/>
+                <field name="tot_taxbl_amt" string="Taxable" widget="monetary"/>
+                <field name="tot_tax_amt" string="Tax" widget="monetary"/>
+                <field name="tot_amt" string="Total" widget="monetary"/>
                 <field name="rra_confirmed" string="RRA" optional="show"
                        widget="boolean" readonly="1"/>
                 <field name="status" string="Status" widget="badge"
