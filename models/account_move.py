@@ -1084,7 +1084,7 @@ class AccountMove(models.Model):
             user = self.env.user
 
             payload = {
-                'sarNo': company._next_ebm_counter('last_sale_invc_no'),
+                'sarNo': company._next_ebm_counter('last_sar_no'),
                 'orgSarNo': 0,
                 'regTyCd': 'M',
                 'custTin': None,
@@ -1282,7 +1282,7 @@ class AccountMove(models.Model):
             cust_tin = ''
 
         payload = {
-            'sarNo': self.ebm_invoice_no or self.id,
+            'sarNo': self.company_id._next_ebm_counter('last_sar_no'),
             'orgSarNo': org_sar_no,
             'regTyCd': 'M',
             'custNm': (self.partner_id.name or 'Walk-in') if self.partner_id else 'Walk-in',
@@ -1397,7 +1397,7 @@ class AccountMove(models.Model):
             cust_tin = ''
 
         payload = {
-            'sarNo': self.ebm_invoice_no or self.id,
+            'sarNo': self.company_id._next_ebm_counter('last_sar_no'),
             'orgSarNo': 0,
             'regTyCd': 'M',
             'custNm': (self.partner_id.name or 'Walk-in') if self.partner_id else 'Walk-in',

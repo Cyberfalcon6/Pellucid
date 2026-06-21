@@ -197,10 +197,12 @@ class ResCompany(models.Model):
     last_train_invc_no = fields.Integer(string='Last Training Invoice No', default=0)
     last_profrm_invc_no = fields.Integer(string='Last Proforma Invoice No', default=0)
     last_copy_invc_no = fields.Integer(string='Last Copy Invoice No', default=0)
+    last_sar_no = fields.Integer(string='Last Stock Adjustment No', default=0)
 
     _EBM_COUNTER_FIELDS = frozenset({
         'last_sale_invc_no', 'last_sale_rcpt_no', 'last_pchs_invc_no',
         'last_train_invc_no', 'last_profrm_invc_no', 'last_copy_invc_no',
+        'last_sar_no',
     })
 
     def write(self, vals):
@@ -411,6 +413,7 @@ class ResCompany(models.Model):
         all_counters = (
             'last_sale_invc_no', 'last_sale_rcpt_no', 'last_train_invc_no',
             'last_profrm_invc_no', 'last_copy_invc_no', 'last_pchs_invc_no',
+            'last_sar_no',
         )
         greatest = 'GREATEST(' + ', '.join(all_counters) + ')'
         self.env.cr.execute(
@@ -775,6 +778,7 @@ class ResCompany(models.Model):
             'last_train_invc_no': 0,
             'last_profrm_invc_no': 0,
             'last_copy_invc_no': 0,
+            'last_sar_no': 0,
         })
         # Also reset legacy ir.sequence records for backward compatibility
         for seq_code in ('ebm.invoice.no', 'ebm.invoice.sale.no', 'ebm.invoice.refund.no'):
