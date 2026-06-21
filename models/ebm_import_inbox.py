@@ -156,14 +156,6 @@ class EbmImportInbox(models.Model):
             d_no = rec.get('dclNo', '')
             item_seq = rec.get('itemSeq')
 
-            existing = self.search([
-                ('company_id', '=', company.id),
-                ('declaration_no', '=', d_no),
-                ('item_seq', '=', item_seq),
-            ], limit=1)
-            if existing:
-                continue
-
             d_dt_raw = rec.get('dclDe') or ''
             d_dt = None
             if len(d_dt_raw) >= 8:
@@ -177,6 +169,38 @@ class EbmImportInbox(models.Model):
             invc_fcur_excrt = float(rec.get('invcFcurExcrt') or 0)
             tot_rwf = round(invc_fcur_amt * invc_fcur_excrt, 2)
             prc = round(tot_rwf / qty, 2) if qty else 0.0
+
+            _logger.info(
+                "[EBM] Import rec dclNo=%s seq=%s: invcFcurAmt=%s invcFcurExcrt=%s "
+                "totWt=%s netWt=%s invcFcurCd=%s",
+                d_no, item_seq,
+                rec.get('invcFcurAmt'), rec.get('invcFcurExcrt'),
+                rec.get('totWt'), rec.get('netWt'), rec.get('invcFcurCd'),
+            )
+
+            existing = self.search([
+                ('company_id', '=', company.id),
+                ('declaration_no', '=', d_no),
+                ('item_seq', '=', item_seq),
+            ], limit=1)
+            if existing:
+                # Back-fill financial fields that were zero (records created before fix)
+                if not existing.invc_fcur_amt and not existing.invc_fcur_excrt:
+                    existing.write({
+                        'tot_wt': float(rec.get('totWt') or 0),
+                        'net_wt': float(rec.get('netWt') or 0),
+                        'invc_fcur_amt': invc_fcur_amt,
+                        'invc_fcur_cd': rec.get('invcFcurCd', '') or '',
+                        'invc_fcur_excrt': invc_fcur_excrt,
+                        'prc': prc,
+                        'sply_amt': tot_rwf,
+                        'tot_amt': tot_rwf,
+                        'spplr_nm': rec.get('spplrNm', '') or '',
+                        'agnt_nm': rec.get('agntNm', '') or '',
+                        'orgn_nat_cd': rec.get('orgnNatCd', '') or '',
+                        'expt_nat_cd': rec.get('exptNatCd', '') or '',
+                    })
+                continue
 
             self.create({
                 'declaration_no': d_no,

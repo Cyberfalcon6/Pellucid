@@ -650,7 +650,7 @@ class EbmQueue(models.Model):
                     **vals,
                     'ebm_vsdc_rcpt_date': rcpt.get('vsdcRcptPbctDate', ''),
                     'ebm_sdc_id':         rcpt.get('sdcId', ''),
-                    'ebm_mrc_no':         rcpt.get('mrcNo', ''),
+                    # Never use response mrcNo — POS MRC must be the company's configured field only
                 }
                 # Write-once duplicate-send guard — mirrors the account.move ebm_first_sent_ref logic.
                 if not self.pos_order_id.ebm_first_sent_ref:

@@ -112,10 +112,66 @@
                         size: A4 portrait;
                         margin: 10mm;
                     }
+                    /* Hide the left actions panel and nav chrome */
+                    .actions,
+                    .switchpane,
+                    #action_btn_desktop,
+                    #action_btn_mobile {
+                        display: none !important;
+                    }
+                    /* Outer frame: remove height and overflow constraints */
+                    html, body, #root {
+                        height: auto !important;
+                        overflow: visible !important;
+                    }
+                    html, body {
+                        width: 100% !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    /* POS app and receipt screen containers */
+                    .pos, .pos-content,
+                    .receipt-screen, .screen-content, .default-view {
+                        display: block !important;
+                        width: 100% !important;
+                        height: auto !important;
+                        overflow: visible !important;
+                        max-width: none !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    /* The receipt right-panel: override w-lg-50 + overflow-hidden */
+                    .pos-receipt-container {
+                        display: block !important;
+                        width: 100% !important;
+                        max-width: none !important;
+                        overflow: visible !important;
+                        background: white !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        text-align: left !important;
+                        justify-content: flex-start !important;
+                    }
+                    /* Inner wrapper: override w-50 + d-inline-block + overflow-y-auto */
+                    .pos-receipt-container > div {
+                        display: block !important;
+                        width: 100% !important;
+                        max-width: none !important;
+                        overflow: visible !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        border: none !important;
+                    }
+                    /* The receipt itself fills the full page width */
                     .pos-receipt {
-                        width: 190mm !important;
+                        display: block !important;
+                        width: 100% !important;
+                        max-width: none !important;
                         font-family: Arial, sans-serif !important;
                         font-size: 13px !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        box-sizing: border-box !important;
                     }
                 }
                 </t>
@@ -361,7 +417,7 @@
                         </div>
                         <div class="d-flex justify-content-between" style="width: 100%;">
                             <span>MRC</span>
-                            <span style="text-align: right;"><t t-esc="order.ebm_mrc_no or eco.mrc" /></span>
+                            <span style="text-align: right;"><t t-esc="eco.mrc" /></span>
                         </div>
                     </t>
                     <t t-else="">
@@ -469,16 +525,18 @@
                                             REF. NORMAL RECEIPT#: <t t-esc="order.ebm_orig_rcpt_no"/>
                                         </div>
                                     </t>
-                                    <div style="border: 1px solid black; padding: 8px;">
-                                        Date : <t t-esc="getReceiptDate()"/> &amp;nbsp;&amp;nbsp; Time : <t t-esc="getReceiptTime()"/>
+                                    <div style="border: 1px solid black; padding: 8px; display: flex; justify-content: space-between;">
+                                        <span>Date : <t t-esc="getReceiptDate()"/></span>
+                                        <span>Time : <t t-esc="getReceiptTime()"/></span>
                                     </div>
                                 </t>
                                 <t t-else="">
                                     <div style="font-size: 17px; font-weight: bold; border: 1px solid black; padding: 8px; margin-bottom: 6px;">
                                         INVOICE NO : <t t-esc="order.ebm_invoice_no || order.name"/>
                                     </div>
-                                    <div style="border: 1px solid black; padding: 8px;">
-                                        Date : <t t-esc="getReceiptDate()"/> &amp;nbsp;&amp;nbsp; Time : <t t-esc="getReceiptTime()"/>
+                                    <div style="border: 1px solid black; padding: 8px; display: flex; justify-content: space-between;">
+                                        <span>Date : <t t-esc="getReceiptDate()"/></span>
+                                        <span>Time : <t t-esc="getReceiptTime()"/></span>
                                     </div>
                                 </t>
                             </td>
@@ -538,7 +596,10 @@
                             <td style="width: 45%; vertical-align: top; padding-right: 5px;">
                                 <div style="font-size: 14px; margin-bottom: 4px;">SDC INFORMATION</div>
                                 <div style="border-top: 1px solid black; margin: 4px 0; width: 100%;"></div>
-                                <div>Date : <t t-esc="getReceiptDate()"/>  time: <t t-esc="getReceiptTime()"/></div>
+                                <div style="display: flex; justify-content: space-between;">
+                                    <span>Date : <t t-esc="getReceiptDate()"/></span>
+                                    <span>Time : <t t-esc="getReceiptTime()"/></span>
+                                </div>
                                 <div>SDC ID : <t t-esc="order.ebm_sdc_id or eco.sdc_id"/></div>
                                 <div>RECEIPT NUMBER : <t t-esc="order.ebm_rcpt_no || 'PENDING'"/></div>
                                 <t t-if="!a4_is_training and order.ebm_sales_ty_cd !== 'P'">
@@ -547,8 +608,11 @@
                                 </t>
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 <div>RECEIPT NUMBER : <t t-esc="order.ebm_invoice_no || order.name"/></div>
-                                <div>Date : <t t-esc="getReceiptDate()"/>  time: <t t-esc="getReceiptTime()"/></div>
-                                <div t-if="order.ebm_mrc_no or eco.mrc">MRC:<t t-esc="order.ebm_mrc_no or eco.mrc"/></div>
+                                <div style="display: flex; justify-content: space-between;">
+                                    <span>Date : <t t-esc="getReceiptDate()"/></span>
+                                    <span>Time : <t t-esc="getReceiptTime()"/></span>
+                                </div>
+                                <div t-if="eco.mrc">MRC : <t t-esc="eco.mrc"/></div>
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 <div>Pellucid <t t-esc="eco.cis"/> Powered by EBM V2.1 RRA_VSDC </div>
                             </td>

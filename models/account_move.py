@@ -162,7 +162,7 @@ class AccountMove(models.Model):
                 'phone':   co.phone or '',
                 'email':   co.email or '',
                 'vat':     co.vat or co.ebm_tin or '',
-                'mrc':     self.ebm_mrc_no or co.ebm_mrc_no or '',
+                'mrc':     co.ebm_mrc_no or '',
                 'sdc_id':  self.ebm_sdc_id or co.ebm_sdc_id or '',
                 'cis':     co.ebm_cis_version or '3.0.3',
                 'branch':  co.ebm_branch_id or '00',
