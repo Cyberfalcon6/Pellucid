@@ -922,8 +922,8 @@ class AccountMove(models.Model):
             prc_r   = _q(prc_d)
 
             ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
-            tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('118'))
-            tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
+            tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
+            tot_r = taxbl_r
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
             
             item_list.append({
@@ -1000,7 +1000,7 @@ class AccountMove(models.Model):
             'taxblAmtD': _q(tax_breakdown['D']['taxbl']), 'taxRtD': _q(tax_breakdown['D']['rate']), 'taxAmtD': _q(tax_breakdown['D']['tax']),
             'totTaxblAmt': _q(taxable_totals),
             'totTaxAmt':   _q(tax_totals),
-            'totAmt':      _q(taxable_totals + tax_totals), 
+            'totAmt':      _q(taxable_totals),
             'remark': remark,
             'regrId': (self.env.user.login or 'system')[:20], 
             'regrNm': (self.env.user.name or 'System')[:20],
@@ -1078,7 +1078,7 @@ class AccountMove(models.Model):
             tot_dc_amt = (sply_amt * discount_pct / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP) if discount_pct else Decimal('0')
             taxbl_amt  = (sply_amt - tot_dc_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
             ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
-            tax_amt    = (taxbl_amt * ebm_rate_d / Decimal('118')).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tax_amt    = (taxbl_amt * ebm_rate_d / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP)
             tot_amt    = (taxbl_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
             prc        = prc_d.quantize(_CENTS, rounding=ROUND_HALF_UP)
             user = self.env.user
