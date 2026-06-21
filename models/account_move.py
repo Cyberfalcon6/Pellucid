@@ -1130,6 +1130,15 @@ class AccountMove(models.Model):
                 company=company,
             )
             queue_items.append(queue_item)
+            self.env['ebm.stock.line'].sudo().create({
+                'ref': f'PurchaseStockIO:{self.name}',
+                'product_id': line.product_id.id,
+                'qty': float(qty),
+                'sar_ty_cd': sar_ty_cd,
+                'move_id': self.id,
+                'company_id': company.id,
+                'ebm_queue_id': queue_item.id,
+            })
 
         for queue_item in queue_items:
             try:
