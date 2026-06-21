@@ -512,7 +512,7 @@ patch(OrderReceipt.prototype, {
             phone:  c.phone || '',
             email:  c.email || '',
             vat:    c.vat || c.ebm_tin || '',
-            mrc:    order.ebm_mrc_no || c.ebm_mrc_no || '',
+            mrc:    c.ebm_mrc_no || '',
             sdc_id: order.ebm_sdc_id || c.ebm_sdc_id || '',
             cis:    c.ebm_cis_version || '3.0.3',
         };
@@ -696,33 +696,76 @@ patch(OrderReceipt.prototype, {
 
     /**
      * Apply paper width CSS, trigger print, then revert.
+     * For A4: opens a clean popup with only the receipt to bypass POS container constraints.
+     * For thermal widths: sets receipt width inline and calls window.print().
      */
     _applyPaperSizeAndPrint(sizeValue) {
         const receipt = document.querySelector('.pos-receipt');
         if (!receipt) {
-            console.warn('Receipt element not found');
+            console.warn('[EBM] Receipt element not found');
             return;
         }
 
-        const widthMap = {
-            '58mm': '58mm',
-            '80mm': '80mm',
-            '100mm': '100mm',
-            'a4': '210mm',
-        };
+        if (sizeValue && sizeValue.toLowerCase() === 'a4') {
+            // Capture receipt HTML before any DOM mutation
+            const receiptHtml = receipt.outerHTML;
 
-        const width = widthMap[sizeValue] || sizeValue; // custom value passed as-is
+            // Pull in all linked CSS bundles (Odoo assets) and inline <style> blocks
+            const linkTags = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+                .map(l => l.outerHTML).join('\n');
+            const styleTags = Array.from(document.querySelectorAll('style'))
+                .map(s => `<style>${s.textContent}</style>`).join('\n');
+
+            const htmlDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+${linkTags}
+${styleTags}
+<style>
+@page { size: A4 portrait; margin: 10mm; }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; background: #fff; }
+.pos-receipt { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+</style>
+</head>
+<body>${receiptHtml}</body>
+</html>`;
+
+            const printWin = window.open('', '_blank', 'width=900,height=700');
+            if (!printWin) {
+                // Popup blocked — fall back to window.print() with inline width
+                receipt.style.width = '210mm';
+                receipt.style.margin = '0 auto';
+                setTimeout(() => {
+                    window.print();
+                    setTimeout(() => { receipt.style.width = ''; receipt.style.margin = ''; }, 500);
+                }, 100);
+                return;
+            }
+
+            printWin.document.write(htmlDoc);
+            printWin.document.close();
+            // Give stylesheets time to load before triggering the print dialog
+            setTimeout(() => {
+                printWin.focus();
+                printWin.print();
+                printWin.addEventListener('afterprint', () => printWin.close());
+            }, 800);
+            return;
+        }
+
+        // Thermal sizes: set receipt width inline and call window.print()
+        const widthMap = { '58mm': '58mm', '80mm': '80mm', '100mm': '100mm' };
+        const width = widthMap[sizeValue] || sizeValue;
         const originalWidth = receipt.style.width;
 
-        // Apply custom width
         receipt.style.width = width;
         receipt.style.margin = '0 auto';
         receipt.style.padding = '8px';
 
-        // Trigger print after CSS applies
         setTimeout(() => {
             window.print();
-            // Revert after dialog closes (print may be cancelled)
             setTimeout(() => {
                 receipt.style.width = originalWidth;
                 receipt.style.margin = '';
