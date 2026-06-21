@@ -208,6 +208,9 @@ class StockPicking(models.Model):
                     except Exception as e:
                         _logger.warning('EBM: inbox auto-approve failed for %s: %s', picking.name, e)
             # Link unmatched purchase/import stock lines once the receipt is physically validated.
+            # vsdc_confirmed is NOT required here — the stock line exists from bill-post time and
+            # VSDC confirmation is async; waiting for it causes a permanent miss when the queue
+            # runs after picking validation.
             if (picking.picking_type_code == 'incoming'
                     and picking.purchase_id
                     and company.ebm_enabled and company.ebm_initialized):
@@ -219,7 +222,6 @@ class StockPicking(models.Model):
                     unmatched = self.env['ebm.stock.line'].sudo().search([
                         ('move_id', '=', bill.id),
                         ('picking_id', '=', False),
-                        ('vsdc_confirmed', '=', True),
                     ])
                     if unmatched:
                         unmatched.write({'picking_id': picking.id})

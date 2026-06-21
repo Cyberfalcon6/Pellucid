@@ -440,7 +440,9 @@ class EbmImportInbox(models.Model):
                 'res_id': self.move_id.id,
                 'view_mode': 'form',
             }
-        partner = self.env['res.partner'].search([('vat', '=', '999999999')], limit=1)
+        # Supplier TIN/name are already on the inbox record and sent directly to RRA
+        # in the payload — the Odoo partner is for internal accounting only, so the
+        # user should choose freely. No auto-fill here.
         product = self.product_id or (
             self.env['product.product'].search([('ebm_item_cd', '=', self.hscode)], limit=1)
         )
@@ -452,7 +454,6 @@ class EbmImportInbox(models.Model):
         })]
         move = self.env['account.move'].create({
             'move_type': 'in_invoice',
-            'partner_id': partner.id if partner else False,
             'ref': self.declaration_no,
             'invoice_line_ids': invoice_lines,
         })

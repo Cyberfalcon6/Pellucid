@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import psycopg2
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from ..vsdc_client import VSDCClient, EBMConnectionError, EBMAPIError
@@ -319,9 +320,24 @@ class ResCompany(models.Model):
         """Cron job to check VSDC status for all active companies."""
         companies = self.search([('ebm_enabled', '=', True), ('ebm_initialized', '=', True)])
         for company in companies:
-            company.action_vsdc_heartbeat()
-            # Commit after each company so if one hangs the others are saved
-            self.env.cr.commit()
+            # The heartbeat writes status metadata to res_company, which can collide
+            # with concurrent fiscal-counter updates (e.g. _next_ebm_counter bumping
+            # last_sar_no on the same row) during queue processing. A missed ping is
+            # harmless, so swallow the serialization failure and continue rather than
+            # letting the whole cron job error out.
+            try:
+                company.action_vsdc_heartbeat()
+                # Commit after each company so if one hangs the others are saved
+                self.env.cr.commit()
+            except psycopg2.errors.SerializationFailure:
+                self.env.cr.rollback()
+                _logger.info(
+                    'EBM heartbeat: skipped company %s this cycle (concurrent update); '
+                    'will retry next run.', company.name,
+                )
+            except Exception as e:
+                self.env.cr.rollback()
+                _logger.warning('EBM heartbeat failed for company %s: %s', company.name, e)
 
     # ─── Computed display ────────────────────────────────────────────────────
 
