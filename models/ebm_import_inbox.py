@@ -37,10 +37,24 @@ class EbmImportInbox(models.Model):
     qty_unit_cd = fields.Char(string='Qty Unit', readonly=True)
     pkg = fields.Float(string='Package Count', readonly=True)
     pkg_unit_cd = fields.Char(string='Pkg Unit', readonly=True)
+    tot_wt = fields.Float(string='Total Weight', readonly=True)
+    net_wt = fields.Float(string='Net Weight', readonly=True)
 
-    prc = fields.Float(string='Price', readonly=True)
-    sply_amt = fields.Float(string='Supply Amount', readonly=True)
-    tot_amt = fields.Float(string='Total Amount', readonly=True)
+    # Foreign currency data (raw from RRA)
+    invc_fcur_amt = fields.Float(string='Invoice Amount (FCur)', readonly=True, digits=(16, 4))
+    invc_fcur_cd = fields.Char(string='Invoice Currency', readonly=True)
+    invc_fcur_excrt = fields.Float(string='Exchange Rate', readonly=True, digits=(16, 4))
+
+    # Computed RWF equivalents (derived: invcFcurAmt × invcFcurExcrt)
+    prc = fields.Float(string='Unit Price (RWF)', readonly=True, digits=(16, 2))
+    sply_amt = fields.Float(string='Supply Amount (RWF)', readonly=True, digits=(16, 2))
+    tot_amt = fields.Float(string='Total Amount (RWF)', readonly=True, digits=(16, 2))
+
+    # Supplier & agent info
+    spplr_nm = fields.Char(string='Supplier Name', readonly=True)
+    agnt_nm = fields.Char(string='Clearing Agent', readonly=True)
+    orgn_nat_cd = fields.Char(string='Origin Country', readonly=True)
+    expt_nat_cd = fields.Char(string='Export Country', readonly=True)
 
     impt_item_stts_cd = fields.Char(string='RRA Status Code', readonly=True)
     impt_item_stts_name = fields.Char(string='RRA Status', compute='_compute_stts_name')
@@ -158,18 +172,33 @@ class EbmImportInbox(models.Model):
                 except ValueError:
                     pass
 
+            qty = float(rec.get('qty') or 0)
+            invc_fcur_amt = float(rec.get('invcFcurAmt') or 0)
+            invc_fcur_excrt = float(rec.get('invcFcurExcrt') or 0)
+            tot_rwf = round(invc_fcur_amt * invc_fcur_excrt, 2)
+            prc = round(tot_rwf / qty, 2) if qty else 0.0
+
             self.create({
                 'declaration_no': d_no,
                 'declaration_dt': d_dt,
                 'item_nm': rec.get('itemNm', ''),
                 'hscode': rec.get('hsCd', ''),
-                'qty': rec.get('qty', 0.0),
-                'qty_unit_cd': rec.get('qtyUnitCd', ''),
-                'pkg': rec.get('pkg', 0.0),
-                'pkg_unit_cd': rec.get('pkgUnitCd', ''),
-                'prc': rec.get('prc', 0.0),
-                'sply_amt': rec.get('splyAmt', 0.0),
-                'tot_amt': rec.get('totAmt', 0.0),
+                'qty': qty,
+                'qty_unit_cd': rec.get('qtyUnitCd', '') or '',
+                'pkg': float(rec.get('pkg') or 0),
+                'pkg_unit_cd': rec.get('pkgUnitCd', '') or '',
+                'tot_wt': float(rec.get('totWt') or 0),
+                'net_wt': float(rec.get('netWt') or 0),
+                'invc_fcur_amt': invc_fcur_amt,
+                'invc_fcur_cd': rec.get('invcFcurCd', '') or '',
+                'invc_fcur_excrt': invc_fcur_excrt,
+                'prc': prc,
+                'sply_amt': tot_rwf,
+                'tot_amt': tot_rwf,
+                'spplr_nm': rec.get('spplrNm', '') or '',
+                'agnt_nm': rec.get('agntNm', '') or '',
+                'orgn_nat_cd': rec.get('orgnNatCd', '') or '',
+                'expt_nat_cd': rec.get('exptNatCd', '') or '',
                 'impt_item_stts_cd': rec.get('imptItemsttsCd', ''),
                 'task_cd': rec.get('taskCd', ''),
                 'item_seq': item_seq or 0,
