@@ -41,12 +41,9 @@
                             <field name="spplr_tin" string="Supplier TIN"/>
                             <field name="spplr_nm" string="Supplier Name"/>
                             <field name="tot_item_cnt" string="Items"/>
-                            <field name="tot_taxbl_amt" string="Taxable" widget="monetary"
-                                   options="{'currency_field': False}"/>
-                            <field name="tot_tax_amt" string="Tax" widget="monetary"
-                                   options="{'currency_field': False}"/>
-                            <field name="tot_amt" string="Total" widget="monetary"
-                                   options="{'currency_field': False}"/>
+                            <field name="tot_taxbl_amt" string="Taxable" widget="monetary"/>
+                            <field name="tot_tax_amt" string="Tax" widget="monetary"/>
+                            <field name="tot_amt" string="Total" widget="monetary"/>
                             <field name="rra_confirmed" string="RRA" widget="boolean" readonly="1"/>
                             <field name="status" widget="badge"
                                    decoration-success="status == 'approved'"

@@ -22,7 +22,7 @@ def _dt_to_rra(dt_utc):
 class EbmImportInbox(models.Model):
     _name = 'ebm.import.inbox'
     _description = 'RRA Import Inbox'
-    _order = 'declaration_dt desc,  id desc'
+    _order = 'last_req_dt desc, id desc'
     _rec_name = 'declaration_no'
 
     # ─── RRA Data Fields ─────────────────────────────────────────────────────

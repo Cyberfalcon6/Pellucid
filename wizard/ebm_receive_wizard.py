@@ -60,12 +60,15 @@ class EbmReceiveWizard(models.TransientModel):
             product = self.env['product.product'].search(
                 [('ebm_item_cd', '=', record.hscode)], limit=1
             ) if record.hscode else self.env['product.product']
+            tmpl = product.product_tmpl_id if product else None
+            rra_price = record.prc or 0.0
+            unit_price = rra_price or (tmpl.ebm_registered_price if tmpl else 0.0) or (tmpl.standard_price if tmpl else 0.0)
             res['line_ids'] = [(0, 0, {
                 'rra_item_cd': record.hscode or '',
                 'rra_item_nm': record.item_nm or '',
                 'product_id': product.id if product else False,
                 'qty': record.qty,
-                'price_unit': record.prc,
+                'price_unit': unit_price,
                 'tax_ty_cd': '',
                 'item_seq': record.item_seq or 1,
             })]
@@ -90,12 +93,15 @@ class EbmReceiveWizard(models.TransientModel):
             product = self.env['product.product'].search(
                 [('ebm_item_cd', '=', item_cd)], limit=1
             ) if item_cd else self.env['product.product']
+            tmpl = product.product_tmpl_id if product else None
+            rra_price = item.get('prc', 0.0)
+            unit_price = rra_price or (tmpl.ebm_registered_price if tmpl else 0.0) or (tmpl.standard_price if tmpl else 0.0)
             lines.append((0, 0, {
                 'rra_item_cd': item_cd,
                 'rra_item_nm': item.get('itemNm', ''),
                 'product_id': product.id if product else False,
                 'qty': item.get('qty', 1.0),
-                'price_unit': item.get('prc', 0.0),
+                'price_unit': unit_price,
                 'tax_ty_cd': item.get('taxTyCd', ''),
                 'item_seq': item.get('itemSeq', 0),
             }))
