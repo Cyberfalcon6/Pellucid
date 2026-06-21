@@ -207,8 +207,23 @@ class StockPicking(models.Model):
                         inbox._auto_approve_with_rra()
                     except Exception as e:
                         _logger.warning('EBM: inbox auto-approve failed for %s: %s', picking.name, e)
-            # Stock IO for purchases now fires at bill confirmation (fiscal event), not here.
-            # Physical receipt only updates Odoo's qty_available — VSDC is never called from picking.
+            # Link unmatched purchase/import stock lines once the receipt is physically validated.
+            if (picking.picking_type_code == 'incoming'
+                    and picking.purchase_id
+                    and company.ebm_enabled and company.ebm_initialized):
+                po = picking.purchase_id
+                bill = po.invoice_ids.filtered(
+                    lambda inv: inv.move_type == 'in_invoice' and inv.state == 'posted'
+                )[:1]
+                if bill:
+                    unmatched = self.env['ebm.stock.line'].sudo().search([
+                        ('move_id', '=', bill.id),
+                        ('picking_id', '=', False),
+                        ('vsdc_confirmed', '=', True),
+                    ])
+                    if unmatched:
+                        unmatched.write({'picking_id': picking.id})
+
             # Link unmatched ebm.stock.line records for this sale's invoices
             if picking.sale_id:
                 try:
