@@ -478,16 +478,14 @@ class EbmPurchaseInbox(models.Model):
         if self.move_id:
             raise UserError('A vendor bill already exists for this record.')
 
-        # Match / create partner
+        # Supplier TIN/name are already on the inbox and sent to RRA directly from there —
+        # the Odoo partner is for internal accounting only. Suggest a match by TIN if one
+        # already exists in Odoo, but leave it blank if not (user chooses freely; no auto-create).
         partner = self.env['res.partner'].search(
             [('vat', '=', self.spplr_tin), ('parent_id', '=', False)], limit=1
         )
         if not partner:
             partner = self.env['res.partner'].search([('vat', '=', self.spplr_tin)], limit=1)
-        if not partner:
-            partner = self.env['res.partner'].create({
-                'name': self.spplr_nm, 'vat': self.spplr_tin, 'is_company': True,
-            })
 
         # Build invoice lines
         items = json.loads(self.item_list_json or '[]')

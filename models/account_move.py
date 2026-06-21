@@ -868,15 +868,6 @@ class AccountMove(models.Model):
         if not self.company_id.ebm_initialized:
             raise UserError('EBM is not initialized.')
 
-        # ── Guardrail: validate supplier TIN ─────────────────────────────────
-        vat = (self.partner_id.vat or '').strip()
-        if not vat or len(vat) != 9 or not vat.isdigit():
-            raise UserError(
-                f"Supplier '{self.partner_id.name}' does not have a valid Rwandan TIN. "
-                "Registration on EBM requires a 9-digit numeric Tax ID (e.g. 123456789). "
-                f"Current value: '{vat or 'None'}'"
-            )
-
         # ── Guardrail: validate all products have item classification ────────
         missing_cls = []
         for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
@@ -915,7 +906,7 @@ class AccountMove(models.Model):
             # those are internal Odoo accounting values, orthogonal to the EBM tax type.
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
             qty_d  = Decimal(str(line.quantity)) if line.quantity else Decimal('1')
-            prc_d  = Decimal(str(line.price_unit or tmpl.standard_price or 0))
+            prc_d  = Decimal(str(tmpl.ebm_registered_price or 0))
             sply_r = _q(prc_d * qty_d)
             dc_r   = _q(sply_r * discount_pct / Decimal('100')) if discount_pct else 0
             taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
@@ -1036,7 +1027,8 @@ class AccountMove(models.Model):
           '02' — Purchase Incoming (PO from purchase inbox)
           '06' — Adjustment Incoming (informal: street vendor / harvest — no inbox)
 
-        One queue entry per product line so each carries its own rsdQty value.
+        All storable lines are bundled into ONE saveStockItems payload (one sarNo).
+        rsdQty is NOT sent here — it belongs in saveStockMaster, not saveStockItems.
         Fires immediately; cron retries failures.
         """
         self.ensure_one()
@@ -1044,10 +1036,25 @@ class AccountMove(models.Model):
         if not company.ebm_enabled or not company.ebm_initialized:
             return
 
-        queue_items = []
-        for line in self.invoice_line_ids.filtered(
+        # Cancel any existing pending stock_io for re-post safety.
+        old_io = self.env['ebm.queue'].sudo().search([
+            ('move_id', '=', self.id),
+            ('operation', '=', 'stock_io'),
+            ('status', 'in', ['pending', 'processing', 'retry', 'dead']),
+        ])
+        if old_io:
+            old_io.write({'status': 'cancelled'})
+
+        user = self.env.user
+        item_list = []
+        stock_line_vals = []
+        tot_taxbl = Decimal('0')
+        tot_tax   = Decimal('0')
+        tot_total = Decimal('0')
+
+        for seq, line in enumerate(self.invoice_line_ids.filtered(
                 lambda l: l.product_id and l.display_type == 'product'
-                and l.product_id.is_storable and l.quantity > 0):
+                and l.product_id.is_storable and l.quantity > 0), start=1):
             product = line.product_id.product_tmpl_id
             if not product.ebm_registered:
                 _logger.warning(
@@ -1058,8 +1065,8 @@ class AccountMove(models.Model):
                 continue
             qty = line.quantity
 
-            # Update EBM shadow stock: incoming purchase increases the RRA ledger balance.
-            # Advisory lock prevents concurrent updates on the same product.
+            # Update EBM shadow stock (our internal ledger — not sent to RRA here;
+            # rsdQty goes in saveStockMaster which is a separate call).
             with self.env.cr.savepoint():
                 self.env.cr.execute(
                     "SELECT pg_try_advisory_xact_lock(hashtext(%s))",
@@ -1070,80 +1077,87 @@ class AccountMove(models.Model):
                 new_rsd = current_rsd + qty
                 product.write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
 
-            tax_ty = product.ebm_effective_tax_ty_cd or 'B'
+            tax_ty     = product.ebm_effective_tax_ty_cd or 'B'
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
-            prc_d  = Decimal(str(product.ebm_registered_price or product.standard_price or 0))
-            qty_d  = Decimal(str(qty))
+            prc_d      = Decimal(str(product.ebm_registered_price or 0))
+            qty_d      = Decimal(str(qty))
             sply_amt   = (prc_d * qty_d).quantize(_CENTS, rounding=ROUND_HALF_UP)
             tot_dc_amt = (sply_amt * discount_pct / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP) if discount_pct else Decimal('0')
             taxbl_amt  = (sply_amt - tot_dc_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
             ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
             tax_amt    = (taxbl_amt * ebm_rate_d / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            tot_amt    = (taxbl_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tot_amt    = taxbl_amt.quantize(_CENTS, rounding=ROUND_HALF_UP)
             prc        = prc_d.quantize(_CENTS, rounding=ROUND_HALF_UP)
-            user = self.env.user
 
-            payload = {
-                'sarNo': company._next_ebm_counter('last_sar_no'),
-                'orgSarNo': 0,
-                'regTyCd': 'M',
-                'custTin': None,
-                'custNm': None,
-                'custBhfId': None,
-                'sarTyCd': sar_ty_cd,
-                'ocrnDt': VSDCClient.format_date(self.invoice_date or self.date),
-                'totItemCnt': 1,
-                'totTaxblAmt': float(taxbl_amt),
-                'totTaxAmt': float(tax_amt),
+            item_list.append({
+                'itemSeq': seq,
+                'itemCd': (product.ebm_item_cd or '')[:20],
+                'itemClsCd': (product.ebm_item_cls_id.code if product.ebm_item_cls_id else '')[:10],
+                'itemNm': product.name[:200],
+                'bcd': (product.ebm_bcd or '')[:20],
+                'pkgUnitCd': (product.ebm_pkg_unit_cd or 'NT')[:5],
+                'pkg': 1,
+                'qtyUnitCd': (product.ebm_qty_unit_cd or 'U')[:5],
+                'qty': float(qty),
+                'prc': float(prc),
+                'splyAmt': float(sply_amt),
+                'totDcAmt': float(tot_dc_amt),
+                'taxblAmt': float(taxbl_amt),
+                'taxTyCd': tax_ty,
+                'taxAmt': float(tax_amt),
                 'totAmt': float(tot_amt),
-                'remark': f'{"Import" if sar_ty_cd == "01" else "Purchase"} receipt: {self.name}',
-                'regrNm': (user.name or 'Admin')[:60],
-                'regrId': (user.login or 'Admin')[:20],
-                'modrNm': (user.name or 'Admin')[:60],
-                'modrId': (user.login or 'Admin')[:20],
-                'rsdQty': float(new_rsd),
-                'itemList': [{
-                    'itemSeq': 1,
-                    'itemCd': (product.ebm_item_cd or '')[:20],
-                    'itemClsCd': (product.ebm_item_cls_id.code if product.ebm_item_cls_id else '')[:10],
-                    'itemNm': product.name[:200],
-                    'bcd': (product.ebm_bcd or '')[:20],
-                    'pkgUnitCd': (product.ebm_pkg_unit_cd or 'NT')[:5],
-                    'pkg': 1,
-                    'qtyUnitCd': (product.ebm_qty_unit_cd or 'U')[:5],
-                    'qty': float(qty),
-                    'prc': float(prc),
-                    'splyAmt': float(sply_amt),
-                    'totDcAmt': float(tot_dc_amt),
-                    'taxblAmt': float(taxbl_amt),
-                    'taxTyCd': tax_ty,
-                    'taxAmt': float(tax_amt),
-                    'totAmt': float(tot_amt),
-                }],
-            }
+            })
+            tot_taxbl += taxbl_amt
+            tot_tax   += tax_amt
+            tot_total += tot_amt
 
-            queue_item = self.env['ebm.queue'].sudo().enqueue(
-                operation='stock_io',
-                ref=self.name,
-                payload=payload,
-                move=self,
-                company=company,
-            )
-            queue_items.append(queue_item)
-            self.env['ebm.stock.line'].sudo().create({
+            stock_line_vals.append({
                 'ref': f'PurchaseStockIO:{self.name}',
                 'product_id': line.product_id.id,
                 'qty': float(qty),
                 'sar_ty_cd': sar_ty_cd,
                 'move_id': self.id,
                 'company_id': company.id,
-                'ebm_queue_id': queue_item.id,
             })
 
-        for queue_item in queue_items:
-            try:
-                queue_item._try_dispatch_now()
-            except Exception as e:
+        if not item_list:
+            return
+
+        payload = {
+            'sarNo': company._next_ebm_counter('last_sar_no'),
+            'orgSarNo': 0,
+            'regTyCd': 'M',
+            'custTin': None,
+            'custNm': None,
+            'custBhfId': None,
+            'sarTyCd': sar_ty_cd,
+            'ocrnDt': VSDCClient.format_date(self.invoice_date or self.date),
+            'totItemCnt': len(item_list),
+            'totTaxblAmt': float(_q(tot_taxbl)),
+            'totTaxAmt': float(_q(tot_tax)),
+            'totAmt': float(_q(tot_total)),
+            'remark': f'{"Import" if sar_ty_cd == "01" else "Purchase"} receipt: {self.name}',
+            'regrNm': (user.name or 'Admin')[:60],
+            'regrId': (user.login or 'Admin')[:20],
+            'modrNm': (user.name or 'Admin')[:60],
+            'modrId': (user.login or 'Admin')[:20],
+            'itemList': item_list,
+        }
+
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='stock_io',
+            ref=self.name,
+            payload=payload,
+            move=self,
+            company=company,
+        )
+        for vals in stock_line_vals:
+            vals['ebm_queue_id'] = queue_item.id
+            self.env['ebm.stock.line'].sudo().create(vals)
+
+        try:
+            queue_item._try_dispatch_now()
+        except Exception as e:
                 _logger.warning('EBM: purchase stockIO immediate dispatch failed: %s', e)
 
     def _trigger_purchase_ebm(self, company):
@@ -1250,8 +1264,9 @@ class AccountMove(models.Model):
             qty = abs(line.quantity)
             discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
 
-            sply_d = Decimal(str(line.price_unit)) * Decimal(str(qty))
-            sply_r = _q(sply_d)
+            prc_d   = Decimal(str(tmpl.ebm_registered_price or 0))
+            sply_d  = prc_d * Decimal(str(qty))
+            sply_r  = _q(sply_d)
             dc_r    = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
             taxbl_r = _q(sply_d - Decimal(str(dc_r)))
             ebm_rate_d = Decimal(str(tax_rt))
@@ -1262,7 +1277,7 @@ class AccountMove(models.Model):
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
-            prc_r = _q(sply_d / Decimal(str(qty))) if qty else 0.0
+            prc_r = _q(prc_d)
 
             item_list.append({
                 'itemSeq': seq,
@@ -1365,8 +1380,9 @@ class AccountMove(models.Model):
             qty = line.quantity
             discount_pct = line.discount if hasattr(line, 'discount') and line.discount else 0.0
 
-            sply_d = Decimal(str(line.price_unit)) * Decimal(str(qty))
-            sply_r = _q(sply_d)
+            prc_d   = Decimal(str(tmpl.ebm_registered_price or 0))
+            sply_d  = prc_d * Decimal(str(qty))
+            sply_r  = _q(sply_d)
             dc_r    = _q(sply_d * Decimal(str(discount_pct)) / Decimal('100'))
             taxbl_r = _q(sply_d - Decimal(str(dc_r)))
             ebm_rate_d = Decimal(str(tax_rt))
@@ -1377,7 +1393,7 @@ class AccountMove(models.Model):
                 tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
                 tot_r = _q(Decimal(str(taxbl_r)) + Decimal(str(tax_r)))
 
-            prc_r = _q(sply_d / Decimal(str(qty))) if qty else 0.0
+            prc_r = _q(prc_d)
 
             item_list.append({
                 'itemSeq': seq,

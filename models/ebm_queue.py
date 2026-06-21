@@ -57,6 +57,7 @@ class EbmQueue(models.Model):
     def init(self):
         """Fix H-12: Create partial unique indexes to prevent duplicate pending entries.
         Standard _sql_constraints don't support WHERE clauses, so we use raw SQL."""
+        self.env.cr.execute("DROP INDEX IF EXISTS ebm_queue_unique_pending_move;")
         self.env.cr.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS ebm_queue_unique_pending_move
             ON ebm_queue (move_id, operation)
@@ -238,6 +239,7 @@ class EbmQueue(models.Model):
                 continue
             _logger.info('EBM queue: processing batch for company %s', company.name)
             try:
+                self.with_company(company)._recover_unlinked_purchase_stock_lines()
                 self.with_company(company)._recover_unconfirmed_stock_lines()
                 self.with_company(company)._process_batch()
             except Exception:
@@ -280,6 +282,48 @@ class EbmQueue(models.Model):
                 'status': 'retry',
                 'last_error': 'Recovered from orphaned processing state (worker crash).',
             })
+
+    def _recover_unlinked_purchase_stock_lines(self):
+        """Retroactively link purchase/import ebm.stock.line records to their done pickings.
+
+        Handles two timing gaps:
+        1. _action_done() ran before VSDC confirmed the stock IO (vsdc_confirmed was False).
+        2. Picking was validated before this backfill code existed (legacy records).
+
+        Safe to run on every cron tick: the search returns an empty set once all
+        stock lines are linked.
+        """
+        company = self.env.company
+        unlinked = self.env['ebm.stock.line'].sudo().search([
+            ('picking_id', '=', False),
+            ('move_id', '!=', False),
+            ('company_id', '=', company.id),
+            ('sar_ty_cd', 'in', ['01', '02']),  # import (01) or purchase (02) incoming
+        ])
+        if not unlinked:
+            return
+
+        _logger.info(
+            'EBM: recovering %d unlinked purchase/import stock line(s) for %s',
+            len(unlinked), company.name,
+        )
+        for sl in unlinked:
+            bill = sl.move_id
+            if not bill or bill.move_type != 'in_invoice' or bill.state != 'posted':
+                continue
+            # bill → PO via bill line purchase_line_id
+            po = bill.invoice_line_ids.mapped('purchase_line_id.order_id')[:1]
+            if not po:
+                continue
+            picking = po.picking_ids.filtered(
+                lambda p: p.state == 'done' and p.picking_type_code == 'incoming'
+            )[:1]
+            if picking:
+                sl.sudo().write({'picking_id': picking.id})
+                _logger.info(
+                    'EBM: linked stock line %s (%s) → picking %s',
+                    sl.id, sl.ref, picking.name,
+                )
 
     def _recover_unconfirmed_stock_lines(self):
         """Recovery sweep for shadow qty updates that failed silently.
