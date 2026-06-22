@@ -1127,18 +1127,6 @@ class AccountMove(models.Model):
                 continue
             qty = line.quantity
 
-            # Update EBM shadow stock (our internal ledger — not sent to RRA here;
-            # rsdQty goes in saveStockMaster which is a separate call).
-            with self.env.cr.savepoint():
-                self.env.cr.execute(
-                    "SELECT pg_try_advisory_xact_lock(hashtext(%s))",
-                    [f'ebm_rsd_{product.id}']
-                )
-                product_fresh = product.with_context(prefetch_fields=False)
-                current_rsd = product_fresh.ebm_rsd_qty if product_fresh.ebm_rsd_initialized else 0.0
-                new_rsd = current_rsd + qty
-                product.write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
-
             tax_ty       = product.ebm_effective_tax_ty_cd or 'B'
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
             ebm_rate_d   = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
@@ -1230,7 +1218,7 @@ class AccountMove(models.Model):
         Formal import  (PO → import inbox):    updateImportItems → stockIO(01)
                                                (savePurchases is NOT called for imports —
                                                the two pipelines are non-overlapping per spec)
-        Informal (no inbox link):              stockIO(06) only
+        Informal (no inbox link):              savePurchases(regTyCd=M) → stockIO(06)
 
         For purchases, savePurchases is dispatched immediately so the receipt gate
         (ebm_status == 'sent') can pass as soon as possible.
@@ -1281,7 +1269,9 @@ class AccountMove(models.Model):
                 )
 
         else:
-            # Informal purchase (no inbox link): stock_io(06) only
+            # Informal purchase (no inbox link): saveStockItems(06) only — no savePurchases.
+            # Per RRA spec, informal suppliers are not EBM-registered so there is no
+            # purchase transaction to match; only the stock movement is required.
             try:
                 self._enqueue_purchase_stock_io('06')
             except Exception as e:

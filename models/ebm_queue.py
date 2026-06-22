@@ -1003,8 +1003,17 @@ class EbmQueue(models.Model):
         ])
         for sl in stock_lines:
             tmpl = sl.product_id.product_tmpl_id
-            # Seed from actual stock on first-ever confirmation
-            base = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else (sl.product_id.qty_available - sl.qty)
+            if tmpl.ebm_rsd_initialized:
+                base = tmpl.ebm_rsd_qty
+            elif sl.sar_ty_cd == '06':
+                # Informal purchase: goods not physically received in Odoo, so
+                # qty_available excludes this purchase — seed from qty_available as-is.
+                base = sl.product_id.qty_available
+            else:
+                # Formal purchase/import/sale: physical movement already completed,
+                # qty_available reflects the post-movement state — back out sl.qty
+                # to get the pre-movement base.
+                base = sl.product_id.qty_available - sl.qty
             new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
             sl.sudo().write({'rsd_qty': new_rsd, 'vsdc_confirmed': True})

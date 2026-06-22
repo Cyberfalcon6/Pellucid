@@ -62,6 +62,19 @@ class EbmStockAdjustmentWizard(models.TransientModel):
     def action_confirm(self):
         to_process = self.line_ids.filtered(lambda l: l.include and l.adjustment_qty > 0.001)
         if not to_process:
+            pending_blocked = self.line_ids.filtered(lambda l: l.pending_move_count > 0)
+            if pending_blocked:
+                names = '\n'.join(
+                    f'  • {l.product_tmpl_id.name} ({l.pending_move_count} pending move(s))'
+                    for l in pending_blocked
+                )
+                raise UserError(
+                    'No lines are ready to adjust. The following products were automatically '
+                    'excluded because they have unvalidated stock moves that likely explain '
+                    'the gap:\n\n'
+                    f'{names}\n\n'
+                    'Validate or cancel those transfers first, then reopen this wizard.'
+                )
             raise UserError(
                 'No lines selected for adjustment. '
                 'Tick "Include" and set a non-zero quantity on at least one line.'
