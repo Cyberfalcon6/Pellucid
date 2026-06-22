@@ -2,7 +2,7 @@
 import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
-from odoo import api, fields, models
+from odoo import api, fields, models, SUPERUSER_ID
 from odoo.exceptions import UserError
 from odoo.tools import html2plaintext
 from ..vsdc_client import VSDCClient
@@ -14,6 +14,58 @@ def _q(value):
     return float(Decimal(str(value)).quantize(_CENTS, rounding=ROUND_HALF_UP))
 
 _logger = logging.getLogger(__name__)
+
+
+def _schedule_postcommit_dispatch(env, queue_item_id, chain_stock_io_move_id=None, chain_sar_ty_cd=None):
+    """Register a post-commit callback that dispatches a pending EBM queue item.
+
+    Running after the outer transaction commits means the RRA network call is
+    completely decoupled from Odoo accounting.  A failed dispatch leaves the
+    queue item in retry for the cron — it can never roll back an already-posted
+    invoice or cause a duplicate fiscal number if RRA already signed it.
+
+    chain_stock_io_move_id / chain_sar_ty_cd: when set, _enqueue_purchase_stock_io
+    is called on that move ONLY after the purchase item is confirmed sent by RRA,
+    so the stock_io is never created for a purchase that ultimately failed.
+    """
+    registry = env.registry
+
+    def _dispatch(qi_id=queue_item_id, mv_id=chain_stock_io_move_id,
+                  sar=chain_sar_ty_cd, reg=registry):
+        try:
+            with reg.cursor() as new_cr:
+                new_env = api.Environment(new_cr, SUPERUSER_ID, {})
+                qi = new_env['ebm.queue'].browse(qi_id)
+                if not qi.exists() or qi.status not in ('pending', 'retry'):
+                    return
+                try:
+                    with new_cr.savepoint():
+                        qi.write({'status': 'processing'})
+                        qi._dispatch_item()
+                except Exception as sp_err:
+                    _logger.warning(
+                        'EBM post-commit: savepoint failed for queue item %s: %s', qi_id, sp_err
+                    )
+                    return
+                # Chain: only enqueue stock_io if purchase was confirmed sent by RRA
+                if mv_id and sar:
+                    qi.invalidate_recordset(['status'])
+                    if qi.status == 'sent':
+                        move = new_env['account.move'].browse(mv_id)
+                        try:
+                            move._enqueue_purchase_stock_io(sar)
+                        except Exception as chain_err:
+                            _logger.warning(
+                                'EBM post-commit: stock_io chain failed for move %s: %s',
+                                mv_id, chain_err,
+                            )
+        except Exception as e:
+            _logger.warning(
+                'EBM post-commit: dispatch failed for queue item %s: %s', queue_item_id, e
+            )
+
+    env.cr.postcommit.add(_dispatch)
+
 
 # Mapping of internal key → RRA payment type code
 PAYMENT_METHODS = {
@@ -416,19 +468,11 @@ class AccountMove(models.Model):
                 if move.move_type in ('out_invoice', 'out_refund'):
                     queue_item = move._enqueue_to_ebm()
                     if queue_item:
-                        try:
-                            queue_item.write({'status': 'processing'})
-                            queue_item._dispatch_item(raise_user_errors=True)
-                        except UserError:
-                            # Terminal validation error (e.g. invalid/used/wrong-TIN purchase
-                            # code). Surface it to the user — rolling back the post — instead
-                            # of leaving it to retry silently in the queue.
-                            raise
-                        except Exception as e:
-                            _logger.warning(
-                                'EBM: synchronous dispatch failed for %s, '
-                                'will retry via queue. Error: %s', move.name, e
-                            )
+                        # Dispatch after the invoice post commits so that a failed or
+                        # rejected RRA call can never roll back the accounting entry or
+                        # cause a duplicate fiscal number (the invoice number counter rolls
+                        # back with the transaction if dispatch were inline).
+                        _schedule_postcommit_dispatch(move.env, queue_item.id)
                 elif move.move_type == 'in_invoice' and move.state == 'posted':
                     move._trigger_purchase_ebm(company)
         return res
@@ -873,12 +917,28 @@ class AccountMove(models.Model):
         for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
             if not line.product_id.product_tmpl_id.ebm_item_cls_id:
                 missing_cls.append(line.product_id.name)
-        
+
         if missing_cls:
             raise UserError(
                 "The following products are missing their EBM Item Class Code. "
                 "Please configure them on the product record before confirming the purchase:\n\n"
                 + "\n".join(f"  • {name}" for name in missing_cls)
+            )
+
+        # ── Guardrail: all products must have a registered price ─────────────
+        # savePurchases and saveStockItems both use ebm_registered_price (the
+        # price registered with RRA via saveItems). A zero price produces an
+        # invalid fiscal record at RRA — block early so the user can fix it.
+        missing_price = []
+        for line in self.invoice_line_ids.filtered(lambda l: l.product_id and l.display_type == 'product'):
+            if not line.product_id.product_tmpl_id.ebm_registered_price:
+                missing_price.append(line.product_id.name)
+
+        if missing_price:
+            raise UserError(
+                "The following products have no EBM registered price (ebm_registered_price = 0). "
+                "Set the price that was registered with RRA via saveItems on each product first:\n\n"
+                + "\n".join(f"  • {name}" for name in missing_price)
             )
 
         if not self.ebm_invoice_no:
@@ -1183,7 +1243,6 @@ class AccountMove(models.Model):
         is_formal_import = po and po.ebm_import_inbox_id
 
         if is_formal_import:
-            sar_ty_cd = '01'
             import_inbox = po.ebm_import_inbox_id
             if not import_inbox.rra_confirmed:
                 try:
@@ -1193,41 +1252,37 @@ class AccountMove(models.Model):
                 except Exception as e:
                     _logger.warning('EBM: updateImportItems failed for %s: %s', self.name, e)
                     return  # Do not do stockIO if approval wasn't queued
-            # Set bill's EBM status from the import inbox state.
-            # _write_back_to_source sets import_inbox.rra_confirmed in the same transaction
-            # but via sudo(), so we invalidate to get the fresh DB value.
             import_inbox.invalidate_recordset()
             self.write({'ebm_status': 'sent' if import_inbox.rra_confirmed else 'queued'})
+            try:
+                self._enqueue_purchase_stock_io('01')
+            except Exception as e:
+                _logger.warning('EBM: import stockIO enqueue failed for %s: %s', self.name, e)
 
         elif is_formal_purchase:
-            sar_ty_cd = '02'
             try:
                 self.action_confirm_ebm_purchase()
             except UserError:
-                raise  # Surface TIN / item-class errors — do not proceed to stockIO
+                raise  # Surface item-class / init errors before the bill commits
             except Exception as e:
                 _logger.warning('EBM: savePurchases enqueue failed for %s: %s', self.name, e)
-                return  # Do not do stockIO if savePurchases wasn't queued
-            # Dispatch immediately so the receipt gate doesn't wait for cron
+                return
             queue = self.ebm_queue_id
             if queue and queue.status == 'pending':
-                try:
-                    queue.write({'status': 'processing'})
-                    queue._dispatch_item(raise_user_errors=True)
-                except UserError:
-                    raise
-                except Exception as e:
-                    _logger.warning(
-                        'EBM: savePurchases immediate dispatch failed for %s, cron will retry. Error: %s',
-                        self.name, e
-                    )
-        else:
-            sar_ty_cd = '06'
+                # Defer RRA call + stock_io chain to post-commit so that a VSDC
+                # failure or rejection can never roll back the already-posted bill.
+                _schedule_postcommit_dispatch(
+                    self.env, queue.id,
+                    chain_stock_io_move_id=self.id,
+                    chain_sar_ty_cd='02',
+                )
 
-        try:
-            self._enqueue_purchase_stock_io(sar_ty_cd)
-        except Exception as e:
-            _logger.warning('EBM: purchase stockIO enqueue failed for %s: %s', self.name, e)
+        else:
+            # Informal purchase (no inbox link): stock_io(06) only
+            try:
+                self._enqueue_purchase_stock_io('06')
+            except Exception as e:
+                _logger.warning('EBM: informal stockIO enqueue failed for %s: %s', self.name, e)
 
     def _enqueue_synthetic_stock_refund_io(self):
         """Enqueue a synthetic Incoming-Return stock_io (sarTyCd '03') to RRA.

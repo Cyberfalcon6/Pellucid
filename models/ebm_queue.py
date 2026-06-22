@@ -439,9 +439,18 @@ class EbmQueue(models.Model):
             elif self.operation == 'stock_io':
                 result = client.save_stock_io(payload)
             elif self.operation == 'stock_master':
+                item_cd = payload['itemCd']
+                # Re-read rsdQty from the live shadow balance at dispatch time.
+                # The value frozen in payload_json is stale on retries and wrong
+                # when concurrent sales dispatched out of order.
+                tmpl = self.env['product.template'].sudo().search(
+                    [('ebm_item_cd', '=', item_cd), ('company_id', '=', company.id)],
+                    limit=1,
+                )
+                live_rsd = round(tmpl.ebm_rsd_qty, 2) if (tmpl and tmpl.ebm_rsd_initialized) else payload.get('rsdQty', 0)
                 result = client.save_stock_master(
-                    item_cd=payload['itemCd'],
-                    rsd_qty=payload['rsdQty'],
+                    item_cd=item_cd,
+                    rsd_qty=live_rsd,
                     user_id=payload.get('regrId', 'system'),
                     user_name=payload.get('regrNm', 'System'),
                 )
@@ -792,6 +801,12 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
+            self.env['ebm.queue'].sudo().search([
+                ('operation', '=', 'stock_master'),
+                ('status', 'in', ['pending', 'retry']),
+                ('ref', '=like', f'StockMaster:{item_cd}@%'),
+                ('company_id', '=', picking.company_id.id),
+            ]).write({'status': 'cancelled'})
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{picking.name}',
@@ -824,6 +839,14 @@ class EbmQueue(models.Model):
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
             rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+            # Collapse any pending/retry stock_master for this item — only the
+            # freshest snapshot matters (saveStockMaster is last-write-wins).
+            self.env['ebm.queue'].sudo().search([
+                ('operation', '=', 'stock_master'),
+                ('status', 'in', ['pending', 'retry']),
+                ('ref', '=like', f'StockMaster:{item_cd}@%'),
+                ('company_id', '=', move.company_id.id),
+            ]).write({'status': 'cancelled'})
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{move.name}',
@@ -855,6 +878,12 @@ class EbmQueue(models.Model):
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
             rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+            self.env['ebm.queue'].sudo().search([
+                ('operation', '=', 'stock_master'),
+                ('status', 'in', ['pending', 'retry']),
+                ('ref', '=like', f'StockMaster:{item_cd}@%'),
+                ('company_id', '=', pos_order.company_id.id),
+            ]).write({'status': 'cancelled'})
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{pos_order.pos_reference or pos_order.name}',

@@ -418,26 +418,45 @@ class ResCompany(models.Model):
     # ─── Sequence Counter ────────────────────────────────────────────────────
 
     def _next_ebm_counter(self, field_name):
-        """Assign the next globally-unique EBM invoice number and store it on field_name.
+        """Assign the next counter value for the given field.
 
-        invcNo must be unique across ALL invoice types (sale, training, proforma,
-        copy, purchase).  We take GREATEST of all type counters + 1 as the next
-        value, then write that back to the specific counter for this submission.
-        This keeps per-type tracking accurate while guaranteeing global uniqueness.
+        Two distinct counter types with different semantics:
+
+        invcNo counters (last_sale_invc_no, last_pchs_invc_no, etc.):
+          CIS-owned sequences. VSDC validates each invcNo for uniqueness across
+          ALL invoice types, so all five counters share a GREATEST() pool — the
+          next value is always max(all) + 1, preventing any cross-type collision.
+          last_sale_rcpt_no is excluded: it is VSDC-assigned (comes back in the
+          response), not CIS-generated, so it must never influence our pool.
+
+        sarNo counter (last_sar_no):
+          CIS-owned but independent. RRA does not validate sarNo for duplicates,
+          so it is just a simple auto-increment — no GREATEST() needed and mixing
+          it into the invcNo pool would punch unnecessary holes in invoice sequences.
         """
         self.ensure_one()
-        all_counters = (
-            'last_sale_invc_no', 'last_sale_rcpt_no', 'last_train_invc_no',
+
+        if field_name == 'last_sar_no':
+            self.env.cr.execute(
+                'UPDATE res_company SET last_sar_no = last_sar_no + 1 WHERE id = %s RETURNING last_sar_no',
+                [self.id],
+            )
+            row = self.env.cr.fetchone()
+            self.invalidate_recordset(['last_sar_no'])
+            return row[0] if row else 1
+
+        # invcNo pool: only CIS-owned invoice-type counters
+        invc_counters = (
+            'last_sale_invc_no', 'last_train_invc_no',
             'last_profrm_invc_no', 'last_copy_invc_no', 'last_pchs_invc_no',
-            'last_sar_no',
         )
-        greatest = 'GREATEST(' + ', '.join(all_counters) + ')'
+        greatest = 'GREATEST(' + ', '.join(invc_counters) + ')'
         self.env.cr.execute(
             f'UPDATE res_company SET {field_name} = {greatest} + 1 WHERE id = %s RETURNING {field_name}',
             [self.id],
         )
         row = self.env.cr.fetchone()
-        self.invalidate_recordset(list(all_counters))
+        self.invalidate_recordset(list(invc_counters))
         return row[0] if row else 1
 
     # ─── Branch Sync Actions ─────────────────────────────────────────────────
