@@ -4,6 +4,144 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.18] - 2026-06-22
+
+### Purchase/Import Price Fix, rsdQty Doubling Fix, Dashboard Fetch Cursors, Report Header Cleanup
+
+---
+
+#### 1. `action_fetch_from_rra` Arity Fix
+
+**Bug:** Clicking "Fetch from RRA" from a list view (with a record selected) crashed with:
+```
+TypeError: EbmPurchaseInbox.action_fetch_from_rra() takes 1 positional argument but 2 were given
+```
+Odoo passes the selected record IDs as a second positional argument when a button is triggered
+from a list view. The method signature only accepted `self`.
+
+**Fix:** Added `*args` to both `action_fetch_from_rra` methods so extra positional arguments are
+silently absorbed.
+
+**Files:** `models/ebm_purchase_inbox.py`, `models/ebm_import_inbox.py`
+
+---
+
+#### 2. Purchase and Import Payloads — Tax-Exclusive Price Conversion
+
+**Bug:** `ebm_registered_price` (sourced from `list_price`) is a **tax-inclusive** B2C price.
+For sales, this is correct because `prc` in a sales receipt is inclusive and `taxAmt` is
+extracted from it. But purchase and import payloads use a **tax-exclusive** convention: `prc` is
+the net base, and `taxAmt = prc × rate`. Using the inclusive price as-is double-taxed every
+purchase line — the tax was already embedded in `prc`, then `taxAmt` was added on top again.
+
+**Fix:** Strip the embedded tax before computing purchase payloads:
+```python
+prc_d = prc_incl / (1 + rate / 100)   # tax-exclusive base
+taxAmt = prc_d × qty × rate / 100      # correct tax on top
+```
+Applied in both `action_confirm_ebm_purchase` (savePurchases item list) and
+`_enqueue_purchase_stock_io` (saveStockItems item list).
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 3. Informal Purchases Are `saveStockItems(06)` Only — No `savePurchases`
+
+Clarification (no code change from correct state): informal vendor bills (no RRA inbox link) must
+only trigger `saveStockItems` with `sarTyCd=06`. There is no `savePurchases` for informal
+suppliers because they are not EBM-registered and RRA has no matching purchase record to
+correlate. The `_trigger_purchase_ebm` path correctly calls only `_enqueue_purchase_stock_io('06')`
+for these bills.
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 4. `rsdQty` Doubling — Remove Eager Shadow Stock Update
+
+**Bug:** After a purchase bill was confirmed, `rsdQty` in `saveStockMaster` was exactly double
+the purchased quantity (e.g. 5 units purchased → `rsdQty: 10`).
+
+**Root cause:** `ebm_rsd_qty` was updated twice:
+1. **Eagerly at enqueue time** — inside `_enqueue_purchase_stock_io`, immediately after building
+   the item payload, `ebm_rsd_qty` was incremented by `qty`.
+2. **Again after VSDC confirms** — `_write_back_to_source` calls `_update_ebm_shadow_qty()`,
+   which adds `sl.qty` a second time to the already-incremented value.
+
+**Fix:** Remove the entire eager update block from `_enqueue_purchase_stock_io`. Shadow stock is
+now updated **exclusively** by `_update_ebm_shadow_qty()` after VSDC confirmation — a single,
+authoritative write.
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 5. `rsdQty` Zero for Informal Purchases — Fix Shadow Stock Seed Formula
+
+**Bug:** After fixing the doubling, informal purchases (`sarTyCd=06`) reported `rsdQty: 0.0`
+for any product not yet initialized. With 4 units purchased: `rsdQty: 4` expected, `rsdQty: 0` sent.
+
+**Root cause:** `_update_ebm_shadow_qty()` seeds the base for an uninitialized product as:
+```python
+base = product.qty_available - sl.qty
+```
+This formula assumes `qty_available` already includes the newly purchased goods (i.e. a physical
+receipt was validated in Odoo). For **formal** purchases (01/02) that is true — the receipt picking
+is validated before the bill is posted. For **informal** purchases (06) there is no receipt
+picking, so `qty_available` is the pre-purchase level. With `qty_available = 0`:
+```
+base = 0 - 4 = -4
+new_rsd = -4 + 4 = 0
+```
+
+**Fix:** Branch on `sar_ty_cd`:
+```python
+if tmpl.ebm_rsd_initialized:
+    base = tmpl.ebm_rsd_qty
+elif sl.sar_ty_cd == '06':
+    base = product.qty_available          # goods not in Odoo yet — don't subtract
+else:
+    base = product.qty_available - sl.qty  # goods already received — back out qty to get pre-purchase base
+```
+
+**Files:** `models/ebm_queue.py`
+
+---
+
+#### 6. Reset Fetch Date Wizard Removed from UI
+
+The "Reset EBM Fetch Date" wizard buttons (Reset Import / Reset Purchase / Reset Notice / Reset
+Codes) have been removed from the Company settings page. These were debugging tools that confused
+production operators. The wizard model and views remain intact for Odoo shell access when needed.
+
+**Files:** `views/res_company_views.xml`
+
+---
+
+#### 7. VSDC Inbox Fetch Cursors Moved to Dashboard
+
+`ebm_last_purchase_req_dt`, `ebm_last_import_req_dt`, and `ebm_last_notice_req_dt` are no longer
+shown in company settings. A new "VSDC Inbox Fetch Cursors" table on the EBM Dashboard shows the
+last fetch timestamp per inbox per company, with Fetch Now buttons for manual triggering. Buttons
+show a spinner and disable during in-flight requests.
+
+**Files:** `models/ebm_queue.py` (`get_dashboard_data`, `trigger_dashboard_fetch`),
+`static/src/js/ebm_dashboard.js`, `static/src/xml/ebm_dashboard.xml`
+
+---
+
+#### 8. X / Z / PLU Report Headers — Full Company Info
+
+X, Z, and PLU report headers now mirror the sales receipt style: company name, address, phone,
+email, TIN, MRC, and CIS version all appear in the center header cell. The RRA logo previously
+printed at the bottom of X/Z reports has been removed (the certified logos at the top are
+sufficient).
+
+**Files:** `views/report_ebm_daily.xml`, `views/report_ebm_plu.xml`
+
+---
+
 ## [3.1.17] - 2026-06-20
 
 ### Shadow Stock Wizard, Inventory Adjustment Sync, Product Type Guard, Supplier Data Authority, A4 Receipt Fixes
