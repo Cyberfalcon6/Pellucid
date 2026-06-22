@@ -1004,7 +1004,7 @@ class EbmQueue(models.Model):
         for sl in stock_lines:
             tmpl = sl.product_id.product_tmpl_id
             # Seed from actual stock on first-ever confirmation
-            base = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else sl.product_id.qty_available
+            base = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else (sl.product_id.qty_available - sl.qty)
             new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
             sl.sudo().write({'rsd_qty': new_rsd, 'vsdc_confirmed': True})
@@ -1071,6 +1071,9 @@ class EbmQueue(models.Model):
                 c.name,
                 c.ebm_initialized,
                 c.ebm_last_sync_dt,
+                c.ebm_last_purchase_req_dt,
+                c.ebm_last_import_req_dt,
+                c.ebm_last_notice_req_dt,
                 COUNT(q.id) FILTER (WHERE q.status = 'sent'
                     AND q.write_date >= %s)       AS sent_today,
                 COUNT(q.id) FILTER (WHERE q.status IN ('pending','processing','retry'))
@@ -1080,19 +1083,23 @@ class EbmQueue(models.Model):
             FROM res_company c
             LEFT JOIN ebm_queue q ON q.company_id = c.id
             WHERE c.ebm_enabled = TRUE AND c.id IN %s
-            GROUP BY c.id, c.name, c.ebm_initialized, c.ebm_last_sync_dt
+            GROUP BY c.id, c.name, c.ebm_initialized, c.ebm_last_sync_dt,
+                     c.ebm_last_purchase_req_dt, c.ebm_last_import_req_dt, c.ebm_last_notice_req_dt
             ORDER BY c.name
         """, (today_start, allowed_company_ids))
         companies = []
         for r in cr.fetchall():
             companies.append({
-                'id':          r[0],
-                'name':        r[1],
-                'initialized': r[2],
-                'last_sync':   r[3] or '—',
-                'sent_today':  r[4],
-                'pending_now': r[5],
-                'failed_total': r[6],
+                'id':                r[0],
+                'name':              r[1],
+                'initialized':       r[2],
+                'last_sync':         r[3] or '—',
+                'last_purchase_req': fields.Datetime.to_string(r[4]) if r[4] else None,
+                'last_import_req':   fields.Datetime.to_string(r[5]) if r[5] else None,
+                'last_notice_req':   fields.Datetime.to_string(r[6]) if r[6] else None,
+                'sent_today':        r[7],
+                'pending_now':       r[8],
+                'failed_total':      r[9],
             })
         kpis['active_companies'] = len([c for c in companies if c['initialized']])
 
@@ -1158,6 +1165,19 @@ class EbmQueue(models.Model):
                 'unmatched_count': unmatched_count,
             },
         }
+
+    @api.model
+    def trigger_dashboard_fetch(self, company_id, category):
+        """Called from the dashboard Fetch Now buttons. Triggers the appropriate
+        inbox fetch for the given company and category ('purchases'|'imports'|'notices')."""
+        company = self.env['res.company'].sudo().browse(int(company_id))
+        if category == 'purchases':
+            company.action_fetch_purchases()
+        elif category == 'imports':
+            company.action_fetch_imports()
+        elif category == 'notices':
+            company.action_fetch_ebm_notices()
+        return True
 
     # ─────────────────────────────────────────────────────────────────────────
     # Manual actions

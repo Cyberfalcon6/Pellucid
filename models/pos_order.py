@@ -136,7 +136,7 @@ class PosOrder(models.Model):
 
     def _check_vsdc_reachable(self):
         """Raise UserError if the VSDC is not reachable — mirrors account_move._check_vsdc_reachable."""
-        company = self.env.company
+        company = self.company_id
         if not company.ebm_enabled or not company.ebm_initialized:
             return
 
