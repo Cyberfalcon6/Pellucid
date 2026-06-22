@@ -34,6 +34,7 @@ class EbmDashboard extends Component {
             failing:   [],
             stock:     { diverged: [], diverged_count: 0, unmatched_count: 0 },
             lastRefresh: null,
+            fetching:  {},   // keys: `${companyId}_${category}` → true while in-flight
         });
 
         this._refreshInterval = null;
@@ -130,6 +131,25 @@ class EbmDashboard extends Component {
             domain: [['product_id.product_tmpl_id', '=', productId], ['vsdc_confirmed', '=', true]],
             views: [[false, 'list'], [false, 'form']],
         });
+    }
+
+    async triggerFetch(companyId, category) {
+        const key = `${companyId}_${category}`;
+        if (this.state.fetching[key]) return;
+        this.state.fetching[key] = true;
+        try {
+            await this.orm.call("ebm.queue", "trigger_dashboard_fetch", [], { company_id: companyId, category });
+            this.notification.add(`Fetch complete`, { type: "success" });
+            await this._load();
+        } catch (e) {
+            this.notification.add(`Fetch failed: ${e.message || e}`, { type: "danger" });
+        } finally {
+            this.state.fetching[key] = false;
+        }
+    }
+
+    isFetching(companyId, category) {
+        return !!this.state.fetching[`${companyId}_${category}`];
     }
 
     fmtDate(dtStr) { return fmtDate(dtStr); }

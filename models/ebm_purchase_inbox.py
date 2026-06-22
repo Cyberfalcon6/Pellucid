@@ -159,7 +159,7 @@ class EbmPurchaseInbox(models.Model):
     # ─── Fetch ────────────────────────────────────────────────────────────────
 
     @api.model
-    def action_fetch_from_rra(self):
+    def action_fetch_from_rra(self, *args):
         company = self.env.company
         if not company.ebm_enabled or not company.ebm_initialized:
             raise UserError('EBM is not initialized for this company. Please complete the EBM setup first.')

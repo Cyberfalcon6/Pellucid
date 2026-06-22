@@ -34,38 +34,28 @@
             <t t-call="web.basic_layout">
                 <div class="page" style="color: #000; font-family: sans-serif; padding: 15px;">
 
-                    <!-- Header: RRA logo + title + EBM certification mark (matches other EBM documents) -->
+                    <!-- Header: RRA logo + company + EBM certification mark -->
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
                         <tr>
                             <td style="width: 80px; vertical-align: middle;">
                                 <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 55px;" alt="RRA Logo"/>
                             </td>
                             <td style="text-align: center; vertical-align: middle;">
-                                <h2 style="margin: 0;">PLU REPORT</h2>
+                                <h2 style="margin: 0 0 4px 0;">PLU REPORT</h2>
+                                <div style="font-weight: bold;"><t t-esc="res_company.name"/></div>
+                                <div><t t-esc="', '.join(filter(bool, [res_company.street, res_company.city, res_company.zip])) or 'Rwanda'"/></div>
+                                <t t-if="res_company.phone"><div>Tel: <t t-esc="res_company.phone"/></div></t>
+                                <t t-if="res_company.email"><div>Email: <t t-esc="res_company.email"/></div></t>
+                                <div>TIN: <t t-esc="res_company.vat"/></div>
+                                <div>MRC: <t t-esc="res_company.ebm_mrc_no"/></div>
+                                <div>CIS: <t t-esc="res_company.ebm_cis_version or '3.0.0'"/></div>
+                                <div style="margin-top: 4px;"><strong>From:</strong> <t t-esc="date_from"/> &amp;nbsp; <strong>To:</strong> <t t-esc="date_to"/></div>
                             </td>
                             <td style="width: 80px; text-align: right; vertical-align: middle;">
                                 <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="height: 60px;" alt="EBM Checkmark"/>
                             </td>
                         </tr>
                     </table>
-
-                    <div class="row mb-5">
-                        <div class="col-6">
-                            <strong>Company:</strong> <t t-esc="res_company.name"/><br/>
-                            <strong>TIN:</strong> <t t-esc="res_company.vat"/><br/>
-                        </div>
-                        <div class="col-6 text-end">
-                            <strong>From:</strong> <t t-esc="date_from"/><br/>
-                            <strong>To:</strong> <t t-esc="date_to"/><br/>
-                        </div>
-                    </div>
-
-                    <div class="row mb-3">
-                        <div class="col-12">
-                            <strong>MRC:</strong> <t t-esc="res_company.ebm_mrc_no"/><br/>
-                            <strong>CIS Version:</strong> <t t-esc="res_company.ebm_cis_version or '3.0.0'"/>
-                        </div>
-                    </div>
 
                         <t t-if="plu_list">
                             <table class="table table-sm table-bordered mt-4">

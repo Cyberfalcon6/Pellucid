@@ -352,7 +352,7 @@ class AccountMove(models.Model):
 
     def _check_vsdc_reachable(self):
         """Raise UserError if the VSDC is not reachable for this company."""
-        company = self.env.company
+        company = self.company_id
         if not company.ebm_enabled or not company.ebm_initialized:
             return
 
@@ -961,20 +961,22 @@ class AccountMove(models.Model):
             tmpl = line.product_id.product_tmpl_id
             tax_ty = tmpl.ebm_tax_ty_cd or ('B' if self.company_id.ebm_vat_registered else 'D')
 
-            # Compute all EBM amounts from price_unit × qty and EBM_TAX_RATES.
+            # Compute all EBM amounts from ebm_registered_price × qty and EBM_TAX_RATES.
             # Odoo's price_subtotal / price_total / tax_ids are intentionally ignored —
             # those are internal Odoo accounting values, orthogonal to the EBM tax type.
+            # ebm_registered_price = list_price = tax-inclusive price.
+            # Purchase format requires tax-exclusive prc; tax is added on top.
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
-            qty_d  = Decimal(str(line.quantity)) if line.quantity else Decimal('1')
-            prc_d  = Decimal(str(tmpl.ebm_registered_price or 0))
-            sply_r = _q(prc_d * qty_d)
-            dc_r   = _q(sply_r * discount_pct / Decimal('100')) if discount_pct else 0
+            qty_d       = Decimal(str(line.quantity)) if line.quantity else Decimal('1')
+            ebm_rate_d  = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
+            prc_incl_d  = Decimal(str(tmpl.ebm_registered_price or 0))
+            prc_d       = prc_incl_d / (Decimal('1') + ebm_rate_d / Decimal('100')) if ebm_rate_d else prc_incl_d
+            sply_r  = _q(prc_d * qty_d)
+            dc_r    = _q(Decimal(str(sply_r)) * discount_pct / Decimal('100')) if discount_pct else 0
             taxbl_r = _q(Decimal(str(sply_r)) - Decimal(str(dc_r)))
             prc_r   = _q(prc_d)
-
-            ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
-            tax_r = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
-            tot_r = taxbl_r
+            tax_r   = _q(Decimal(str(taxbl_r)) * ebm_rate_d / Decimal('100'))
+            tot_r   = taxbl_r
             item_cd_val = tmpl.ebm_item_cd or tmpl.default_code or f"PRD{tmpl.id}"
             
             item_list.append({
@@ -1137,17 +1139,18 @@ class AccountMove(models.Model):
                 new_rsd = current_rsd + qty
                 product.write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
 
-            tax_ty     = product.ebm_effective_tax_ty_cd or 'B'
+            tax_ty       = product.ebm_effective_tax_ty_cd or 'B'
             discount_pct = Decimal(str(getattr(line, 'discount', 0.0) or 0.0))
-            prc_d      = Decimal(str(product.ebm_registered_price or 0))
-            qty_d      = Decimal(str(qty))
-            sply_amt   = (prc_d * qty_d).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            tot_dc_amt = (sply_amt * discount_pct / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP) if discount_pct else Decimal('0')
-            taxbl_amt  = (sply_amt - tot_dc_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            ebm_rate_d = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
-            tax_amt    = (taxbl_amt * ebm_rate_d / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP)
-            tot_amt    = taxbl_amt.quantize(_CENTS, rounding=ROUND_HALF_UP)
-            prc        = prc_d.quantize(_CENTS, rounding=ROUND_HALF_UP)
+            ebm_rate_d   = Decimal(str(EBM_TAX_RATES.get(tax_ty, 0)))
+            prc_incl     = Decimal(str(product.ebm_registered_price or 0))
+            prc_d        = (prc_incl / (Decimal('1') + ebm_rate_d / Decimal('100'))).quantize(_CENTS, rounding=ROUND_HALF_UP) if ebm_rate_d else prc_incl
+            qty_d        = Decimal(str(qty))
+            sply_amt     = (prc_d * qty_d).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tot_dc_amt   = (sply_amt * discount_pct / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP) if discount_pct else Decimal('0')
+            taxbl_amt    = (sply_amt - tot_dc_amt).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tax_amt      = (taxbl_amt * ebm_rate_d / Decimal('100')).quantize(_CENTS, rounding=ROUND_HALF_UP)
+            tot_amt      = taxbl_amt.quantize(_CENTS, rounding=ROUND_HALF_UP)
+            prc          = prc_d.quantize(_CENTS, rounding=ROUND_HALF_UP)
 
             item_list.append({
                 'itemSeq': seq,

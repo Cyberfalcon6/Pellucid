@@ -124,6 +124,52 @@
                 </table>
             </div>
 
+            <!-- ── Inbox Fetch Cursors ───────────────────────────────────── -->
+            <div class="o_ebm_section">
+                <h4 class="o_ebm_section_title">VSDC Inbox Fetch Cursors</h4>
+                <table class="o_ebm_table">
+                    <thead>
+                        <tr>
+                            <th>Company</th>
+                            <th>Purchases</th>
+                            <th>Imports</th>
+                            <th>Notices</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <t t-foreach="state.companies" t-as="co" t-key="co.id">
+                            <tr>
+                                <td class="o_ebm_company_name"><t t-esc="co.name"/></td>
+                                <td class="o_ebm_muted"><t t-esc="fmtDate(co.last_purchase_req)"/></td>
+                                <td class="o_ebm_muted"><t t-esc="fmtDate(co.last_import_req)"/></td>
+                                <td class="o_ebm_muted"><t t-esc="fmtDate(co.last_notice_req)"/></td>
+                                <td style="white-space:nowrap;">
+                                    <button class="btn btn-sm btn-primary me-1"
+                                            t-att-disabled="isFetching(co.id, 'purchases')"
+                                            t-on-click="() => triggerFetch(co.id, 'purchases')">
+                                        <i t-attf-class="fa {{isFetching(co.id, 'purchases') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
+                                        Purchases
+                                    </button>
+                                    <button class="btn btn-sm btn-secondary me-1"
+                                            t-att-disabled="isFetching(co.id, 'imports')"
+                                            t-on-click="() => triggerFetch(co.id, 'imports')">
+                                        <i t-attf-class="fa {{isFetching(co.id, 'imports') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
+                                        Imports
+                                    </button>
+                                    <button class="btn btn-sm btn-secondary"
+                                            t-att-disabled="isFetching(co.id, 'notices')"
+                                            t-on-click="() => triggerFetch(co.id, 'notices')">
+                                        <i t-attf-class="fa {{isFetching(co.id, 'notices') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
+                                        Notices
+                                    </button>
+                                </td>
+                            </tr>
+                        </t>
+                    </tbody>
+                </table>
+            </div>
+
             <!-- ── Failing items ──────────────────────────────────────────── -->
             <div class="o_ebm_section">
                 <h4 class="o_ebm_section_title">
