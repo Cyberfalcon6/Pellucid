@@ -32,25 +32,38 @@ def _schedule_postcommit_dispatch(env, queue_item_id, chain_stock_io_move_id=Non
 
     def _dispatch(qi_id=queue_item_id, mv_id=chain_stock_io_move_id,
                   sar=chain_sar_ty_cd, reg=registry):
+        import time
         try:
             with reg.cursor() as new_cr:
                 new_env = api.Environment(new_cr, SUPERUSER_ID, {})
                 qi = new_env['ebm.queue'].browse(qi_id)
                 if not qi.exists() or qi.status not in ('pending', 'retry'):
-                                        # Fix D-2: Already sent (by cron or another post-commit) — skip
-                                        if qi.exists() and qi.status == 'sent':
-                                            _logger.info('EBM post-commit: queue item %s already sent, skipping', qi_id)
-                                            return
                     return
-                try:
-                    with new_cr.savepoint():
-                        qi.write({'status': 'processing'})
-                        qi._dispatch_item()
-                except Exception as sp_err:
-                    _logger.warning(
-                        'EBM post-commit: savepoint failed for queue item %s: %s', qi_id, sp_err
-                    )
-                    return
+                for attempt in range(3):
+                    try:
+                        with new_cr.savepoint():
+                            qi.write({'status': 'processing'})
+                            qi._dispatch_item()
+                        break  # Success, exit retry loop
+                    except Exception as sp_err:
+                        msg = str(sp_err).lower()
+                        if 'serializ' in msg and attempt < 2:
+                            backoff = 0.1 * (2 ** attempt)
+                            _logger.warning(
+                                'EBM post-commit: serialization error for queue item %s, retry %d/3 after %.1fs: %s',
+                                qi_id, attempt + 1, backoff, sp_err
+                            )
+                            time.sleep(backoff)
+                            try:
+                                new_cr.rollback()
+                            except Exception:
+                                pass
+                            continue
+                        _logger.warning(
+                            'EBM post-commit: savepoint failed for queue item %s (attempt %d/3): %s',
+                            qi_id, attempt + 1, sp_err
+                        )
+                        break
                 # Chain: only enqueue stock_io if purchase was confirmed sent by RRA
                 if mv_id and sar:
                     qi.invalidate_recordset(['status'])
@@ -69,7 +82,6 @@ def _schedule_postcommit_dispatch(env, queue_item_id, chain_stock_io_move_id=Non
             )
 
     env.cr.postcommit.add(_dispatch)
-
 
 # Mapping of internal key → RRA payment type code
 PAYMENT_METHODS = {
