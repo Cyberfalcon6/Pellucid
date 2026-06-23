@@ -521,15 +521,42 @@ class EbmQueue(models.Model):
         else:
             final_rcpt_no = str(rcpt.get('sarNo', rcpt_no))
 
-        self.write({
-            'status':              'sent',
-            'last_error':          False,
-            'ebm_rcpt_no':         final_rcpt_no,
-            'ebm_intrl_data':      rcpt.get('intrlData', ''),
-            'ebm_rcpt_sign':       rcpt.get('rcptSign', ''),
-            'ebm_vsdc_rcpt_date':  rcpt.get('vsdcRcptPbctDate', ''),
-        })
-        self._write_back_to_source(rcpt, final_rcpt_no)
+        # Fix D-3: Retry on serialization errors when writing receipt data.
+        # This handles the race condition where cron + post-commit both try to write.
+        for attempt in range(3):
+            try:
+                self.write({
+                    'status':              'sent',
+                    'last_error':          False,
+                    'ebm_rcpt_no':         final_rcpt_no,
+                    'ebm_intrl_data':      rcpt.get('intrlData', ''),
+                    'ebm_rcpt_sign':       rcpt.get('rcptSign', ''),
+                    'ebm_vsdc_rcpt_date':  rcpt.get('vsdcRcptPbctDate', ''),
+                })
+                self._write_back_to_source(rcpt, final_rcpt_no)
+                break  # Success, exit retry loop
+            except Exception as e:
+                msg = str(e).lower()
+                if 'serializ' in msg and attempt < 2:
+                    # PostgreSQL serialization error — retry with backoff
+                    import time
+                    backoff = 0.1 * (2 ** attempt)  # 0.1s, 0.2s, 0.4s
+                    _logger.warning(
+                        'EBM: serialization error writing receipt for %s, retry %d/3 after %.1fs: %s',
+                        self.ref, attempt + 1, backoff, e
+                    )
+                    time.sleep(backoff)
+                    try:
+                        # Roll back any partial write in this cursor
+                        self.env.cr.rollback()
+                    except Exception:
+                        pass
+                    continue
+                else:
+                    # Not a serialization error or last attempt — log and stop
+                    _logger.warning('EBM: writeup error for %s (attempt %d/3): %s', self.ref, attempt + 1, e)
+                    break
+
         # Fix M-9: Pass recordsets directly (empty recordsets are valid for create_log)
         self.env['ebm.log'].sudo().create_log(
             company=self.company_id,
