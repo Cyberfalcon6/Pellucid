@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
 import pytz
 from datetime import datetime
@@ -184,22 +183,6 @@ class EbmImportInbox(models.Model):
                 ('item_seq', '=', item_seq),
             ], limit=1)
             if existing:
-                # Back-fill financial fields that were zero (records created before fix)
-                if not existing.invc_fcur_amt and not existing.invc_fcur_excrt:
-                    existing.write({
-                        'tot_wt': float(rec.get('totWt') or 0),
-                        'net_wt': float(rec.get('netWt') or 0),
-                        'invc_fcur_amt': invc_fcur_amt,
-                        'invc_fcur_cd': rec.get('invcFcurCd', '') or '',
-                        'invc_fcur_excrt': invc_fcur_excrt,
-                        'prc': prc,
-                        'sply_amt': tot_rwf,
-                        'tot_amt': tot_rwf,
-                        'spplr_nm': rec.get('spplrNm', '') or '',
-                        'agnt_nm': rec.get('agntNm', '') or '',
-                        'orgn_nat_cd': rec.get('orgnNatCd', '') or '',
-                        'expt_nat_cd': rec.get('exptNatCd', '') or '',
-                    })
                 continue
 
             self.create({

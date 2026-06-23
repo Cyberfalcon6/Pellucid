@@ -37,6 +37,10 @@ def _schedule_postcommit_dispatch(env, queue_item_id, chain_stock_io_move_id=Non
                 new_env = api.Environment(new_cr, SUPERUSER_ID, {})
                 qi = new_env['ebm.queue'].browse(qi_id)
                 if not qi.exists() or qi.status not in ('pending', 'retry'):
+                                        # Fix D-2: Already sent (by cron or another post-commit) — skip
+                                        if qi.exists() and qi.status == 'sent':
+                                            _logger.info('EBM post-commit: queue item %s already sent, skipping', qi_id)
+                                            return
                     return
                 try:
                     with new_cr.savepoint():
@@ -161,6 +165,17 @@ class AccountMove(models.Model):
              'reprint always reproduces the document as it was signed even if the '
              'underlying master data later changes.',
     )
+
+    def _ebm_operator(self):
+        """Return the human user to stamp on EBM payloads.
+
+        self.env.user is OdooBot when a cron retry fires the dispatch, so we
+        prefer the document's own responsible user over the current env user.
+        """
+        for u in (self.invoice_user_id, self.create_uid, self.env.user):
+            if u and u.login and u.login != '__system__':
+                return u
+        return self.env.user
 
     @api.depends('ebm_rcpt_sign', 'ebm_intrl_data', 'ebm_rcpt_no', 'company_id.ebm_sdc_id', 'ebm_confirm_datetime', 'create_date')
     def _compute_ebm_qr(self):
@@ -800,10 +815,10 @@ class AccountMove(models.Model):
             'totTaxAmt': _q(h_tax),
             'totAmt': _q(h_tot_amt),
             'remark': remark,
-            'regrId': (self.env.user.login or 'system')[:20], 
-            'regrNm': (self.env.user.name or 'System')[:20],
-            'modrId': (self.env.user.login or 'system')[:20], 
-            'modrNm': (self.env.user.name or 'System')[:20],
+            'regrId': (self._ebm_operator().login or 'system')[:20],
+            'regrNm': (self._ebm_operator().name or 'System')[:20],
+            'modrId': (self._ebm_operator().login or 'system')[:20],
+            'modrNm': (self._ebm_operator().name or 'System')[:20],
             'itemList': item_list,
         }
 
@@ -1055,10 +1070,10 @@ class AccountMove(models.Model):
             'totTaxAmt':   _q(tax_totals),
             'totAmt':      _q(taxable_totals),
             'remark': remark,
-            'regrId': (self.env.user.login or 'system')[:20], 
-            'regrNm': (self.env.user.name or 'System')[:20],
-            'modrId': (self.env.user.login or 'system')[:20], 
-            'modrNm': (self.env.user.name or 'System')[:20],
+            'regrId': (self._ebm_operator().login or 'system')[:20],
+            'regrNm': (self._ebm_operator().name or 'System')[:20],
+            'modrId': (self._ebm_operator().login or 'system')[:20],
+            'modrNm': (self._ebm_operator().name or 'System')[:20],
             'itemList': item_list,
         }
 
@@ -1107,7 +1122,7 @@ class AccountMove(models.Model):
         if old_io:
             old_io.write({'status': 'cancelled'})
 
-        user = self.env.user
+        user = self._ebm_operator()
         item_list = []
         stock_line_vals = []
         tot_taxbl = Decimal('0')
@@ -1302,7 +1317,17 @@ class AccountMove(models.Model):
 
         org_sar_no = 0
         if self.reversed_entry_id:
-            org_sar_no = self.reversed_entry_id.ebm_invoice_no or self.reversed_entry_id.id or 0
+            orig_io = self.env['ebm.queue'].sudo().search([
+                ('operation', '=', 'stock_io'),
+                ('move_id', '=', self.reversed_entry_id.id),
+                ('status', '=', 'sent'),
+            ], order='id desc', limit=1)
+            if orig_io:
+                try:
+                    import json as _json
+                    org_sar_no = _json.loads(orig_io.payload_json or '{}').get('sarNo', 0) or 0
+                except Exception:
+                    pass
 
         item_list = []
         for seq, line in enumerate(storable_lines, start=1):
@@ -1366,10 +1391,10 @@ class AccountMove(models.Model):
             'totTaxAmt': round(tot_tax, 2),
             'totAmt': round(sum(i['totAmt'] for i in item_list), 2),
             'remark': self.name or '',
-            'regrId': (self.env.user.login or 'system')[:20],
-            'regrNm': (self.env.user.name or 'System')[:20],
-            'modrId': (self.env.user.login or 'system')[:20],
-            'modrNm': (self.env.user.name or 'System')[:20],
+            'regrId': (self._ebm_operator().login or 'system')[:20],
+            'regrNm': (self._ebm_operator().name or 'System')[:20],
+            'modrId': (self._ebm_operator().login or 'system')[:20],
+            'modrNm': (self._ebm_operator().name or 'System')[:20],
             'itemList': item_list,
         }
         if cust_tin:
@@ -1482,10 +1507,10 @@ class AccountMove(models.Model):
             'totTaxAmt': round(tot_tax, 2),
             'totAmt': round(sum(i['totAmt'] for i in item_list), 2),
             'remark': self.name or '',
-            'regrId': (self.env.user.login or 'system')[:20],
-            'regrNm': (self.env.user.name or 'System')[:20],
-            'modrId': (self.env.user.login or 'system')[:20],
-            'modrNm': (self.env.user.name or 'System')[:20],
+            'regrId': (self._ebm_operator().login or 'system')[:20],
+            'regrNm': (self._ebm_operator().name or 'System')[:20],
+            'modrId': (self._ebm_operator().login or 'system')[:20],
+            'modrNm': (self._ebm_operator().name or 'System')[:20],
             'itemList': item_list,
         }
         if cust_tin:
