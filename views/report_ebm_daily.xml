@@ -31,8 +31,6 @@
                                     <t t-if="doc.company_id.phone"><div>Tel: <t t-esc="doc.company_id.phone"/></div></t>
                                     <t t-if="doc.company_id.email"><div>Email: <t t-esc="doc.company_id.email"/></div></t>
                                     <div>TIN: <t t-esc="doc.company_id.vat"/></div>
-                                    <div>MRC: <t t-esc="doc.company_id.ebm_mrc_no"/></div>
-                                    <div>CIS: <t t-esc="doc.company_id.ebm_cis_version or '3.0.0'"/></div>
                                 </td>
                                 <td style="width: 20%; text-align: right; vertical-align: middle;">
                                     <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="max-height: 40px; width: auto;" alt="EBM Checkmark"/>

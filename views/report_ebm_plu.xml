@@ -47,8 +47,6 @@
                                 <t t-if="res_company.phone"><div>Tel: <t t-esc="res_company.phone"/></div></t>
                                 <t t-if="res_company.email"><div>Email: <t t-esc="res_company.email"/></div></t>
                                 <div>TIN: <t t-esc="res_company.vat"/></div>
-                                <div>MRC: <t t-esc="res_company.ebm_mrc_no"/></div>
-                                <div>CIS: <t t-esc="res_company.ebm_cis_version or '3.0.0'"/></div>
                                 <div style="margin-top: 4px;"><strong>From:</strong> <t t-esc="date_from"/> &amp;nbsp; <strong>To:</strong> <t t-esc="date_to"/></div>
                             </td>
                             <td style="width: 80px; text-align: right; vertical-align: middle;">
