@@ -300,12 +300,6 @@
 
 
 
-
-
-
-
-
-
 odoo_app  | 2026-06-22 14:50:29,393 43 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM → POST http://vsdc_bridge:8080/vsdc/stock/saveStockItems | {"tin": "999969260", "bhfId": "00", "sarNo": 321, "orgSarNo": 0, "regTyCd": "M", "custTin": null, "custNm": null, "custBhfId": null, "sarTyCd": "06", "ocrnDt": "20260622", "totItemCnt": 1, "totTaxblAmt": 1627118.64, "totTaxAmt": 292881.36, "totAmt": 1627118.64, "remark": "Purchase receipt: BILL/2026/06/0044", "regrNm": "Administrator", "regrId": "info@terrassawines.c", "modrNm": "Administrator", "modrId": "info@terrassawines.c", "itemList": [{"itemSeq": 1, "itemCd": "RW2BGU0000073", "itemClsCd": "5216150500", "itemNm": "Flat screen 65inch", "bcd": "", "pkgUnitCd": "BG", "pkg": 1, "qtyUnitCd": "U", "qty": 12.0, "prc": 135593.22, "splyAmt": 1627118.64, "totDcAmt": 0.0, "taxblAmt": 1627118.64, "taxTyCd": "B", "taxAmt": 292881.36, "totAmt": 1627118.64}]}
 odoo_app  | 2026-06-22 14:50:30,485 43 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.vsdc_client: EBM ← http://vsdc_bridge:8080/vsdc/stock/saveStockItems | {"resultCd": "000", "resultMsg": "It is succeeded", "resultDt": "20260622175851", "data": null}
 odoo_app  | 2026-06-22 14:50:30,497 43 INFO Terrassa_Holdings odoo.addons.rra_ebm_connector.models.ebm_queue: EBM queue: enqueued stock_master [StockMaster:RW2BGU0000073@BILL/2026/06/0044] id=891

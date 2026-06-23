@@ -413,6 +413,15 @@ class EbmQueue(models.Model):
         a terminal purchase-code rejection (881–884) is re-raised as a UserError
         so the user sees the reason immediately, instead of being left in the
         queue. The cron path leaves it False so it never raises at the user.
+                # Fix D-1: Guard against duplicate dispatch from concurrent cron + post-commit
+                # If already sent or processing by another worker, skip this attempt
+                if self.status in ('sent', 'processing'):
+                    _logger.info(
+                        'EBM queue: item %s [%s] already %s, skipping duplicate dispatch',
+                        self.id, self.ref, self.status
+                    )
+                    return
+
         """
         self.ensure_one()
         company = self.company_id
@@ -1010,10 +1019,10 @@ class EbmQueue(models.Model):
                 # qty_available excludes this purchase — seed from qty_available as-is.
                 base = sl.product_id.qty_available
             else:
-                # Formal purchase/import/sale: physical movement already completed,
-                # qty_available reflects the post-movement state — back out sl.qty
-                # to get the pre-movement base.
-                base = sl.product_id.qty_available - sl.qty
+                # Formal purchase/import/sale (first initialization):
+                # Receipt hasn't happened yet, so qty_available is the pre-move balance.
+                # The incoming quantity (sl.qty) will be applied when goods arrive.
+                base = sl.product_id.qty_available
             new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
             sl.sudo().write({'rsd_qty': new_rsd, 'vsdc_confirmed': True})
