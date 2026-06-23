@@ -244,9 +244,10 @@ class EbmImportInbox(models.Model):
         self.ensure_one()
         if self.rra_confirmed:
             raise UserError('This import has already been decided (approved or rejected) with RRA.')
-        if not self.product_id:
+        # Approval requires product mapping; rejection does not.
+        if status_code == '3' and not self.product_id:
             raise UserError(
-                'Please map this import item to an Odoo product before deciding. '
+                'Please map this import item to an Odoo product before approving. '
                 'Use "Receive into Stock" to assign a product first.'
             )
 
@@ -254,8 +255,9 @@ class EbmImportInbox(models.Model):
         user = self.env.user
 
         product = self.product_id
-        item_cd = product.ebm_item_cd or ''
-        item_cls_cd = product.ebm_item_cls_cd or ''
+        # For rejection (4), use hscode directly; for approval (3), use product mapping
+        item_cd = product.ebm_item_cd or '' if product else ''
+        item_cls_cd = product.ebm_item_cls_cd or '' if product else ''
 
         dcl_de = self.declaration_dt.strftime('%Y%m%d') if self.declaration_dt else ''
 
