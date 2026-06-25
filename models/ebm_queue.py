@@ -803,6 +803,32 @@ class EbmQueue(models.Model):
                 'status': 'rejected' if code == '4' else 'approved',
                 'impt_item_stts_cd': code,
             })
+            # Approval: mark the linked bill as sent so the stock_io gate check
+            # (ebm_status == 'sent') passes when stock_io confirms next.
+            # Also attempt validation immediately in case stock_io already confirmed
+            # first (import_item failed and was retried after stock_io succeeded).
+            if code == '3':
+                inbox = self.import_inbox_id
+                if inbox.move_id and inbox.move_id.ebm_status in ('pending', 'queued'):
+                    try:
+                        inbox.move_id.sudo().write({'ebm_status': 'sent'})
+                    except Exception as e:
+                        _logger.warning(
+                            'EBM: bill status update after import approve failed: %s', e,
+                        )
+                if inbox.po_id and self.company_id.ebm_auto_validate_receipt:
+                    po = inbox.po_id
+                    to_validate = po.picking_ids.filtered(
+                        lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'
+                    )
+                    for picking in to_validate:
+                        try:
+                            picking._action_done()
+                        except Exception as e:
+                            _logger.warning(
+                                'EBM: auto-validate after import approve failed for %s: %s',
+                                picking.name, e,
+                            )
         else:
             # No linked document — manual adjustment (e.g. EBM stock adjustment wizard).
             # Shadow qty was already updated eagerly in the wizard, but re-run here to
