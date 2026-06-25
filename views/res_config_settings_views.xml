@@ -69,6 +69,10 @@
                                  help="Automatically validate the outgoing delivery when RRA confirms the sale invoice. Disable to manually validate.">
                             <field name="ebm_auto_validate_delivery"/>
                         </setting>
+                        <setting string="Auto-create Return Delivery on Credit Note"
+                                 help="Automatically create and validate a stock return when RRA confirms a credit note. Covers the full original delivery (RRA requirement: deliveries always match invoice quantity).">
+                            <field name="ebm_auto_return_delivery"/>
+                        </setting>
                     </block>
                     </div>
                     <div invisible="not ebm_enabled">

@@ -703,6 +703,10 @@ class EbmQueue(models.Model):
                         self.move_id._enqueue_synthetic_stock_refund_io()
                     except Exception as e:
                         _logger.warning('EBM: synthetic refund stock IO failed for %s: %s', self.move_id.name, e)
+                    try:
+                        self._auto_return_sale_delivery()
+                    except Exception as e:
+                        _logger.warning('EBM: auto-return delivery failed for %s: %s', self.move_id.name, e)
                 elif self.operation == 'purchase':
                     # The queue item links to the bill, not the inbox directly.
                     # Walk bill → PO → inbox and mark confirmed so the inbox status reflects reality.
@@ -920,6 +924,68 @@ class EbmQueue(models.Model):
         )
         for picking in to_validate:
             self._fill_and_validate(picking)
+
+    def _auto_return_sale_delivery(self):
+        """Create and validate a stock return when RRA confirms a credit note.
+
+        Since every delivery in this flow matches the full invoice quantity (RRA
+        requirement), the return always mirrors the original delivery completely.
+        Uses Odoo's stock.return.picking wizard to produce a correctly linked
+        return picking, then validates it via _fill_and_validate().
+        An idempotency guard skips creation if a return for that delivery already
+        exists (safe for cron retries).
+        """
+        company = self.company_id
+        if not company.ebm_auto_return_delivery:
+            _logger.info('EBM auto-return: skipped (ebm_auto_return_delivery is off) for %s', self.move_id.name)
+            return
+        credit_note = self.move_id
+        original_invoice = credit_note.reversed_entry_id
+        if not original_invoice:
+            _logger.info('EBM auto-return: no reversed_entry_id on %s', credit_note.name)
+            return
+        so = original_invoice.invoice_line_ids.sale_line_ids.order_id
+        if not so:
+            _logger.info('EBM auto-return: no sale order found for %s → %s', credit_note.name, original_invoice.name)
+            return
+        done_pickings = so.picking_ids.filtered(
+            lambda p: p.state == 'done' and p.picking_type_code == 'outgoing'
+        )
+        _logger.info(
+            'EBM auto-return: credit=%s orig=%s so=%s done_deliveries=%s',
+            credit_note.name, original_invoice.name, so.mapped('name'),
+            done_pickings.mapped('name'),
+        )
+        for picking in done_pickings:
+            # Idempotency: skip if a return for this delivery already exists
+            existing = self.env['stock.picking'].search([
+                ('origin', 'like', picking.name),
+                ('picking_type_code', '=', 'incoming'),
+                ('state', 'not in', ('draft', 'cancel')),
+            ], limit=1)
+            if existing:
+                _logger.info(
+                    'EBM auto-return: return for %s already exists (%s), skipping',
+                    picking.name, existing.name,
+                )
+                continue
+            wizard = self.env['stock.return.picking'].with_context(
+                active_id=picking.id,
+                active_ids=[picking.id],
+                active_model='stock.picking',
+            ).create({})
+            # Default quantity is 0; fill from the original move's demand qty
+            # (in this flow delivery qty always equals invoice qty per RRA requirement)
+            for return_line in wizard.product_return_moves:
+                move = return_line.move_id
+                return_line.quantity = move.quantity or move.product_uom_qty
+            return_picking = wizard._create_return()
+            if return_picking.state == 'assigned':
+                self._fill_and_validate(return_picking)
+            _logger.info(
+                'EBM auto-return: created %s for delivery %s (state: %s)',
+                return_picking.name, picking.name, return_picking.state,
+            )
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent.
