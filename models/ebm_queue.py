@@ -841,9 +841,7 @@ class EbmQueue(models.Model):
             lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'
         )
         for picking in to_validate:
-            picking.with_context(
-                skip_immediate=True, skip_backorder=True,
-            )._action_done()
+            picking._action_done()
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent.
