@@ -120,12 +120,15 @@ class EbmReceiveWizard(models.TransientModel):
 
     def _create_lean_receipt(self, mapped_lines):
         company = self.company_id
-        picking_type = self.env['stock.picking.type'].search([
-            ('code', '=', 'incoming'),
-            ('warehouse_id.company_id', '=', company.id),
-        ], limit=1)
+        domain = [('code', '=', 'incoming'), ('warehouse_id.company_id', '=', company.id)]
+        if company.ebm_default_incoming_warehouse_id:
+            domain.insert(0, ('warehouse_id', '=', company.ebm_default_incoming_warehouse_id.id))
+        picking_type = self.env['stock.picking.type'].search(domain, limit=1)
         if not picking_type:
-            raise UserError('No incoming picking type found for this company. Please configure a warehouse.')
+            raise UserError(
+                'No incoming picking type found for this company. '
+                'Please configure a warehouse or set a default in EBM settings.'
+            )
 
         origin = self._get_origin()
         picking = self.env['stock.picking'].create({

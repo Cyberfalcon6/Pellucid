@@ -56,6 +56,18 @@ class ResConfigSettings(models.TransientModel):
     ], related='company_id.ebm_default_sales_ty_cd', readonly=False,
         string='Default EBM Receipt Type',
         help='Default receipt type assigned to newly created sales invoices.')
+    ebm_default_incoming_warehouse_id = fields.Many2one(
+        related='company_id.ebm_default_incoming_warehouse_id',
+        readonly=False,
+    )
+    ebm_default_outgoing_warehouse_id = fields.Many2one(
+        related='company_id.ebm_default_outgoing_warehouse_id',
+        readonly=False,
+    )
+    ebm_auto_validate_receipt = fields.Boolean(
+        related='company_id.ebm_auto_validate_receipt',
+        readonly=False,
+    )
     ebm_initialized = fields.Boolean(
         related='company_id.ebm_initialized',
         readonly=True,

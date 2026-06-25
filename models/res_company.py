@@ -190,6 +190,29 @@ class ResCompany(models.Model):
         help='Prompt the user for the EBM receipt type before automatically submitting a sales invoice to VSDC.',
     )
 
+    # ─── Stock & Receipt Defaults ────────────────────────────────────────────
+
+    ebm_default_incoming_warehouse_id = fields.Many2one(
+        'stock.warehouse',
+        string='Default Warehouse for Receipts',
+        domain="[('company_id', '=', id)]",
+        help='Warehouse used when auto-receiving from RRA purchase/import inbox (lean flow). '
+             'If not set, the first available warehouse is used.',
+    )
+    ebm_default_outgoing_warehouse_id = fields.Many2one(
+        'stock.warehouse',
+        string='Default Warehouse for Deliveries',
+        domain="[('company_id', '=', id)]",
+        help='Default warehouse for EBM outgoing deliveries (future use).',
+    )
+    ebm_auto_validate_receipt = fields.Boolean(
+        string='Auto-validate receipt after RRA confirmation',
+        default=True,
+        help='When enabled, the stock receipt is automatically validated once RRA '
+             'confirms the stock_io. Disable to require manual validation '
+             '(user chooses warehouse each time).',
+    )
+
     # ─── Sequence Counters (seeded from initialization response) ─────────────
 
     last_sale_invc_no = fields.Integer(string='Last Sale Invoice No', default=0)

@@ -52,6 +52,20 @@
                             <field name="ebm_ask_sales_ty_before_submit"/>
                         </setting>
                     </block>
+                    <block title="Stock &amp; Receipt Defaults" name="ebm_stock_defaults">
+                        <setting string="Default Warehouse for Receipts"
+                                 help="Warehouse used when auto-receiving goods from RRA purchase/import inbox. If not set, the first available warehouse is used.">
+                            <field name="ebm_default_incoming_warehouse_id"/>
+                        </setting>
+                        <setting string="Default Warehouse for Deliveries"
+                                 help="Default warehouse for EBM outgoing deliveries.">
+                            <field name="ebm_default_outgoing_warehouse_id"/>
+                        </setting>
+                        <setting string="Auto-validate Receipt after RRA Confirmation"
+                                 help="Automatically validate the stock receipt when RRA confirms the stock movement. Disable to manually validate (allows choosing warehouse per transaction).">
+                            <field name="ebm_auto_validate_receipt"/>
+                        </setting>
+                    </block>
                     </div>
                     <div invisible="not ebm_enabled">
                     <block title="VSDC Connection" name="vsdc_settings"
