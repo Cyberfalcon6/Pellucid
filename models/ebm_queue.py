@@ -694,6 +694,10 @@ class EbmQueue(models.Model):
                         self.move_id._enqueue_synthetic_stock_io()
                     except Exception as e:
                         _logger.warning('EBM: synthetic stock IO failed for %s: %s', self.move_id.name, e)
+                    try:
+                        self._auto_validate_sale_delivery()
+                    except Exception as e:
+                        _logger.warning('EBM: auto-validate delivery failed for %s: %s', self.move_id.name, e)
                 elif self.operation == 'refund':
                     try:
                         self.move_id._enqueue_synthetic_stock_refund_io()
@@ -865,6 +869,25 @@ class EbmQueue(models.Model):
             return
         to_validate = po.picking_ids.filtered(
             lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'
+        )
+        for picking in to_validate:
+            picking._action_done()
+
+    def _auto_validate_sale_delivery(self):
+        """Validate the outgoing delivery once RRA confirms the sale invoice.
+
+        Mirror of _auto_validate_purchase_receipt — called from _write_back_to_source()
+        after ebm_status is set to 'sent', so the delivery gate check passes.
+        Any UserError is caught by the caller and logged; delivery stays 'assigned'.
+        """
+        company = self.company_id
+        if not company.ebm_auto_validate_delivery:
+            return
+        so = self.move_id.invoice_line_ids.sale_line_ids.order_id
+        if not so:
+            return
+        to_validate = so.picking_ids.filtered(
+            lambda p: p.state == 'assigned' and p.picking_type_code == 'outgoing'
         )
         for picking in to_validate:
             picking._action_done()

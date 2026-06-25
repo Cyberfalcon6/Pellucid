@@ -65,6 +65,10 @@
                                  help="Automatically validate the stock receipt when RRA confirms the stock movement. Disable to manually validate (allows choosing warehouse per transaction).">
                             <field name="ebm_auto_validate_receipt"/>
                         </setting>
+                        <setting string="Auto-validate Delivery after RRA Confirmation"
+                                 help="Automatically validate the outgoing delivery when RRA confirms the sale invoice. Disable to manually validate.">
+                            <field name="ebm_auto_validate_delivery"/>
+                        </setting>
                     </block>
                     </div>
                     <div invisible="not ebm_enabled">

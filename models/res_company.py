@@ -212,6 +212,12 @@ class ResCompany(models.Model):
              'confirms the stock_io. Disable to require manual validation '
              '(user chooses warehouse each time).',
     )
+    ebm_auto_validate_delivery = fields.Boolean(
+        string='Auto-validate delivery after RRA confirmation',
+        default=True,
+        help='When enabled, the outgoing delivery is automatically validated once RRA '
+             'confirms the sale invoice. Disable to require manual validation.',
+    )
 
     # ─── Sequence Counters (seeded from initialization response) ─────────────
 
