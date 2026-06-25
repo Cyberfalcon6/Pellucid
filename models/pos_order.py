@@ -207,7 +207,7 @@ class PosOrder(models.Model):
                 if qty > product.qty_available:
                     raise UserError(
                         f"Cannot confirm POS receipt because '{product.display_name}' has insufficient stock "
-                        f"({product.qty_available} available, {qty} required). [RRA §7.30]"
+                        f"({product.qty_available} available, {qty} required)."
                     )
 
     def write(self, vals):

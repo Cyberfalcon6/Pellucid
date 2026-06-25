@@ -827,7 +827,7 @@ class EbmQueue(models.Model):
                     )
                     for picking in to_validate:
                         try:
-                            picking._action_done()
+                            self._fill_and_validate(picking)
                         except Exception as e:
                             _logger.warning(
                                 'EBM: auto-validate after import approve failed for %s: %s',
@@ -854,6 +854,21 @@ class EbmQueue(models.Model):
                         self.ref, e,
                     )
 
+    @staticmethod
+    def _fill_and_validate(picking):
+        """Set done qty on move lines = reserved qty, then validate.
+
+        _action_done() in Odoo 17+ processes stock.move.line.qty_done, not
+        stock.move.quantity. Setting only the move-level qty has no effect.
+        ml.qty_done has an inverse (_inverse_qty_done) that propagates to storage;
+        ml.quantity is the reserved qty we want to receive/deliver in full.
+        """
+        for move in picking.move_ids.filtered(lambda m: m.state not in ('done', 'cancel')):
+            for ml in move.move_line_ids:
+                if not ml.qty_done:
+                    ml.qty_done = ml.quantity  # quantity = reserved/demanded qty on the line
+        picking.with_context(skip_immediate=True, skip_backorder=True)._action_done()
+
     def _auto_validate_purchase_receipt(self):
         """Validate the stock receipt linked to this bill once RRA confirms the stock_io.
 
@@ -863,15 +878,29 @@ class EbmQueue(models.Model):
         """
         company = self.company_id
         if not company.ebm_auto_validate_receipt:
+            _logger.info('EBM auto-validate: skipped (ebm_auto_validate_receipt is off) for %s', self.move_id.name)
             return
         po = self.move_id._get_purchase_order()
         if not po:
+            _logger.info('EBM auto-validate: no PO found for bill %s', self.move_id.name)
             return
-        to_validate = po.picking_ids.filtered(
+        all_pickings = po.picking_ids
+        to_validate = all_pickings.filtered(
             lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'
         )
+        _logger.info(
+            'EBM auto-validate: bill=%s po=%s all_pickings=%s states=%s to_validate=%s',
+            self.move_id.name, po.name,
+            all_pickings.mapped('name'),
+            all_pickings.mapped('state'),
+            to_validate.mapped('name'),
+        )
         for picking in to_validate:
-            picking._action_done()
+            self._fill_and_validate(picking)
+            _logger.info(
+                'EBM auto-validate: picking %s state after _action_done = %s',
+                picking.name, picking.state,
+            )
 
     def _auto_validate_sale_delivery(self):
         """Validate the outgoing delivery once RRA confirms the sale invoice.
@@ -890,7 +919,7 @@ class EbmQueue(models.Model):
             lambda p: p.state == 'assigned' and p.picking_type_code == 'outgoing'
         )
         for picking in to_validate:
-            picking._action_done()
+            self._fill_and_validate(picking)
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent.
