@@ -107,22 +107,22 @@
                                                 <th style="padding: 4px 8px; text-align: right; font-weight: bold;">Amount(NS)</th>
                                                 <th style="padding: 4px 8px; text-align: right; font-weight: bold;">Amount(NR)</th>
                                             </tr>
-                                            <tr t-if="doc.pmt_cash_ns or doc.pmt_cash_nr">
+                                            <tr t-if="round(doc.pmt_cash_ns, 2) or round(doc.pmt_cash_nr, 2)">
                                                 <td style="padding: 4px 8px;">CASH</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.pmt_card_ns or doc.pmt_card_nr">
+                                            <tr t-if="round(doc.pmt_card_ns, 2) or round(doc.pmt_card_nr, 2)">
                                                 <td style="padding: 4px 8px;">CARD / VISA</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.pmt_mobile_ns or doc.pmt_mobile_nr">
+                                            <tr t-if="round(doc.pmt_mobile_ns, 2) or round(doc.pmt_mobile_nr, 2)">
                                                 <td style="padding: 4px 8px;">MOBILE MONEY</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.pmt_bank_ns or doc.pmt_bank_nr">
+                                            <tr t-if="round(doc.pmt_bank_ns, 2) or round(doc.pmt_bank_nr, 2)">
                                                 <td style="padding: 4px 8px;">BANK TRANSFER</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_nr)"/> RWF</td>
@@ -153,22 +153,22 @@
                                                 <th style="padding: 4px 8px; text-align: right; font-weight: bold;">Amount(NS)</th>
                                                 <th style="padding: 4px 8px; text-align: right; font-weight: bold;">Amount(NR)</th>
                                             </tr>
-                                            <tr t-if="doc.tax_cash_ns or doc.tax_cash_nr">
+                                            <tr t-if="round(doc.tax_cash_ns, 2) or round(doc.tax_cash_nr, 2)">
                                                 <td style="padding: 4px 8px;">CASH</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_cash_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_cash_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.tax_card_ns or doc.tax_card_nr">
+                                            <tr t-if="round(doc.tax_card_ns, 2) or round(doc.tax_card_nr, 2)">
                                                 <td style="padding: 4px 8px;">CARD / VISA</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_card_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_card_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.tax_mobile_ns or doc.tax_mobile_nr">
+                                            <tr t-if="round(doc.tax_mobile_ns, 2) or round(doc.tax_mobile_nr, 2)">
                                                 <td style="padding: 4px 8px;">MOBILE MONEY</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_mobile_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_mobile_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.tax_bank_ns or doc.tax_bank_nr">
+                                            <tr t-if="round(doc.tax_bank_ns, 2) or round(doc.tax_bank_nr, 2)">
                                                 <td style="padding: 4px 8px;">BANK TRANSFER</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_bank_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_bank_nr)"/> RWF</td>
@@ -205,22 +205,22 @@
                                                 <th style="padding: 4px 8px; text-align: right; font-weight: bold;">Amount(NS)</th>
                                                 <th style="padding: 4px 8px; text-align: right; font-weight: bold;">Amount(NR)</th>
                                             </tr>
-                                            <tr t-if="doc.pmt_cash_ns or doc.pmt_cash_nr">
+                                            <tr t-if="round(doc.pmt_cash_ns, 2) or round(doc.pmt_cash_nr, 2)">
                                                 <td style="padding: 4px 8px;">CASH</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.pmt_card_ns or doc.pmt_card_nr">
+                                            <tr t-if="round(doc.pmt_card_ns, 2) or round(doc.pmt_card_nr, 2)">
                                                 <td style="padding: 4px 8px;">CARD / VISA</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.pmt_mobile_ns or doc.pmt_mobile_nr">
+                                            <tr t-if="round(doc.pmt_mobile_ns, 2) or round(doc.pmt_mobile_nr, 2)">
                                                 <td style="padding: 4px 8px;">MOBILE MONEY</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_nr)"/> RWF</td>
                                             </tr>
-                                            <tr t-if="doc.pmt_bank_ns or doc.pmt_bank_nr">
+                                            <tr t-if="round(doc.pmt_bank_ns, 2) or round(doc.pmt_bank_nr, 2)">
                                                 <td style="padding: 4px 8px;">BANK TRANSFER</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_ns)"/> RWF</td>
                                                 <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_nr)"/> RWF</td>
