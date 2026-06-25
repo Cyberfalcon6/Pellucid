@@ -1304,33 +1304,6 @@ class AccountMove(models.Model):
             except Exception as e:
                 _logger.warning('EBM: informal stockIO enqueue failed for %s: %s', self.name, e)
 
-        # Auto-validate the receipt immediately for inbox-sourced bills.
-        # The import/purchase was already confirmed by RRA when it entered the inbox,
-        # so we don't need to wait for stock_io to complete before moving stock.
-        if (is_formal_purchase or is_formal_import) and company.ebm_auto_validate_receipt:
-            self._auto_validate_inbox_receipt(po)
-
-    def _auto_validate_inbox_receipt(self, po):
-        """Validate the stock receipt immediately when an inbox bill is posted.
-
-        Called from _trigger_purchase_ebm() for formal purchase/import bills.
-        Uses ebm_skip_receipt_gate to bypass the ebm_status=='sent' gate since
-        the inbox confirmation is the equivalent of RRA approval for these flows.
-        """
-        if not po:
-            return
-        to_validate = po.picking_ids.filtered(
-            lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'
-        )
-        for picking in to_validate:
-            try:
-                picking.with_context(ebm_skip_receipt_gate=True)._action_done()
-            except Exception as e:
-                _logger.warning(
-                    'EBM: auto-validate inbox receipt failed for %s: %s',
-                    picking.name, e,
-                )
-
     def _enqueue_synthetic_stock_refund_io(self):
         """Enqueue a synthetic Incoming-Return stock_io (sarTyCd '03') to RRA.
 
