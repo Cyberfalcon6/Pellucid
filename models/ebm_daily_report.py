@@ -38,6 +38,10 @@ class EbmDailyReport(models.Model):
     cs_cr_amount = fields.Float(string='Copy Amount (CS/CR, inc. tax)')
     ts_tr_count = fields.Integer(string='Training Count (TS/TR)')
     ts_tr_amount = fields.Float(string='Training Amount')
+    cs_count = fields.Integer(string='CS Count (Copy Sales)')
+    cr_count = fields.Integer(string='CR Count (Copy Refunds)')
+    ts_count = fields.Integer(string='TS Count (Training Sales)')
+    tr_count = fields.Integer(string='TR Count (Training Refunds)')
     
     # Proforma
     ps_count = fields.Integer(string='Proforma Count (PS)')
@@ -61,11 +65,31 @@ class EbmDailyReport(models.Model):
     # Incomplete sales
     incomplete_sales = fields.Integer(string='Incomplete Sales')
 
-    # Payment Methods
+    # Payment Methods (net NS-NR for legacy/accounting use)
     pmt_cash = fields.Float(string='Cash')
     pmt_card = fields.Float(string='Card/Visa')
     pmt_mobile = fields.Float(string='Mobile Money')
     pmt_bank = fields.Float(string='Bank Transfer')
+
+    # Payment amounts split by NS / NR (for A4 report rows)
+    pmt_cash_ns = fields.Float(string='Cash (NS)')
+    pmt_cash_nr = fields.Float(string='Cash (NR)')
+    pmt_card_ns = fields.Float(string='Card (NS)')
+    pmt_card_nr = fields.Float(string='Card (NR)')
+    pmt_mobile_ns = fields.Float(string='Mobile (NS)')
+    pmt_mobile_nr = fields.Float(string='Mobile (NR)')
+    pmt_bank_ns = fields.Float(string='Bank (NS)')
+    pmt_bank_nr = fields.Float(string='Bank (NR)')
+
+    # Tax per payment method split by NS / NR
+    tax_cash_ns = fields.Float(string='Tax Cash (NS)')
+    tax_cash_nr = fields.Float(string='Tax Cash (NR)')
+    tax_card_ns = fields.Float(string='Tax Card (NS)')
+    tax_card_nr = fields.Float(string='Tax Card (NR)')
+    tax_mobile_ns = fields.Float(string='Tax Mobile (NS)')
+    tax_mobile_nr = fields.Float(string='Tax Mobile (NR)')
+    tax_bank_ns = fields.Float(string='Tax Bank (NS)')
+    tax_bank_nr = fields.Float(string='Tax Bank (NR)')
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -126,74 +150,87 @@ class EbmDailyReport(models.Model):
             'nr_cnt': 0, 'nr_amt': 0.0,
             'ts_cnt': 0, 'ts_amt': 0.0,
             'ps_cnt': 0, 'ps_amt': 0.0,
-            'cs_cnt': 0, 'cs_amt': 0.0,  # Copy receipts (CS/CR)
+            'cs_cnt': 0, 'cs_amt': 0.0,
             'items': 0, 'discount': 0.0,
             'tx_a': 0.0, 'tx_b': 0.0, 'tx_c': 0.0, 'tx_d': 0.0,
             'tx_amt_b': 0.0,
-            'cash': 0.0, 'card': 0.0, 'mobile': 0.0, 'bank': 0.0
+            'cash': 0.0, 'card': 0.0, 'mobile': 0.0, 'bank': 0.0,
+            # Split counts for CS/CR and TS/TR
+            'cs_s': 0, 'cr_s': 0, 'ts_s': 0, 'tr_s': 0,
+            # Per-payment NS/NR gross amounts (01=Cash, 02=Bank, 03=Card, 04=Mobile)
+            'pns': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
+            'pnr': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
+            # Per-payment NS/NR tax amounts
+            'tns': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
+            'tnr': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
         }
-        
+
         import json
         for q in queues:
             payload = json.loads(q.payload_json or '{}')
             if not payload:
                 continue
-                
+
             sales_ty = payload.get('salesTyCd', 'N')
             rcpt_ty = payload.get('rcptTyCd', 'S')
             pmt_ty = payload.get('pmtTyCd', '01')
-            
+            if pmt_ty not in ('01', '02', '03', '04'):
+                pmt_ty = '01'
+
             tot_amt = float(payload.get('totAmt', 0))
             items_list = payload.get('itemList', [])
-            
-            # Net amount to add to totals (Refunds subtract from tax breaks, but spec says present them separated)
-            # Actually spec 18.1.5 and 18.1.8 say "total sales amount..." and "total refund amount..."
-            # So they are absolute sums for NS and NR.
-            # But taxable amounts (18.1.10) says "divided between sales (NS) and refunds (NR)"
-            # Wait, 18.1.10 "taxable amounts per applicable tax rates divided between sales (NS) and refunds (NR)".
-            # If the format doesn't have split per tax, we use net (NS - NR) as is standard in fiscal devices.
             sign = 1 if rcpt_ty == 'S' else -1
-            
+
             if sales_ty == 'N':
                 if rcpt_ty == 'S':
                     st['ns_cnt'] += 1
                     st['ns_amt'] += tot_amt
+                    # Payment NS breakdown
+                    st['pns'][pmt_ty] += tot_amt
+                    tot_tax = (float(payload.get('taxAmtA', 0)) + float(payload.get('taxAmtB', 0))
+                               + float(payload.get('taxAmtC', 0)) + float(payload.get('taxAmtD', 0)))
+                    st['tns'][pmt_ty] += tot_tax
                 elif rcpt_ty == 'R':
                     st['nr_cnt'] += 1
                     st['nr_amt'] += tot_amt
-            elif sales_ty == 'C':  # Copy receipts
+                    # Payment NR breakdown
+                    st['pnr'][pmt_ty] += tot_amt
+                    tot_tax = (float(payload.get('taxAmtA', 0)) + float(payload.get('taxAmtB', 0))
+                               + float(payload.get('taxAmtC', 0)) + float(payload.get('taxAmtD', 0)))
+                    st['tnr'][pmt_ty] += tot_tax
+            elif sales_ty == 'C':
                 st['cs_cnt'] += 1
                 st['cs_amt'] += tot_amt
+                if rcpt_ty == 'S':
+                    st['cs_s'] += 1
+                else:
+                    st['cr_s'] += 1
             elif sales_ty == 'T':
                 st['ts_cnt'] += 1
                 st['ts_amt'] += tot_amt
+                if rcpt_ty == 'S':
+                    st['ts_s'] += 1
+                else:
+                    st['tr_s'] += 1
             elif sales_ty == 'P':
                 st['ps_cnt'] += 1
                 st['ps_amt'] += tot_amt
-                
-            # Only count actual items for NS/NR
+
+            # Only count items and taxable bases for NS/NR
             if sales_ty not in ('P', 'T', 'C'):
-                st['items'] += sum(float((item.get('qty', 0))) for item in items_list)
-                
-                # Taxable bases
+                st['items'] += sum(float(item.get('qty', 0)) for item in items_list)
                 st['tx_a'] += float(payload.get('taxblAmtA', 0)) * sign
                 st['tx_b'] += float(payload.get('taxblAmtB', 0)) * sign
                 st['tx_c'] += float(payload.get('taxblAmtC', 0)) * sign
                 st['tx_d'] += float(payload.get('taxblAmtD', 0)) * sign
                 st['tx_amt_b'] += float(payload.get('taxAmtB', 0)) * sign
-                
-                # Payments
                 signed_amt = tot_amt * sign
                 if pmt_ty == '01': st['cash'] += signed_amt
                 elif pmt_ty == '02': st['bank'] += signed_amt
                 elif pmt_ty == '03': st['card'] += signed_amt
                 elif pmt_ty == '04': st['mobile'] += signed_amt
-                else: st['cash'] += signed_amt # fallback
-                
-                # Discount
-                # Sometimes discount is per item. Sum item discounts
                 st['discount'] += sum(float(item.get('dcAmt', 0)) for item in items_list)
-        
+
         self.write({
             'ns_count': st['ns_cnt'],
             'ns_amount': st['ns_amt'],
@@ -203,6 +240,10 @@ class EbmDailyReport(models.Model):
             'cs_cr_amount': st['cs_amt'],
             'ts_tr_count': st['ts_cnt'],
             'ts_tr_amount': st['ts_amt'],
+            'cs_count': st['cs_s'],
+            'cr_count': st['cr_s'],
+            'ts_count': st['ts_s'],
+            'tr_count': st['tr_s'],
             'ps_count': st['ps_cnt'],
             'ps_amount': st['ps_amt'],
             'items_sold': int(st['items']),
@@ -217,6 +258,24 @@ class EbmDailyReport(models.Model):
             'pmt_card': st['card'],
             'pmt_mobile': st['mobile'],
             'pmt_bank': st['bank'],
+            # Payment NS/NR split
+            'pmt_cash_ns': st['pns']['01'],
+            'pmt_cash_nr': st['pnr']['01'],
+            'pmt_card_ns': st['pns']['03'],
+            'pmt_card_nr': st['pnr']['03'],
+            'pmt_mobile_ns': st['pns']['04'],
+            'pmt_mobile_nr': st['pnr']['04'],
+            'pmt_bank_ns': st['pns']['02'],
+            'pmt_bank_nr': st['pnr']['02'],
+            # Tax per payment NS/NR split
+            'tax_cash_ns': st['tns']['01'],
+            'tax_cash_nr': st['tnr']['01'],
+            'tax_card_ns': st['tns']['03'],
+            'tax_card_nr': st['tnr']['03'],
+            'tax_mobile_ns': st['tns']['04'],
+            'tax_mobile_nr': st['tnr']['04'],
+            'tax_bank_ns': st['tns']['02'],
+            'tax_bank_nr': st['tnr']['02'],
         })
         
         if self.report_type == 'Z':
