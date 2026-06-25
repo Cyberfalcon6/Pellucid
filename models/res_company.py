@@ -218,6 +218,13 @@ class ResCompany(models.Model):
         help='When enabled, the outgoing delivery is automatically validated once RRA '
              'confirms the sale invoice. Disable to require manual validation.',
     )
+    ebm_auto_return_delivery = fields.Boolean(
+        string='Auto-create return delivery on credit note',
+        default=True,
+        help='When enabled, a stock return is automatically created and validated when RRA '
+             'confirms a credit note. Since every delivery matches the invoice quantity '
+             '(RRA requirement), the return always covers the full original delivery.',
+    )
 
     # ─── Sequence Counters (seeded from initialization response) ─────────────
 
@@ -327,6 +334,11 @@ class ResCompany(models.Model):
         means client-side transport errors are never confused with a VSDC outage.
         _get_vsdc_client() is inside the try so a missing URL/TIN marks offline
         gracefully rather than raising out of the RPC.
+
+        The status write uses a dedicated cursor so it always starts from the
+        current committed snapshot. This eliminates the REPEATABLE READ serialization
+        conflicts that occur when the cron's transaction sees a stale res_company
+        snapshot while another worker has already committed a write to the same row.
         """
         self = self.sudo()
         self.ensure_one()
@@ -339,33 +351,31 @@ class ResCompany(models.Model):
             status = 'online' if res.get('resultCd') == '000' else 'offline'
         except Exception:
             status = 'offline'
-        self.write({
-            'ebm_vsdc_status': status,
-            'ebm_vsdc_last_ping': fields.Datetime.now(),
-        })
+
+        # Write in a fresh cursor so the UPDATE never conflicts with the cron's
+        # existing snapshot of res_company. The cursor auto-commits on exit.
+        with self.env.registry.cursor() as cr:
+            cr.execute(
+                """
+                UPDATE res_company
+                   SET ebm_vsdc_status = %s,
+                       ebm_vsdc_last_ping = NOW(),
+                       write_date = NOW(),
+                       write_uid = %s
+                 WHERE id = %s
+                """,
+                [status, self.env.uid, self.id],
+            )
+        self.invalidate_recordset(['ebm_vsdc_status', 'ebm_vsdc_last_ping'])
         return status
 
     def _cron_vsdc_heartbeat(self):
         """Cron job to check VSDC status for all active companies."""
         companies = self.search([('ebm_enabled', '=', True), ('ebm_initialized', '=', True)])
         for company in companies:
-            # The heartbeat writes status metadata to res_company, which can collide
-            # with concurrent fiscal-counter updates (e.g. _next_ebm_counter bumping
-            # last_sar_no on the same row) during queue processing. A missed ping is
-            # harmless, so swallow the serialization failure and continue rather than
-            # letting the whole cron job error out.
             try:
                 company.action_vsdc_heartbeat()
-                # Commit after each company so if one hangs the others are saved
-                self.env.cr.commit()
-            except psycopg2.errors.SerializationFailure:
-                self.env.cr.rollback()
-                _logger.info(
-                    'EBM heartbeat: skipped company %s this cycle (concurrent update); '
-                    'will retry next run.', company.name,
-                )
             except Exception as e:
-                self.env.cr.rollback()
                 _logger.warning('EBM heartbeat failed for company %s: %s', company.name, e)
 
     # ─── Computed display ────────────────────────────────────────────────────
