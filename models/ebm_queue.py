@@ -656,6 +656,10 @@ class EbmQueue(models.Model):
                         self.move_id._mark_so_lines_reported()
                     except Exception as e:
                         _logger.warning('EBM: SO reconciliation update failed for %s: %s', self.move_id.name, e)
+                    try:
+                        self._auto_validate_purchase_receipt()
+                    except Exception as e:
+                        _logger.warning('EBM: auto-validate picking failed for %s: %s', self.move_id.name, e)
                 # stock_master: nothing to write back
             else:
                 move_vals = {
@@ -819,6 +823,27 @@ class EbmQueue(models.Model):
                         'EBM: stock master enqueue failed for unlinked adjustment %s: %s',
                         self.ref, e,
                     )
+
+    def _auto_validate_purchase_receipt(self):
+        """Validate the stock receipt linked to this bill once RRA confirms the stock_io.
+
+        Runs inside _write_back_to_source(), which is inside a savepoint. Any UserError
+        from the gate checks (e.g. ebm_status not yet 'sent') is caught by the caller and
+        logged as a warning — the receipt stays in 'assigned' state for manual retry.
+        """
+        company = self.company_id
+        if not company.ebm_auto_validate_receipt:
+            return
+        po = self.move_id._get_purchase_order()
+        if not po:
+            return
+        to_validate = po.picking_ids.filtered(
+            lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'
+        )
+        for picking in to_validate:
+            picking.with_context(
+                skip_immediate=True, skip_backorder=True,
+            )._action_done()
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent.
