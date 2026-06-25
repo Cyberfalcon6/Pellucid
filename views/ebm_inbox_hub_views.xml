@@ -105,6 +105,10 @@
                                    decoration-success="status == 'approved'"/>
                             <field name="picking_id" string="Receipt" optional="show"/>
                             <field name="move_id" string="Bill" optional="show"/>
+                            <button name="action_reject_import" type="object"
+                                    string="Reject" class="btn-sm btn-danger"
+                                    invisible="rra_confirmed or status in ('rejected', 'ignored')"
+                                    title="Reject this import with RRA (no documents needed)"/>
                         </list>
                     </field>
                 </sheet>

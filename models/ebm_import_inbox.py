@@ -380,6 +380,38 @@ class EbmImportInbox(models.Model):
                        'type': 'success' if not errors else 'warning', 'sticky': bool(errors)},
         }
 
+    @api.model
+    def action_reject_all(self):
+        """Batch-reject selected imports with RRA (list header action)."""
+        records = self.browse(self.env.context.get('active_ids', []))
+        to_reject = records.filtered(lambda r: not r.rra_confirmed and r.status not in ('rejected', 'ignored'))
+        if not to_reject:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {'title': 'Nothing to reject',
+                           'message': 'All selected imports are already decided or ignored.',
+                           'type': 'info', 'sticky': False},
+            }
+
+        rejected, errors = 0, []
+        for rec in to_reject:
+            try:
+                rec.action_reject_import()
+                rejected += 1
+            except Exception as e:
+                errors.append(f'[{rec.declaration_no}] {e}')
+
+        msg = f'{rejected} import(s) rejected with RRA.'
+        if errors:
+            msg += '\nFailed: ' + ' | '.join(errors[:5])
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'title': 'RRA Rejections', 'message': msg,
+                       'type': 'success' if not errors else 'warning', 'sticky': bool(errors)},
+        }
+
     # ─── Actions ──────────────────────────────────────────────────────────────
 
     def action_view_product(self):
