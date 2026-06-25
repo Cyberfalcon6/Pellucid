@@ -120,7 +120,8 @@ class StockPicking(models.Model):
             # If a receipt-only bypass is ever needed, add ebm_allow_receipt_without_invoice.
             if (picking.picking_type_code == 'incoming'
                     and picking.purchase_id
-                    and not company.ebm_allow_delivery_without_invoice):
+                    and not company.ebm_allow_delivery_without_invoice
+                    and not self.env.context.get('ebm_skip_receipt_gate')):
                 po = picking.purchase_id
                 is_formal = po.ebm_purchase_inbox_id or po.ebm_import_inbox_id
                 if is_formal:
