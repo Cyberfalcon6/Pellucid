@@ -68,6 +68,10 @@ class ResConfigSettings(models.TransientModel):
         related='company_id.ebm_auto_validate_receipt',
         readonly=False,
     )
+    ebm_auto_validate_delivery = fields.Boolean(
+        related='company_id.ebm_auto_validate_delivery',
+        readonly=False,
+    )
     ebm_initialized = fields.Boolean(
         related='company_id.ebm_initialized',
         readonly=True,
