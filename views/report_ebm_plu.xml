@@ -33,12 +33,12 @@
         <t t-call="web.html_container">
             <t t-call="web.basic_layout">
                 <t t-set="ebm_tax_rates" t-value="{'A': 0, 'B': 18, 'C': 0, 'D': 0}"/>
-                <div class="page" style="color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 13px; padding: 0;">
+                <div class="page" style="color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 14px; padding: 0;">
 
                     <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">PLU REPORT</h2>
 
                     <div style="margin-bottom: 14px;">
-                        <div style="font-weight: bold; font-size: 14px;"><t t-esc="res_company.name"/></div>
+                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company.name"/></div>
                         <div>TIN: <t t-esc="res_company.vat"/></div>
                         <div>Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></div>
                     </div>
