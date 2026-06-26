@@ -23,7 +23,7 @@
                 .pos-receipt {
                     display: flex !important;
                     flex-direction: column;
-                    font-family: 'Courier New', Courier, monospace !important;
+                    font-family: Arial, sans-serif !important;
                     font-size: 12px !important;
                     /* Receipt width — controlled by POS navbar paper-size toggle */
                     <t t-if="getEbmPaperSize() == '58mm'">
@@ -172,6 +172,19 @@
                         margin: 0 !important;
                         padding: 0 !important;
                         box-sizing: border-box !important;
+                    }
+                    /* Core Odoo's receipt_screen.scss has its own @media print rule,
+                       `.render-container .pos-receipt { width: 266px !important; }`,
+                       sized for an 80mm thermal receipt. That selector has higher
+                       specificity (2 classes) than the plain `.pos-receipt` override
+                       above (1 class), so it always won regardless of !important or
+                       stylesheet order — the actual reason every previous A4 layout
+                       fix never took effect. Matching the same selector (with an
+                       extra ancestor for a safety margin) is what actually overrides it. */
+                    html .render-container .pos-receipt {
+                        width: 190mm !important;
+                        max-width: none !important;
+                        font-size: 13px !important;
                     }
                 }
                 </t>

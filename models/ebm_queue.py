@@ -1279,14 +1279,42 @@ class EbmQueue(models.Model):
                 # Informal purchase: goods not physically received in Odoo, so
                 # qty_available excludes this purchase — seed from qty_available as-is.
                 base = sl.product_id.qty_available
+            elif self._stock_line_receipt_done(sl):
+                # Receipt already validated before this stock_io confirmed — e.g. imports'
+                # _write_back_to_source(import_inbox_id branch) defensively validates the
+                # picking the moment updateImportItems confirms, which in the normal flow
+                # (import_item before stock_io) runs BEFORE this code. qty_available already
+                # includes sl.qty here, so it must be backed out or the seed double-counts.
+                base = sl.product_id.qty_available - sl.qty
             else:
-                # Formal purchase/import/sale (first initialization):
-                # Receipt hasn't happened yet, so qty_available is the pre-move balance.
-                # The incoming quantity (sl.qty) will be applied when goods arrive.
+                # Formal purchase/import/sale (first initialization), receipt not yet
+                # validated: qty_available is still the pre-move balance — the incoming
+                # quantity (sl.qty) will be applied when goods arrive.
                 base = sl.product_id.qty_available
             new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
             sl.sudo().write({'rsd_qty': new_rsd, 'vsdc_confirmed': True})
+
+    @staticmethod
+    def _stock_line_receipt_done(sl):
+        """True if the physical receipt for this stock line has already been validated.
+
+        sl.picking_id itself is unreliable for this check: _enqueue_purchase_stock_io
+        creates the ebm.stock.line WITHOUT a picking_id (only ref/product/qty/sar_ty_cd/
+        move_id are set), then immediately dispatches synchronously in the same
+        transaction — picking_id only gets backfilled later, by a separate recovery
+        pass, once the timing gap has already closed. So at the exact moment this is
+        evaluated, sl.picking_id can still be empty even though the picking it will
+        eventually be linked to is already done. Resolve it via the move's own PO
+        instead, which doesn't depend on that backfill having run yet.
+        """
+        if sl.picking_id:
+            return sl.picking_id.state == 'done'
+        if sl.move_id:
+            po = sl.move_id._get_purchase_order()
+            incoming = po.picking_ids.filtered(lambda p: p.picking_type_code == 'incoming')
+            return bool(incoming) and all(p.state == 'done' for p in incoming)
+        return False
 
     def _write_status_to_source(self, status):
         if self.move_id:
