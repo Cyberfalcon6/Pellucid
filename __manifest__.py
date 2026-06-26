@@ -1,18 +1,27 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.1.18',
+    'version': '3.1.19',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
-    v3.0.3 Changes:
-    - Fixed Error 910: Walk-in (B2C) empty TIN conditionally omitted from payload
-    - Enforced 6-character padding for purchase codes (prcOrdCd)
-    - Dynamic POS Receipt Footer linked to POS Settings
-    - Real-time Stock Sync: Moved intercept to _action_done
-    - Fixed EBM PLU Report date window zero-record bug
-    - POS Receipt: Handled refund negative tax layouts natively
-    - Cleaned up hardcoded compliance metadata from public reports
+    v3.1.19 Changes:
+    - Fixed POS invoice-number counter writing to the wrong field (last_sale_rcpt_no
+      instead of last_sale_invc_no), which caused duplicate invcNo collisions with
+      RRA ("Invoice number already exists", code 924)
+    - RRA code 924 (duplicate invoice number) now treated as terminal: marked dead
+      immediately, surfaced as a clear UserError, never silently retried
+    - All backend sales invoices (not just B2B) now dispatch to RRA synchronously,
+      rolling back the confirmation on a terminal rejection (881-884, 924) while
+      still letting transient VSDC outages defer to the cron as before
+    - POS sale dispatch and its stock_io/stock_master follow-up now commit in two
+      independent transactions, so a crash between RRA confirming and the local
+      commit can't lose the record of one while keeping the other
+    - New dead-letter alert: a queue item that permanently fails posts to its
+      document's chatter and (if an EBM Alert Responsible user is configured)
+      schedules them a To-Do activity, instead of only showing up in a dashboard count
+    - POS outgoing pickings now go through the same EBM-confirmed gate as backend
+      deliveries (parity fix; confirmed no-op for the live flow)
     """,
     'author': 'iConsult Ltd',
     'depends': ['base', 'account', 'stock', 'sale_stock', 'point_of_sale', 'purchase', 'web'],
@@ -54,10 +63,17 @@
         'views/report_ebm_daily.xml',
         'wizard/ebm_plu_report_wizard_views.xml',
         'wizard/ebm_purchase_code_wizard_views.xml',
+        'wizard/ebm_invoice_number_conflict_wizard_views.xml',
         'wizard/ebm_vat_migration_wizard_views.xml',
         'views/report_ebm_plu.xml',
         'views/report_ebm_closing_stock.xml',
         'wizard/ebm_closing_stock_report_wizard_views.xml',
+        'wizard/ebm_imports_report_wizard_views.xml',
+        'views/report_ebm_imports.xml',
+        'wizard/ebm_purchases_report_wizard_views.xml',
+        'views/report_ebm_purchases.xml',
+        'wizard/ebm_sales_report_wizard_views.xml',
+        'views/report_ebm_sales.xml',
         'views/pos_config_views.xml',
         'views/purchase_order_views.xml',
         'wizard/ebm_receive_wizard_views.xml',

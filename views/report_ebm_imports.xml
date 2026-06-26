@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="paperformat_ebm_imports" model="report.paperformat">
+        <field name="name">EBM Imports Report A4</field>
+        <field name="default" eval="False"/>
+        <field name="format">A4</field>
+        <field name="orientation">Landscape</field>
+        <field name="margin_top">15</field>
+        <field name="margin_bottom">15</field>
+        <field name="margin_left">15</field>
+        <field name="margin_right">15</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
+    <record id="action_report_ebm_imports" model="ir.actions.report">
+        <field name="name">EBM Imports Report</field>
+        <field name="model">ebm.imports.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_imports_template</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_imports_template</field>
+        <field name="print_report_name">'IMPORTS_REPORT_%s' % (object.date_from.strftime('%Y%m%d'))</field>
+        <field name="binding_model_id" ref="model_ebm_imports_report_wizard"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="paperformat_ebm_imports"/>
+    </record>
+
+    <template id="report_ebm_imports_template">
+        <t t-call="web.html_container">
+            <t t-call="web.basic_layout">
+                <div class="page" style="color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 12px; padding: 0;">
+
+                    <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">Imports REPORT</h2>
+
+                    <div style="margin-bottom: 14px;">
+                        <div style="font-weight: bold; font-size: 14px;"><t t-esc="res_company.name"/></div>
+                        <div>TIN: <t t-esc="res_company.vat"/></div>
+                        <div>Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></div>
+                    </div>
+
+                    <t t-if="imports_list">
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <thead>
+                                <tr style="background-color: #BF5C2C; color: white;">
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">#</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Request Date</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Declaration Number</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Item Name</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Quantity</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Quantity Unit Code</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Supplier name</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Agent name</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Invoice Foreign Currency Amount</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Invoice Foreign Currency</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="imports_list" t-as="imp">
+                                    <tr>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp_index + 1"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['request_date']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['declaration_no']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['item_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.0f}'.format(imp['qty'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['qty_unit_cd']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['spplr_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['agnt_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.0f}'.format(imp['invc_fcur_amt'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['invc_fcur_cd']"/></td>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
+                    </t>
+                    <t t-else="">
+                        <div class="alert alert-info text-center mt-5">
+                            No import records found for this period.
+                        </div>
+                    </t>
+
+                    <div style="text-align: center; margin-top: 40px;">
+                        <div>Generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                    </div>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

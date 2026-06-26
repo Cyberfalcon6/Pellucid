@@ -36,6 +36,9 @@
                         <setting string="Enforce Purchase Code (B2B)" help="Require a valid EBM Purchase Code when confirming an invoice or POS order for a business customer.">
                             <field name="ebm_enforce_purchase_code"/>
                         </setting>
+                        <setting string="EBM Alert Responsible" help="User who gets a To-Do activity whenever an EBM submission permanently fails (exhausted retries, rejected purchase code, or duplicate invoice number). Leave empty to only post a message on the affected document.">
+                            <field name="ebm_alert_user_id"/>
+                        </setting>
                         <setting string="Use PO Flow for RRA Receipts" help="Creates a Purchase Order + Receipt when receiving RRA purchases, instead of a direct incoming shipment.">
                             <field name="ebm_use_po_flow"/>
                         </setting>

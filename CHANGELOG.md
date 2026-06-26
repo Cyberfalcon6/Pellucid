@@ -4,6 +4,145 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.19] - 2026-06-26
+
+### POS Invoice-Number Counter Fix, Terminal-Error Handling (924), Transaction Decoupling, Dead-Letter Alerts, POS Picking Gate Parity
+
+---
+
+#### 1. POS Invoice-Number Counter Wrote to the Wrong Field
+
+**Bug:** Two consecutive POS sales (with nothing else advancing the shared invcNo pool in
+between) were assigned the *same* `invcNo`. RRA accepted the first and rejected the second with
+`EBM error [924]: Invoice number already exists.` — confirmed live in production (POS queue item
+1074 sent `invcNo=360`; backend invoice `INV/2026/00179` then collided on the same `360` nine
+minutes later).
+
+**Root cause:** `pos_order.py`'s counter-assignment fallback used
+`counter = 'last_sale_rcpt_no'`. `last_sale_rcpt_no` is documented and used elsewhere as the
+**VSDC-assigned** receipt number, explicitly excluded from the `GREATEST()` pool that
+`_next_ebm_counter` uses to pick the next invoice number (see `res_company.py:_next_ebm_counter`).
+Writing to it instead of `last_sale_invc_no` meant normal POS sales never advanced the real pool —
+every call recomputed the same stale `GREATEST(...) + 1`.
+
+**Fix:** Changed the fallback to `counter = 'last_sale_invc_no'`, matching
+`account_move.py`'s equivalent branch. Verified via a rolled-back shell transaction: before the
+fix, two consecutive calls returned the same number; after, they return unique, incrementing
+numbers.
+
+**Files:** `models/pos_order.py`
+
+---
+
+#### 2. RRA Code 924 ("Invoice Number Already Exists") Was Treated as a Transient Retry
+
+**Bug:** A 924 rejection fell into the generic retry path and burned through `MAX_RETRIES`
+retrying a payload that would fail identically every time (same stale `invcNo`), eventually going
+`dead` with no clear explanation and no recovery path pointed out to the user.
+
+**Fix:** Added `'924'` to `EBM_RESPONSE_CODES` and a new `extract_duplicate_invoice_error()` in
+`vsdc_client.py`, mirroring the existing `extract_purchase_code_error()`. `_mark_failed` now marks
+a 924 rejection `dead` immediately (no wasted retries). `_dispatch_item` deliberately does **not**
+raise for this code — by the time it's dispatched, the parent document is usually already posted,
+so there's nothing left to roll back via an exception. Instead, callers check the result and offer
+interactive recovery: `account_move.action_post()` returns a new
+`ebm.invoice.number.conflict.wizard` ("Take Next Invoice Number" — releases the stale number and
+resubmits immediately) instead of leaving a silent dead queue item; POS's `write()` block
+self-heals by releasing the number and retrying the dispatch once, transparently, only raising if
+the retry also fails (POS has no backend-wizard equivalent to click through).
+
+**Files:** `vsdc_client.py`, `models/ebm_queue.py`, `models/pos_order.py`, `models/account_move.py`,
+`wizard/ebm_invoice_number_conflict_wizard.py`, `wizard/ebm_invoice_number_conflict_wizard_views.xml`
+
+---
+
+#### 3. Backend Sales Invoices Posted Regardless of a Terminal RRA Rejection
+
+**Bug:** A B2C sales invoice could post successfully in Odoo even when RRA rejected the
+submission for a deterministic, user-fixable reason (bad purchase code, duplicate invoice
+number) — the dispatch was deferred to a post-commit callback with no synchronous feedback, so
+the rejection was only visible by checking `ebm_last_error` after the fact.
+
+**Fix:** `action_post()` now always dispatches the sale synchronously
+(`queue_item._dispatch_item(raise_user_errors=True)`) instead of branching on B2B vs. B2C.
+`_dispatch_item` already encodes the right policy with no further change: it only raises for
+881-884/924 (terminal — rolls back the whole `action_post()`, including the invoice-number
+counter, since nothing has committed yet), and silently falls through to the cron for everything
+else (VSDC offline, server error) so a connectivity blip never blocks a legitimate sale. This
+generalizes the B2B-only synchronous dispatch added earlier in the same session.
+
+**Files:** `models/account_move.py`
+
+---
+
+#### 4. POS Sale and Its Stock Movements Shared One Transaction
+
+**Bug:** The POS sale's RRA call and the resulting stock_io/stock_master RRA calls ran in the
+same outer transaction (the stock calls were only `savepoint`-wrapped, not commit-isolated). A
+crash between RRA confirming one of these calls and the outer transaction's final commit would
+lose the local record of *both*, even though RRA already had it — risking a duplicate resend on
+retry.
+
+**Fix:** Added `pos.order._enqueue_synthetic_stock_postcommit()`, which schedules the
+stock_io/stock_master dispatch via `env.cr.postcommit.add(...)` on a brand-new cursor (same
+pattern as `account_move.py`'s `_schedule_postcommit_dispatch`), instead of calling
+`_enqueue_synthetic_stock_io()`/`_enqueue_synthetic_stock_refund_io()` inline. The sale's
+transaction now commits independently, immediately followed (not deferred to a cron tick) by the
+stock movement's own transaction.
+
+**Files:** `models/pos_order.py`, `models/ebm_queue.py`
+
+---
+
+#### 5. Dead Queue Items Had No Real Alert
+
+**Bug:** The queue cron's own docstring claimed "after MAX_RETRIES → status='dead' → alert
+sent," but no such alert existed — dead items were only visible via a dashboard COUNT query
+(pull, not push).
+
+**Fix:** `ebm.queue` now inherits `mail.thread`/`mail.activity.mixin`. A new `_notify_dead()`
+helper, called from every place `_mark_failed` marks an item `dead` (881-884, the new 924 branch,
+and the MAX_RETRIES branch), posts a chatter message on the queue record and the linked document
+(when one exists), and schedules a To-Do activity on `company.ebm_alert_user_id` if one is
+configured. New optional company setting **EBM Alert Responsible**.
+
+**Files:** `models/ebm_queue.py`, `models/res_company.py`, `models/res_config_settings.py`,
+`views/res_config_settings_views.xml`
+
+---
+
+#### 6. POS Pickings Were Exempt From the EBM Delivery Gate
+
+**Context (parity fix, not an observed bug):** `stock_picking.py`'s `_action_done()` already
+blocks validating a backend outgoing delivery until its invoice is RRA-confirmed. POS-linked
+pickings were explicitly exempted ("EBM is handled directly by the POS order sync"), with no
+equivalent check.
+
+**Fix:** Added the same gate for POS-linked outgoing pickings: `pos_order_id.ebm_status` must be
+`'sent'`. Verified this is a true no-op for the live flow — every `done` POS picking already
+sampled in production already has `ebm_status='sent'` on its order, because `_create_order_picking()`
+(core Odoo) always runs after `action_pos_order_paid()`'s blocking `write()` check
+(`models/pos_order.py`). Protects only a future/manual path that might validate a POS picking
+outside that sequence.
+
+**Files:** `models/stock_picking.py`
+
+---
+
+#### 7. `_syncEbmBackground` Silently Logged Genuine Rejections
+
+**Bug:** The JS background sync's `.then()` branch only `console.warn`'d when
+`ebm_status !== 'sent'` — including for a genuine `'error'` result (as opposed to the normal
+`'queued'`/`'pending'` "still waiting on the cron" case), with nothing shown to the cashier.
+
+**Fix:** Added a sticky danger notification specifically for the `'error'` case, matching the
+existing notification pattern already used for the purchase-code rejection in the `.catch()`
+branch right below it.
+
+**Files:** `static/src/js/pos_ebm.js`
+
+---
+
 ## [3.1.18] - 2026-06-22
 
 ### Purchase/Import Price Fix, rsdQty Doubling Fix, Dashboard Fetch Cursors, Report Header Cleanup

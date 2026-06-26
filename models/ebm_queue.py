@@ -35,7 +35,7 @@ import logging
 from datetime import timedelta
 from odoo import api, fields, models
 from odoo.exceptions import UserError
-from ..vsdc_client import EBM_RESPONSE_CODES, extract_purchase_code_error
+from ..vsdc_client import EBM_RESPONSE_CODES, extract_purchase_code_error, extract_duplicate_invoice_error
 
 _logger = logging.getLogger(__name__)
 
@@ -47,6 +47,7 @@ PROCESSING_TIMEOUT_MIN = 15       # orphaned 'processing' items older than this 
 
 class EbmQueue(models.Model):
     _name = 'ebm.queue'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
     _description = 'EBM Submission Queue'
     # Tie-break by id: rows enqueued in the same transaction (e.g. a sale_invoice and
     # its synthetic stock_io/stock_master) share an identical create_date because
@@ -410,9 +411,15 @@ class EbmQueue(models.Model):
         """Route one queue item to the correct VSDC method.
 
         raise_user_errors: when True (synchronous submission from a user action),
-        a terminal purchase-code rejection (881–884) is re-raised as a UserError
-        so the user sees the reason immediately, instead of being left in the
-        queue. The cron path leaves it False so it never raises at the user.
+        a terminal purchase-code rejection (881–884) is re-raised as a UserError so
+        the user sees the reason immediately, instead of being left in the queue.
+        The cron path leaves it False so it never raises at the user.
+
+        A duplicate-invoice-number rejection (924) is also terminal (marked dead by
+        _mark_failed) but deliberately does NOT raise here — callers that want an
+        interactive recovery path (account_move's "take next number" wizard, POS's
+        auto-retry) check self.last_error / self.status after this call returns
+        instead of catching an exception.
                 # Fix D-1: Guard against duplicate dispatch from concurrent cron + post-commit
                 # If already sent or processing by another worker, skip this attempt
                 if self.status in ('sent', 'processing'):
@@ -597,6 +604,29 @@ class EbmQueue(models.Model):
                 move=self.move_id if self.move_id else None,
                 pos_order=self.pos_order_id if self.pos_order_id else None,
             )
+            self._notify_dead(f'[{pc_code}] {reason}')
+            return
+
+        # Duplicate-invoice-number rejection (924) is also TERMINAL — the same stale
+        # invcNo will be rejected identically on every retry until the counter is fixed.
+        dup_code = extract_duplicate_invoice_error(error_msg)
+        if dup_code:
+            reason = EBM_RESPONSE_CODES.get(dup_code, 'Duplicate invoice number rejected by RRA')
+            self.write({
+                'status': 'dead',
+                'retry_count': new_count,
+                'last_error': f'[{dup_code}] {reason}',
+            })
+            self._write_status_to_source('error')
+            self.env['ebm.log'].sudo().create_log(
+                company=self.company_id,
+                operation=self.operation,
+                status='error',
+                message=f'[Duplicate invoice number] {self.ref} - [{dup_code}] {reason}',
+                move=self.move_id if self.move_id else None,
+                pos_order=self.pos_order_id if self.pos_order_id else None,
+            )
+            self._notify_dead(f'[{dup_code}] {reason}')
             return
 
         if new_count >= MAX_RETRIES:
@@ -615,6 +645,7 @@ class EbmQueue(models.Model):
                 pos_order=self.pos_order_id if self.pos_order_id else None,
                 stock_move=self.stock_move_id if self.stock_move_id else None, #
             )
+            self._notify_dead(error_msg)
         else:
             # Exponential back-off: 2, 4, 8, 16, 32 minutes
             backoff_minutes = 2 ** new_count
@@ -629,6 +660,44 @@ class EbmQueue(models.Model):
                 'EBM queue: item %s [%s] failed (attempt %s/%s). Retry in %s min. Error: %s',
                 self.id, self.ref, new_count, MAX_RETRIES, backoff_minutes, error_msg
             )
+
+    def _notify_dead(self, reason):
+        """Push a same-day notice that this queue item permanently failed.
+
+        Posts on the queue record itself (always supports chatter/activities,
+        unlike res.company or stock.move, and carries the retry history and
+        payload right there) — plus the linked document when one exists, for
+        visibility to whoever is already following it. Additionally schedules a
+        To-Do activity for company.ebm_alert_user_id if one is configured —
+        without it, a dead item is only visible by checking the dashboard count,
+        which is exactly the silent-divergence gap this is meant to close.
+        """
+        self.ensure_one()
+        body = (
+            f'EBM submission permanently failed ({self.operation}, ref={self.ref}): {reason}\n'
+            'This item will not be retried automatically — review and resubmit manually.'
+        )
+        try:
+            self.message_post(body=body)
+        except Exception as e:
+            _logger.warning('EBM: dead-letter chatter post failed for queue item %s: %s', self.id, e)
+        doc = self.move_id or self.pos_order_id or self.picking_id
+        if doc:
+            try:
+                doc.message_post(body=body)
+            except Exception as e:
+                _logger.warning('EBM: dead-letter document post failed for queue item %s: %s', self.id, e)
+        alert_user = self.company_id.ebm_alert_user_id
+        if alert_user:
+            try:
+                self.activity_schedule(
+                    'mail.mail_activity_data_todo',
+                    summary='EBM submission failed permanently',
+                    note=body,
+                    user_id=alert_user.id,
+                )
+            except Exception as e:
+                _logger.warning('EBM: dead-letter activity failed for queue item %s: %s', self.id, e)
 
     def _write_back_to_source(self, rcpt, final_rcpt_no=None):
         """Push EBM receipt data back to the originating Odoo document."""
@@ -773,11 +842,9 @@ class EbmQueue(models.Model):
                     if update:
                         co.write(update)
                 if self.operation == 'pos_sale':
-                    try:
-                        self.pos_order_id._enqueue_synthetic_stock_io()
-                        self.pos_order_id._enqueue_synthetic_stock_refund_io()
-                    except Exception as e:
-                        _logger.warning('EBM: synthetic POS stock IO failed for %s: %s', self.pos_order_id.name, e)
+                    # Own transaction, after this one commits — see
+                    # pos.order._enqueue_synthetic_stock_postcommit for why.
+                    self.pos_order_id._enqueue_synthetic_stock_postcommit()
         elif self.stock_move_id:
             if self.operation == 'stock_io':
                 self.stock_move_id.sudo().write({

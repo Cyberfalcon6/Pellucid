@@ -170,6 +170,27 @@
         action="action_ebm_closing_stock_report"
         sequence="40"/>
 
+    <menuitem
+        id="menu_rra_ebm_imports_report"
+        name="Generate Imports Report"
+        parent="menu_rra_ebm_reports"
+        action="action_ebm_imports_report"
+        sequence="50"/>
+
+    <menuitem
+        id="menu_rra_ebm_purchases_report"
+        name="Generate Purchases Report"
+        parent="menu_rra_ebm_reports"
+        action="action_ebm_purchases_report"
+        sequence="60"/>
+
+    <menuitem
+        id="menu_rra_ebm_sales_report"
+        name="Generate Sales Report"
+        parent="menu_rra_ebm_reports"
+        action="action_ebm_sales_report"
+        sequence="70"/>
+
     <!-- ── Configuration ─────────────────────────────────────────────────── -->
     <menuitem
         id="menu_rra_ebm_config"

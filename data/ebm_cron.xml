@@ -40,4 +40,18 @@
         <field name="priority">20</field>
     </record>
 
+    <!-- Catches POS pickings core Odoo's own _create_picking_from_pos_order_lines
+    silently failed to validate (it swallows UserError/ValidationError from
+    _action_done() with no logging). Retries only once stock is fully reserved. -->
+    <record id="ir_cron_ebm_validate_stuck_pos_pickings" model="ir.cron">
+        <field name="name">RRA EBM: Validate Stuck POS Pickings</field>
+        <field name="model_id" ref="stock.model_stock_picking"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_validate_stuck_pos_pickings()</field>
+        <field name="interval_number">15</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+        <field name="priority">15</field>
+    </record>
+
 </odoo>
