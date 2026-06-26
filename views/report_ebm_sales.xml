@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="paperformat_ebm_sales" model="report.paperformat">
+        <field name="name">EBM Sales Report A4</field>
+        <field name="default" eval="False"/>
+        <field name="format">A4</field>
+        <field name="orientation">Landscape</field>
+        <field name="margin_top">15</field>
+        <field name="margin_bottom">15</field>
+        <field name="margin_left">15</field>
+        <field name="margin_right">15</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
+    <record id="action_report_ebm_sales" model="ir.actions.report">
+        <field name="name">EBM Sales Report</field>
+        <field name="model">ebm.sales.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rra_ebm_connector.report_ebm_sales_template</field>
+        <field name="report_file">rra_ebm_connector.report_ebm_sales_template</field>
+        <field name="print_report_name">'SALES_REPORT_%s' % (object.date_from.strftime('%Y%m%d'))</field>
+        <field name="binding_model_id" ref="model_ebm_sales_report_wizard"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="paperformat_ebm_sales"/>
+    </record>
+
+    <template id="report_ebm_sales_template">
+        <t t-call="web.html_container">
+            <t t-call="web.basic_layout">
+                <div class="page" style="color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 12px; padding: 0;">
+
+                    <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">SALES REPORT</h2>
+
+                    <div style="margin-bottom: 14px;">
+                        <div style="font-weight: bold; font-size: 14px;"><t t-esc="res_company.name"/></div>
+                        <div>TIN: <t t-esc="res_company.vat"/></div>
+                        <div>Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></div>
+                    </div>
+
+                    <t t-if="sales_list">
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <thead>
+                                <tr style="background-color: #BF5C2C; color: white;">
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">#</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Buyer TIN</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Buyer Name</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Receipt Number</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Invoice Date</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Total Amount</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Items</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">VAT</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Receipt Type</th>
+                                    <th style="padding: 8px; text-align: center; font-weight: bold; border: 1px solid #BF5C2C;">Payment Method</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="sales_list" t-as="sale">
+                                    <tr>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale_index + 1"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['buyer_tin']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['buyer_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['rcpt_no']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['invoice_date']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(sale['tot_amt'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;">
+                                            <t t-foreach="sale['items']" t-as="item_line">
+                                                <div><t t-esc="item_line"/></div>
+                                            </t>
+                                        </td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(sale['vat'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['receipt_type']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['payment_method']"/></td>
+                                    </tr>
+                                </t>
+                            </tbody>
+                            <tfoot>
+                                <tr style="background-color: #f0f0f0; font-weight: bold;">
+                                    <td colspan="5" style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;">Total Sales</td>
+                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(total_amount)"/></td>
+                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"></td>
+                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(total_vat)"/></td>
+                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"></td>
+                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </t>
+                    <t t-else="">
+                        <div class="alert alert-info text-center mt-5">
+                            No sales data found for this period.
+                        </div>
+                    </t>
+
+                    <div style="text-align: center; margin-top: 40px;">
+                        <div>Generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                    </div>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

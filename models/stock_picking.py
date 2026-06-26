@@ -78,16 +78,25 @@ class StockPicking(models.Model):
     def _action_done(self):
         """Hook into the core backend validation instead of the UI button_validate.
         This ensures we capture programmatically validated stock movements (like POS orders)."""
+        # core Odoo's _create_order_picking() calls _action_done() on a freshly-created
+        # picking BEFORE writing pos_order_id onto it (the write happens after
+        # _create_picking_from_pos_order_lines returns) — so `picking.pos_order_id` is
+        # empty at the exact moment this first, real-time validation attempt runs.
+        # Detecting "this is a POS picking" via picking_type_id instead (set at creation,
+        # always available) is what makes the POS exemption below actually take effect on
+        # that first attempt, instead of silently falling through to the invoice gate and
+        # being swallowed by core Odoo's `except (UserError, ValidationError): pass`.
+        pos_picking_type_ids = self.env['pos.config'].sudo().search([]).picking_type_id.ids
         for picking in self:
             company = picking.company_id
             if not (company.ebm_enabled and company.ebm_initialized):
                 continue
+            is_pos_delivery = bool(picking.pos_order_id) or picking.picking_type_id.id in pos_picking_type_ids
 
             # RRA Spec: Sales deliveries must have invoice sent to RRA in advance
             # (Purchases/stock-in do not require RRA invoice)
-            # POS pickings are exempt — EBM is handled directly by the POS order sync.
             # Companies can opt out of this gate to decouple delivery from invoicing.
-            if (picking.picking_type_code == 'outgoing' and not picking.pos_order_id
+            if (picking.picking_type_code == 'outgoing' and not is_pos_delivery
                     and not company.ebm_allow_delivery_without_invoice):
                 # Check 1: Link to SO with confirmed invoice
                 if picking.sale_id:
@@ -113,6 +122,20 @@ class StockPicking(models.Model):
                         f'Cannot validate stock movement "{picking.name}":\n'
                         'RRA Spec requires an invoice sent to RRA BEFORE any stock in/out can be recorded.\n\n'
                         'Action: Link this picking to a Sales/Purchase Invoice that has been sent to RRA.'
+                    )
+            # Mirrors the gate above, for POS-linked outgoing pickings. In the live POS
+            # flow this is already guaranteed true (the order's 'paid' write() blocks on
+            # EBM before the picking is even created — see pos_order.py), so this is a
+            # structural parity fix, not a fix for an observed failure: it protects any
+            # future/manual path that validates a POS picking outside that sequence.
+            if (picking.picking_type_code == 'outgoing' and picking.pos_order_id
+                    and not company.ebm_allow_delivery_without_invoice):
+                if picking.pos_order_id.ebm_status != 'sent':
+                    raise UserError(
+                        f'Cannot validate delivery for POS order '
+                        f'"{picking.pos_order_id.pos_reference or picking.pos_order_id.name}": '
+                        f'it has not been confirmed sent to RRA yet (status: {picking.pos_order_id.ebm_status}).\n'
+                        'RRA Spec: the sale must be signed by VSDC before its stock movement is recorded.'
                     )
             # RRA Spec: Incoming receipts must have their vendor bill confirmed with RRA
             # before stock can be physically received — mirrors the outgoing delivery gate.
@@ -254,6 +277,37 @@ class StockPicking(models.Model):
                 except Exception as e:
                     _logger.warning('EBM: POS stock line picking link failed for %s: %s', picking.name, e)
         return res
+
+    def _cron_validate_stuck_pos_pickings(self):
+        """Catch up POS pickings that core Odoo silently failed to validate.
+
+        point_of_sale/models/stock_picking.py's _create_picking_from_pos_order_lines
+        wraps the immediate _action_done() attempt in `except (UserError,
+        ValidationError): pass` — any failure there (e.g. stock not fully
+        reservable yet at that exact moment) is dropped with no log and no error
+        shown anywhere. The picking is left reserved but never finalized, with
+        Odoo's inventory permanently out of sync with what's already been
+        reported to RRA via the synthetic stock_io. Only retries pickings whose
+        moves are now fully reserved; never raises, so a genuinely blocked
+        picking is simply retried again next run.
+        """
+        stuck = self.search([
+            ('pos_order_id', '!=', False),
+            ('state', 'not in', ('done', 'cancel')),
+        ])
+        for picking in stuck:
+            moves = picking.move_ids.filtered(lambda m: m.state not in ('done', 'cancel'))
+            if not moves or any(m.quantity < m.product_uom_qty for m in moves):
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    picking._action_done()
+                _logger.info(
+                    'EBM: cron-validated stuck POS picking %s (order %s)',
+                    picking.name, picking.pos_order_id.name,
+                )
+            except Exception as e:
+                _logger.warning('EBM: cron validation failed for POS picking %s: %s', picking.name, e)
 
     def action_send_stock_to_ebm(self):
         """Manual action to send stock IO to EBM with immediate dispatch.

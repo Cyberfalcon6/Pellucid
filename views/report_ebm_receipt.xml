@@ -692,6 +692,9 @@
                                 <t t-set="a4_vat" t-value="(sncu['vat'] or '').strip()"/>
                                 <t t-set="a4_has_tin" t-value="bool(a4_vat) and a4_vat.isdigit() and len(a4_vat) == 9 and a4_vat != '999999999'"/>
                                 <t t-if="a4_has_tin"><div>Client TIN: <t t-esc="a4_vat"/></div></t>
+                                <t t-else="">
+                                    <div>Client TIN: N/A</div>
+                                </t>
                                 <t t-if="sncu['phone']">
                                     <div>Client Tel: <t t-esc="sncu['phone']"/></div>
                                 </t>

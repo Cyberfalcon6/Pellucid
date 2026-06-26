@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ebm_invoice_number_conflict_wizard_form" model="ir.ui.view">
+        <field name="name">ebm.invoice.number.conflict.wizard.form</field>
+        <field name="model">ebm.invoice.number.conflict.wizard</field>
+        <field name="arch" type="xml">
+            <form string="EBM Invoice Number Conflict">
+                <group>
+                    <div class="alert alert-warning" role="alert">
+                        RRA rejected this invoice number — it's already on file. This usually
+                        means the EBM invoice-number counter got out of sync with another
+                        document (e.g. a POS sale). Taking the next number will resubmit
+                        immediately.
+                    </div>
+                </group>
+                <group>
+                    <field name="move_id" invisible="1"/>
+                    <field name="reason" readonly="1"/>
+                </group>
+                <footer>
+                    <button name="action_take_next_number" string="Take Next Invoice Number" type="object" class="btn-primary"/>
+                    <button special="cancel" string="Cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

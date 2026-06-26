@@ -82,10 +82,15 @@ EBM_RESPONSE_CODES = {
     '884': 'Invalid Customer TIN (does not match purchase code)',
     '900': 'Unknown Error',
     '902': 'Already Registered',
+    '924': 'Invoice number already exists.',
 }
 
 # RRA purchase-code rejections — terminal validation errors, not transient failures.
 PURCHASE_CODE_ERROR_CODES = ('881', '882', '883', '884')
+
+# RRA duplicate-invoice-number rejection — also terminal: the CIS-side counter is out
+# of sync, so retrying the same payload will fail identically every time.
+DUPLICATE_INVOICE_ERROR_CODES = ('924',)
 
 
 def extract_purchase_code_error(error_msg):
@@ -98,6 +103,18 @@ def extract_purchase_code_error(error_msg):
     if not error_msg:
         return None
     m = re.search(r'\[(88[1-4])\]', error_msg)
+    return m.group(1) if m else None
+
+
+def extract_duplicate_invoice_error(error_msg):
+    """Return the RRA duplicate-invoice-number error code ('924') in error_msg, else None.
+
+    Matches the structured '[924]' form produced by _check_result
+    ("EBM error [924]: Invoice number already exists.").
+    """
+    if not error_msg:
+        return None
+    m = re.search(r'\[(924)\]', error_msg)
     return m.group(1) if m else None
 
 

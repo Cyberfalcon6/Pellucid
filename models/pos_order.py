@@ -2,9 +2,9 @@
 import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
-from odoo import api, fields, models
+from odoo import api, fields, models, SUPERUSER_ID
 from odoo.exceptions import UserError
-from ..vsdc_client import VSDCClient, EBM_RESPONSE_CODES, extract_purchase_code_error
+from ..vsdc_client import VSDCClient, EBM_RESPONSE_CODES, extract_purchase_code_error, extract_duplicate_invoice_error
 
 _logger = logging.getLogger(__name__)
 
@@ -134,6 +134,18 @@ class PosOrder(models.Model):
             sig = (rec.ebm_rcpt_sign or '').replace('-', '')
             rec.ebm_qr_url = f"{ddmmyyyy}%23{hhmmss}%23{sdc_no}%23{rcpt_no}%23{intrl}%23{sig}"
 
+    def _ebm_operator(self):
+        """Return the human user to stamp on EBM payloads — mirrors account_move._ebm_operator.
+
+        self.env.user is OdooBot when the postcommit stock_io/stock_master dispatch
+        fires (it runs in a detached cursor with no session to inherit), so prefer
+        the order's own cashier/creator over the current env user.
+        """
+        for u in (self.user_id, self.create_uid, self.env.user):
+            if u and u.login and u.login != '__system__':
+                return u
+        return self.env.user
+
     def _check_vsdc_reachable(self):
         """Raise UserError if the VSDC is not reachable — mirrors account_move._check_vsdc_reachable."""
         company = self.company_id
@@ -250,6 +262,26 @@ class PosOrder(models.Model):
                             raise UserError(
                                 f"[{pc_code}] {reason}\n\n"
                                 "Correct the customer's purchase code and try again."
+                            )
+                        dup_code = extract_duplicate_invoice_error(err_msg or '')
+                        if dup_code:
+                            # Terminal, but almost always a one-off counter-pool race rather
+                            # than a persistent problem — release the stale number and retry
+                            # once, transparently. POS has no backend-wizard equivalent to
+                            # click through, so self-heal here instead of dead-ending the sale.
+                            order.with_context(_bypass_ebm_counter_validation=True).write({'ebm_invoice_no': 0})
+                            order._enqueue_pos_to_ebm(force=True)
+                            retry_data = order.process_ebm_sync(order.id)
+                            if retry_data.get('ebm_status') == 'sent':
+                                continue
+                            queue_item = order.ebm_queue_id
+                            err_msg = queue_item.last_error if queue_item else "Unknown Error"
+                            reason = EBM_RESPONSE_CODES.get(dup_code, 'Duplicate invoice number rejected by RRA')
+                            raise UserError(
+                                f"[{dup_code}] {reason}\n\n"
+                                "Automatic retry with a new invoice number also failed "
+                                f"({err_msg}). This sale cannot be completed until an "
+                                "administrator resolves it — contact support before retrying."
                             )
                         if 'itemClsCd' in (err_msg or ''):
                             raise UserError(
@@ -436,7 +468,7 @@ class PosOrder(models.Model):
             elif sales_ty == 'P':
                 counter = 'last_profrm_invc_no'
             else:
-                counter = 'last_sale_rcpt_no'
+                counter = 'last_sale_invc_no'
             self.ebm_invoice_no = company._next_ebm_counter(counter)
 
         # Use sums from the actual item list to ensure 100% header/line consistency
@@ -570,6 +602,41 @@ class PosOrder(models.Model):
             'ebm_tax_amt_d':   sign * _q(tax_totals['D']),
         })
 
+    def _enqueue_synthetic_stock_postcommit(self):
+        """Schedule the synthetic stock_io/stock_master dispatch on its own
+        transaction, after the pos_sale transaction has committed.
+
+        Today both run on the same cursor as the pos_sale dispatch (the stock
+        calls are only savepoint-wrapped, not commit-isolated), so a crash
+        between RRA confirming the stock call and the outer commit would lose
+        the local record of BOTH the sale and the stock move, even though RRA
+        already has them — risking a duplicate resend of both on retry.
+        Splitting them means the sale's 'sent' status is durably committed
+        before the stock call is ever attempted.
+        """
+        self.ensure_one()
+        order_id = self.id
+        registry = self.env.registry
+
+        def _dispatch(oid=order_id, reg=registry):
+            try:
+                with reg.cursor() as new_cr:
+                    order = api.Environment(new_cr, SUPERUSER_ID, {})['pos.order'].browse(oid)
+                    if not order.exists():
+                        return
+                    try:
+                        order._enqueue_synthetic_stock_io()
+                    except Exception as e:
+                        _logger.warning('EBM: synthetic POS stock IO failed for %s: %s', order.name, e)
+                    try:
+                        order._enqueue_synthetic_stock_refund_io()
+                    except Exception as e:
+                        _logger.warning('EBM: synthetic POS refund stock IO failed for %s: %s', order.name, e)
+            except Exception as e:
+                _logger.warning('EBM post-commit: POS stock dispatch failed for order %s: %s', oid, e)
+
+        self.env.cr.postcommit.add(_dispatch)
+
     def _enqueue_synthetic_stock_refund_io(self):
         """Enqueue a synthetic Incoming-Return stock_io (sarTyCd '03') for a POS refund.
 
@@ -647,10 +714,10 @@ class PosOrder(models.Model):
             'totTaxAmt': round(tot_tax, 2),
             'totAmt': round(sum(i['totAmt'] for i in item_list), 2),
             'remark': self.pos_reference or self.name or '',
-            'regrId': (self.env.user.login or 'system')[:20],
-            'regrNm': (self.env.user.name or 'System')[:20],
-            'modrId': (self.env.user.login or 'system')[:20],
-            'modrNm': (self.env.user.name or 'System')[:20],
+            'regrId': (self._ebm_operator().login or 'system')[:20],
+            'regrNm': (self._ebm_operator().name or 'System')[:20],
+            'modrId': (self._ebm_operator().login or 'system')[:20],
+            'modrNm': (self._ebm_operator().name or 'System')[:20],
             'itemList': item_list,
         }
         if cust_tin:
@@ -753,10 +820,10 @@ class PosOrder(models.Model):
             'totTaxAmt': round(tot_tax, 2),
             'totAmt': round(sum(i['totAmt'] for i in item_list), 2),
             'remark': self.pos_reference or self.name or '',
-            'regrId': (self.env.user.login or 'system')[:20],
-            'regrNm': (self.env.user.name or 'System')[:20],
-            'modrId': (self.env.user.login or 'system')[:20],
-            'modrNm': (self.env.user.name or 'System')[:20],
+            'regrId': (self._ebm_operator().login or 'system')[:20],
+            'regrNm': (self._ebm_operator().name or 'System')[:20],
+            'modrId': (self._ebm_operator().login or 'system')[:20],
+            'modrNm': (self._ebm_operator().name or 'System')[:20],
             'itemList': item_list,
         }
         if cust_tin:

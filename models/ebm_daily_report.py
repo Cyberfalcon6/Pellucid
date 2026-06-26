@@ -231,6 +231,21 @@ class EbmDailyReport(models.Model):
                 elif pmt_ty == '04': st['mobile'] += signed_amt
                 st['discount'] += sum(float(item.get('dcAmt', 0)) for item in items_list)
 
+        # CS/CR (Copy Sale/Refund) are never re-submitted to RRA — a reprint reproduces
+        # the originally-signed document as-is, it's not a new fiscal event. So there is
+        # no salesTyCd='C' queue payload to count here; the 'elif sales_ty == C' branch
+        # above will never fire. CS/CR instead counts local reprints (the 2nd+ print of
+        # an already-signed document — see account_move.action_record_ebm_print, which
+        # logs an ebm.log(operation='print') entry only from the 2nd print onward).
+        print_logs = self.env['ebm.log'].search([
+            ('company_id', '=', self.company_id.id),
+            ('operation', '=', 'print'),
+            ('create_date', '>=', self.date_from),
+            ('create_date', '<=', self.date_to),
+        ])
+        st['cs_s'] = len(print_logs.filtered(lambda log: log.receipt_type == 'CS'))
+        st['cr_s'] = len(print_logs.filtered(lambda log: log.receipt_type == 'CR'))
+
         self.write({
             'ns_count': st['ns_cnt'],
             'ns_amount': st['ns_amt'],

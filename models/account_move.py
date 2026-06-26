@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from odoo import api, fields, models, SUPERUSER_ID
 from odoo.exceptions import UserError
 from odoo.tools import html2plaintext
-from ..vsdc_client import VSDCClient
+from ..vsdc_client import VSDCClient, EBM_RESPONSE_CODES, extract_duplicate_invoice_error
 
 _CENTS = Decimal('0.01')
 
@@ -292,11 +292,28 @@ class AccountMove(models.Model):
         }
 
     def action_record_ebm_print(self):
-        """Called from QWeb reports to track thermal receipt print counts."""
+        """Called from QWeb reports to track thermal receipt print counts.
+
+        The first print of a freshly-signed document is the original receipt, not a
+        copy. Only the 2nd+ print (ebm_print_count already > 0) is logged as a local
+        Copy Sale/Refund event — for the X/Z report's CS/CR counts — via ebm.log.
+        This never resubmits anything to RRA: a reprint reproduces the originally
+        signed document as-is, it is not a new fiscal event.
+        """
         for rec in self:
             if rec.state == 'posted':
+                is_copy = rec.ebm_print_count > 0
                 # Increment count using sudo to allow background updates during report rendering
                 rec.sudo().write({'ebm_print_count': rec.ebm_print_count + 1})
+                if is_copy:
+                    self.env['ebm.log'].sudo().create_log(
+                        company=rec.company_id,
+                        operation='print',
+                        status='success',
+                        message=f'Local reprint #{rec.ebm_print_count} of {rec.name} (no RRA resubmission)',
+                        move=rec,
+                        receipt_type='CR' if rec.move_type == 'out_refund' else 'CS',
+                    )
         return True
 
     def _is_ebm_b2b_customer(self):
@@ -495,11 +512,37 @@ class AccountMove(models.Model):
                 if move.move_type in ('out_invoice', 'out_refund'):
                     queue_item = move._enqueue_to_ebm()
                     if queue_item:
-                        # Dispatch after the invoice post commits so that a failed or
-                        # rejected RRA call can never roll back the accounting entry or
-                        # cause a duplicate fiscal number (the invoice number counter rolls
-                        # back with the transaction if dispatch were inline).
-                        _schedule_postcommit_dispatch(move.env, queue_item.id)
+                        # Dispatch synchronously and wait for the response: a terminal
+                        # purchase-code rejection (881-884) raises a UserError here, which
+                        # rolls back this entire action_post() — including the journal
+                        # entry and the invoice-number counter (plain UPDATE on the same
+                        # cursor, so it reverts too, leaving no gap). The move stays in
+                        # draft, so the next Confirm click re-opens the purchase-code
+                        # wizard because the field is empty again.
+                        # Any other failure (VSDC offline, transient error) is NOT raised
+                        # by _dispatch_item — it just marks the item failed for the cron,
+                        # so a connectivity blip never blocks a legitimate sale.
+                        queue_item.write({'status': 'processing'})
+                        queue_item._dispatch_item(raise_user_errors=True)
+                        # A duplicate-invoice-number rejection (924) does NOT raise above —
+                        # by this point the move is already posted (super().action_post()
+                        # already ran), so there's nothing left to roll back. Offer an
+                        # interactive recovery instead of leaving it as a silent dead queue
+                        # item: a wizard to release the stale number and resubmit.
+                        dup_code = extract_duplicate_invoice_error(queue_item.last_error or '')
+                        if dup_code:
+                            reason = EBM_RESPONSE_CODES.get(dup_code, 'Duplicate invoice number rejected by RRA')
+                            return {
+                                'name': 'EBM Invoice Number Conflict',
+                                'type': 'ir.actions.act_window',
+                                'res_model': 'ebm.invoice.number.conflict.wizard',
+                                'view_mode': 'form',
+                                'target': 'new',
+                                'context': {
+                                    'default_move_id': move.id,
+                                    'default_reason': f'[{dup_code}] {reason}',
+                                },
+                            }
                 elif move.move_type == 'in_invoice' and move.state == 'posted':
                     move._trigger_purchase_ebm(company)
         return res

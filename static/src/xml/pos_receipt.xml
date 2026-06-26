@@ -245,6 +245,9 @@
                     <t t-if="_has_tin">
                         <div class="ebm-text-center">Client TIN: <t t-esc="_vat"/></div>
                     </t>
+                    <t t-else="">
+                        <div class="ebm-text-center">Client TIN: N/A</div>
+                    </t>
                     <t t-if="ecu.phone">
                         <div class="ebm-text-center">Client Tel:
                             <t t-esc="ecu.phone" />
@@ -510,6 +513,9 @@
                                 <t t-set="a4_vat" t-value="ecu.vat ? ecu.vat.trim() : ''"/>
                                 <t t-set="a4_has_tin" t-value="a4_vat and a4_vat.length === 9 and a4_vat !== '999999999'"/>
                                 <t t-if="a4_has_tin"><div>Client TIN: <t t-esc="a4_vat"/></div></t>
+                                <t t-else="">
+                                    <div>Client TIN: N/A</div>
+                                </t>
                                 <t t-if="ecu.phone">
                                     <div>Client Tel: <t t-esc="ecu.phone"/></div>
                                 </t>

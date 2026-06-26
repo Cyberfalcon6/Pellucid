@@ -357,6 +357,14 @@ patch(OrderPaymentValidation.prototype, {
                     order.ebm_rcpt_ty        = data.ebm_rcpt_ty;
                     order.ebm_receipt_snapshot = data.ebm_receipt_snapshot;
                     console.log("[EBM] signed. Receipt No:", data.ebm_rcpt_no);
+                } else if (data && data.ebm_status === "error") {
+                    // Genuine failure, not just "still queued for the cron" (pending/queued).
+                    // Rare in the live flow — the 'paid' write() block normally catches a
+                    // rejection before this ever runs; this is the race-correction re-dispatch
+                    // path (sales-type/refund-reason changed after payment) failing afresh.
+                    const msg = "EBM submission failed — this receipt was not signed by RRA. Contact an administrator.";
+                    this.pos.notification.add(msg, { type: "danger", sticky: true });
+                    console.warn("[EBM] process_ebm_sync non-sent status:", data);
                 } else {
                     console.warn("[EBM] process_ebm_sync non-sent status:", data);
                 }

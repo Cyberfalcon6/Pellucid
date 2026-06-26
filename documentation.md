@@ -47,6 +47,7 @@ Required Odoo modules:
   - `ebm_training_mode`
   - `ebm_default_sales_ty_cd`
   - `ebm_ask_sales_ty_before_submit`
+  - `ebm_alert_user_id` — gets a To-Do activity when a queue item permanently fails
 - VSDC health checks and heartbeat support.
 - VSDC client factory via `ResCompany._get_vsdc_client()`.
 
@@ -57,9 +58,16 @@ Required Odoo modules:
 - Submissions attempt **immediate dispatch** (`_try_dispatch_now`) in a savepoint; the cron job
   is a fallback, not the primary path.
 - Queue states include `pending`, `processing`, `sent`, `retry`, `dead`, and `cancelled`.
-- Purchase-code rejection errors (RRA codes 881–884) are **terminal**: the queue item is marked
-  `dead` immediately with no retry, and a `UserError` is raised to the user at the point of sale.
+- Purchase-code rejections (RRA codes 881–884) and duplicate-invoice-number rejections (RRA
+  code 924) are **terminal**: the queue item is marked `dead` immediately with no retry, and a
+  `UserError` is raised to the user when dispatched synchronously. Everything else (VSDC offline,
+  server error, unknown response) is treated as transient and left for the cron to retry.
 - Audit persistence is preserved by cancelling old queue entries instead of deleting them.
+- `ebm.queue` inherits `mail.thread`/`mail.activity.mixin`. Any item that goes `dead` posts a
+  chatter message (on the queue record and the linked document, when one exists) and, if the
+  company has an **EBM Alert Responsible** user configured (`ebm_alert_user_id`), schedules them
+  a To-Do activity — so a permanent failure is pushed to a human, not just visible as a dashboard
+  count someone has to go look at.
 
 ### Sales Invoice / Customer Invoice Integration
 - `account.move` is extended to support:
@@ -76,6 +84,11 @@ Required Odoo modules:
   - `ebm_invoice_no`
   - `ebm_qr_url`
 - Sales invoices can be auto-submitted to VSDC when confirmed, if enabled.
+- Dispatch is always synchronous: `action_post()` waits for RRA's response before returning. A
+  terminal rejection (881–884, 924) rolls back the entire confirmation — including the
+  invoice-number counter, since nothing has committed yet — so the user can fix the cause (e.g.
+  re-enter the purchase code) and confirm again. A transient failure (VSDC offline, server error)
+  never rolls back anything; the invoice posts and the cron retries the submission.
 - Optional prompt wizard for choosing receipt type before auto-submit: Normal / Proforma / Training.
 - Default receipt type can be configured at the company level.
 - Refunds use separate EBM refund receipt numbering and logic.
@@ -87,6 +100,24 @@ Required Odoo modules:
 - POS receipts are rendered through a custom XML receipt template in `static/src/xml/pos_receipt.xml`.
 - **Synthetic Stock IO/Master**: fired at POS order confirmation, not at session close or delivery.
   Outgoing POS pickings are suppressed to avoid double-counting.
+- **Transaction isolation:** the sale's own RRA call and the stock_io/stock_master calls it
+  triggers commit in two independent transactions (`pos.order._enqueue_synthetic_stock_postcommit`),
+  not one shared transaction. The sale's confirmation is durable before the stock movement's RRA
+  call is even attempted.
+- **Delivery gate parity:** an outgoing POS picking can only be validated once
+  `pos_order.ebm_status == 'sent'`, the same rule backend deliveries already follow
+  (see *Outgoing Delivery / Incoming Receipt Gate* below).
+
+### Outgoing Delivery / Incoming Receipt Gate
+- `stock.picking._action_done()` blocks validating an **outgoing** delivery until its sale has a
+  confirmed (`ebm_status == 'sent'`) invoice or POS order, and blocks an **incoming** receipt from
+  a formal RRA purchase/import until the matching vendor bill is posted and RRA-confirmed.
+- Company setting `ebm_allow_delivery_without_invoice` bypasses both directions of the gate, for
+  businesses that need to decouple physical delivery from invoicing.
+- For POS specifically, this gate is a no-op in the live flow by construction: `pos.order`'s
+  `write()` already blocks the 'paid' transition itself until RRA confirms the sale (see
+  *POS Integration*), and the picking is only created/validated afterward — so `ebm_status` is
+  already `'sent'` by the time the picking reaches this check.
 
 ### Stock Availability Validation
 - Sales invoices and POS receipts validate product availability before posting/confirmation.
@@ -438,6 +469,23 @@ Other assets:
 - **Global TIN check** (`res.partner.check_tin_with_rra`): ready for per-TIN RRA endpoint.
 - **POS receipt layout**: SDC labels/values aligned; RECEIPT NUMBER on one line; email word-break.
 
+### New features added in v3.1.19
+- **POS invoice-number counter fix**: stopped writing to `last_sale_rcpt_no` (VSDC-assigned,
+  excluded from the counter pool) instead of `last_sale_invc_no` — root cause of duplicate
+  `invcNo` collisions between consecutive POS sales.
+- **RRA code 924 (duplicate invoice number) is now terminal**: marked `dead` immediately, clear
+  `UserError` pointing at the existing "Release EBM Invoice Number" recovery action, instead of
+  burning through retries on a payload that will fail identically every time.
+- **All backend sales invoices dispatch synchronously**: the rollback-on-terminal-rejection
+  treatment previously limited to B2B purchase codes now applies to every sales invoice.
+- **POS sale and stock movement dispatch decoupled**: now two independently-committing
+  transactions instead of one, closing a window where a crash could lose the local record of a
+  remote success.
+- **Dead-letter notifications**: a permanently failed queue item now posts to its document's
+  chatter and (optionally) schedules a To-Do for a configured **EBM Alert Responsible** user.
+- **POS picking delivery gate parity**: POS-linked outgoing pickings now respect the same
+  EBM-confirmed gate backend deliveries already had.
+
 ## Troubleshooting
 
 ### Common issues
@@ -447,6 +495,11 @@ Other assets:
   - The notice endpoint returned malformed JSON; inspect raw payload in `ebm.notice` records.
 - `Insufficient stock`:
   - Verify product `qty_available` and inventory rules before posting.
+- `[924] Invoice number already exists.`:
+  - The EBM invoice-number counter is out of sync with RRA (usually two documents computed the
+    same `invcNo`). Use **Release EBM Invoice Number** on the affected invoice, then post/send
+    again to claim a fresh number. If this recurs, check whether something is writing to a
+    counter field directly instead of through `_next_ebm_counter`.
 
 ### Monitoring
 - Use the EBM dashboard to inspect queue statuses and recent logs.

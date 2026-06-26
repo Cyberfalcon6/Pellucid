@@ -14,6 +14,11 @@ class ResConfigSettings(models.TransientModel):
     ebm_auto_submit_purchases = fields.Boolean(related='company_id.ebm_auto_submit_purchases', readonly=False)
     ebm_auto_submit_stock = fields.Boolean(related='company_id.ebm_auto_submit_stock', readonly=False)
     ebm_allow_delivery_without_invoice = fields.Boolean(related='company_id.ebm_allow_delivery_without_invoice', readonly=False)
+    ebm_alert_user_id = fields.Many2one(
+        related='company_id.ebm_alert_user_id',
+        readonly=False,
+        string='EBM Alert Responsible',
+    )
     ebm_enforce_purchase_code = fields.Boolean(related='company_id.ebm_enforce_purchase_code', readonly=False)
     ebm_use_po_flow = fields.Boolean(related='company_id.ebm_use_po_flow', readonly=False)
     ebm_auto_confirm_purchases = fields.Boolean(related='company_id.ebm_auto_confirm_purchases', readonly=False)

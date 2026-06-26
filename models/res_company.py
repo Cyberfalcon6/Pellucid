@@ -62,6 +62,12 @@ class ResCompany(models.Model):
              'has not yet been confirmed to RRA. Leave off to require the invoice (which reports '
              'the stock to RRA) before the goods physically leave.',
     )
+    ebm_alert_user_id = fields.Many2one(
+        'res.users', string='EBM Alert Responsible',
+        help='Gets a To-Do activity whenever an EBM submission permanently fails '
+             '(exhausted retries, a rejected purchase code, or a duplicate invoice '
+             'number). Leave empty to only post a message on the affected document.',
+    )
     ebm_tin = fields.Char(
         string='TIN',
         help='Taxpayer Identification Number registered with RRA.',
