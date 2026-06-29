@@ -4,6 +4,12 @@
     padding: 24px;
     max-width: 1200px;
     margin: 0 auto;
+    /* ir.actions.client mounts this component with the core .o_action class merged
+       onto this very element (no separate .o_content scroll wrapper like views get),
+       and .o_action sets overflow:hidden — without this override, anything taller
+       than the viewport (e.g. the cursor table) is clipped with no scrollbar. */
+    height: 100%;
+    overflow-y: auto;
 }
 
 /* Loading */

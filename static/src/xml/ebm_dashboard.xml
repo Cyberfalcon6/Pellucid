@@ -138,6 +138,13 @@
                         </tr>
                     </thead>
                     <tbody>
+                        <t t-if="state.companies.length === 0">
+                            <tr>
+                                <td colspan="5" class="o_ebm_empty">
+                                    No EBM-enabled companies found.
+                                </td>
+                            </tr>
+                        </t>
                         <t t-foreach="state.companies" t-as="co" t-key="co.id">
                             <tr>
                                 <td class="o_ebm_company_name"><t t-esc="co.name"/></td>
@@ -147,19 +154,19 @@
                                 <td style="white-space:nowrap;">
                                     <button class="btn btn-sm btn-primary me-1"
                                             t-att-disabled="isFetching(co.id, 'purchases')"
-                                            t-on-click="() => triggerFetch(co.id, 'purchases')">
+                                            t-on-click="() => this.triggerFetch(co.id, 'purchases')">
                                         <i t-attf-class="fa {{isFetching(co.id, 'purchases') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
                                         Purchases
                                     </button>
                                     <button class="btn btn-sm btn-secondary me-1"
                                             t-att-disabled="isFetching(co.id, 'imports')"
-                                            t-on-click="() => triggerFetch(co.id, 'imports')">
+                                            t-on-click="() => this.triggerFetch(co.id, 'imports')">
                                         <i t-attf-class="fa {{isFetching(co.id, 'imports') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
                                         Imports
                                     </button>
                                     <button class="btn btn-sm btn-secondary"
                                             t-att-disabled="isFetching(co.id, 'notices')"
-                                            t-on-click="() => triggerFetch(co.id, 'notices')">
+                                            t-on-click="() => this.triggerFetch(co.id, 'notices')">
                                         <i t-attf-class="fa {{isFetching(co.id, 'notices') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
                                         Notices
                                     </button>
@@ -261,7 +268,7 @@
                     </thead>
                     <tbody>
                         <t t-foreach="state.stock.diverged" t-as="row" t-key="row.id">
-                            <tr t-on-click="() => openDivergedProduct(row.id)" style="cursor:pointer">
+                            <tr t-on-click="() => this.openDivergedProduct(row.id)" style="cursor:pointer">
                                 <td><t t-esc="row.name"/></td>
                                 <td class="o_ebm_num"><t t-esc="row.ebm_qty"/></td>
                                 <td class="o_ebm_num"><t t-esc="row.actual_qty"/></td>

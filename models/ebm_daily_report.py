@@ -1,10 +1,21 @@
 # -*- coding: utf-8 -*-
 import logging
+import pytz
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 from datetime import timedelta
 
 _logger = logging.getLogger(__name__)
+_RW_TZ = pytz.timezone('Africa/Kigali')
+
+# RRA pmtTyCd → report bucket. Real codes (mirrors PAYMENT_METHODS in account_move.py):
+# 01=CASH, 02=CREDIT, 03=CASH/CREDIT, 04=BANK CHECK, 05=CARD, 06=MOBILE MONEY, 07=OTHER.
+# Credit/cash-credit/other have no dedicated report column — they fold into Cash.
+_PMT_BUCKET = {'04': 'bank', '05': 'card', '06': 'mobile'}
+
+
+def _pmt_bucket(pmt_ty_cd):
+    return _PMT_BUCKET.get(pmt_ty_cd, 'cash')
 
 
 class EbmDailyReport(models.Model):
@@ -116,7 +127,21 @@ class EbmDailyReport(models.Model):
             res['date_from'] = last_z.date_to
         else:
             res['date_from'] = fields.Datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-            
+
+        # Z report closes out the full business day — default 'To' straight to
+        # end-of-day so closing the day doesn't require fighting the datetime
+        # picker's time input. X report keeps the field's own default (now),
+        # since it's a snapshot of sales as of this moment, not a day-end close.
+        # Datetime fields are stored/returned as naive UTC — setting hour=23
+        # directly on that UTC value would land at 23:59:59 UTC, which renders
+        # as 01:59:59 the next day once the browser shows it in Kigali time
+        # (UTC+2). Compute end-of-day in Kigali local time first, then convert
+        # back to UTC for storage.
+        if self._context.get('default_report_type') == 'Z':
+            now_local = pytz.utc.localize(fields.Datetime.now()).astimezone(_RW_TZ)
+            eod_local = now_local.replace(hour=23, minute=59, second=59, microsecond=0)
+            res['date_to'] = eod_local.astimezone(pytz.utc).replace(tzinfo=None)
+
         res['opening_deposit'] = company.ebm_opening_deposit
         return res
 
@@ -157,12 +182,12 @@ class EbmDailyReport(models.Model):
             'cash': 0.0, 'card': 0.0, 'mobile': 0.0, 'bank': 0.0,
             # Split counts for CS/CR and TS/TR
             'cs_s': 0, 'cr_s': 0, 'ts_s': 0, 'tr_s': 0,
-            # Per-payment NS/NR gross amounts (01=Cash, 02=Bank, 03=Card, 04=Mobile)
-            'pns': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
-            'pnr': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
+            # Per-payment NS/NR gross amounts, bucketed via _pmt_bucket()
+            'pns': {'cash': 0.0, 'bank': 0.0, 'card': 0.0, 'mobile': 0.0},
+            'pnr': {'cash': 0.0, 'bank': 0.0, 'card': 0.0, 'mobile': 0.0},
             # Per-payment NS/NR tax amounts
-            'tns': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
-            'tnr': {'01': 0.0, '02': 0.0, '03': 0.0, '04': 0.0},
+            'tns': {'cash': 0.0, 'bank': 0.0, 'card': 0.0, 'mobile': 0.0},
+            'tnr': {'cash': 0.0, 'bank': 0.0, 'card': 0.0, 'mobile': 0.0},
         }
 
         import json
@@ -173,9 +198,7 @@ class EbmDailyReport(models.Model):
 
             sales_ty = payload.get('salesTyCd', 'N')
             rcpt_ty = payload.get('rcptTyCd', 'S')
-            pmt_ty = payload.get('pmtTyCd', '01')
-            if pmt_ty not in ('01', '02', '03', '04'):
-                pmt_ty = '01'
+            pmt_bucket = _pmt_bucket(payload.get('pmtTyCd', '01'))
 
             tot_amt = float(payload.get('totAmt', 0))
             items_list = payload.get('itemList', [])
@@ -186,18 +209,18 @@ class EbmDailyReport(models.Model):
                     st['ns_cnt'] += 1
                     st['ns_amt'] += tot_amt
                     # Payment NS breakdown
-                    st['pns'][pmt_ty] += tot_amt
+                    st['pns'][pmt_bucket] += tot_amt
                     tot_tax = (float(payload.get('taxAmtA', 0)) + float(payload.get('taxAmtB', 0))
                                + float(payload.get('taxAmtC', 0)) + float(payload.get('taxAmtD', 0)))
-                    st['tns'][pmt_ty] += tot_tax
+                    st['tns'][pmt_bucket] += tot_tax
                 elif rcpt_ty == 'R':
                     st['nr_cnt'] += 1
                     st['nr_amt'] += tot_amt
                     # Payment NR breakdown
-                    st['pnr'][pmt_ty] += tot_amt
+                    st['pnr'][pmt_bucket] += tot_amt
                     tot_tax = (float(payload.get('taxAmtA', 0)) + float(payload.get('taxAmtB', 0))
                                + float(payload.get('taxAmtC', 0)) + float(payload.get('taxAmtD', 0)))
-                    st['tnr'][pmt_ty] += tot_tax
+                    st['tnr'][pmt_bucket] += tot_tax
             elif sales_ty == 'C':
                 st['cs_cnt'] += 1
                 st['cs_amt'] += tot_amt
@@ -224,11 +247,7 @@ class EbmDailyReport(models.Model):
                 st['tx_c'] += float(payload.get('taxblAmtC', 0)) * sign
                 st['tx_d'] += float(payload.get('taxblAmtD', 0)) * sign
                 st['tx_amt_b'] += float(payload.get('taxAmtB', 0)) * sign
-                signed_amt = tot_amt * sign
-                if pmt_ty == '01': st['cash'] += signed_amt
-                elif pmt_ty == '02': st['bank'] += signed_amt
-                elif pmt_ty == '03': st['card'] += signed_amt
-                elif pmt_ty == '04': st['mobile'] += signed_amt
+                st[pmt_bucket] += tot_amt * sign
                 st['discount'] += sum(float(item.get('dcAmt', 0)) for item in items_list)
 
         # CS/CR (Copy Sale/Refund) are never re-submitted to RRA — a reprint reproduces
@@ -274,23 +293,23 @@ class EbmDailyReport(models.Model):
             'pmt_mobile': st['mobile'],
             'pmt_bank': st['bank'],
             # Payment NS/NR split
-            'pmt_cash_ns': st['pns']['01'],
-            'pmt_cash_nr': st['pnr']['01'],
-            'pmt_card_ns': st['pns']['03'],
-            'pmt_card_nr': st['pnr']['03'],
-            'pmt_mobile_ns': st['pns']['04'],
-            'pmt_mobile_nr': st['pnr']['04'],
-            'pmt_bank_ns': st['pns']['02'],
-            'pmt_bank_nr': st['pnr']['02'],
+            'pmt_cash_ns': st['pns']['cash'],
+            'pmt_cash_nr': st['pnr']['cash'],
+            'pmt_card_ns': st['pns']['card'],
+            'pmt_card_nr': st['pnr']['card'],
+            'pmt_mobile_ns': st['pns']['mobile'],
+            'pmt_mobile_nr': st['pnr']['mobile'],
+            'pmt_bank_ns': st['pns']['bank'],
+            'pmt_bank_nr': st['pnr']['bank'],
             # Tax per payment NS/NR split
-            'tax_cash_ns': st['tns']['01'],
-            'tax_cash_nr': st['tnr']['01'],
-            'tax_card_ns': st['tns']['03'],
-            'tax_card_nr': st['tnr']['03'],
-            'tax_mobile_ns': st['tns']['04'],
-            'tax_mobile_nr': st['tnr']['04'],
-            'tax_bank_ns': st['tns']['02'],
-            'tax_bank_nr': st['tnr']['02'],
+            'tax_cash_ns': st['tns']['cash'],
+            'tax_cash_nr': st['tnr']['cash'],
+            'tax_card_ns': st['tns']['card'],
+            'tax_card_nr': st['tnr']['card'],
+            'tax_mobile_ns': st['tns']['mobile'],
+            'tax_mobile_nr': st['tnr']['mobile'],
+            'tax_bank_ns': st['tns']['bank'],
+            'tax_bank_nr': st['tnr']['bank'],
         })
         
         if self.report_type == 'Z':
