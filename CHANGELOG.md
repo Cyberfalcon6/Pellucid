@@ -4,6 +4,97 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.20] - 2026-06-26
+
+### Import/Purchase Shadow-Qty Doubling Fix, POS A4 Receipt Layout Fix, POS Receipt Font, Report Font Sizes
+
+---
+
+#### 1. `ebm_rsd_qty` Doubled on Imports (and Potentially Purchases) — Second Root Cause
+
+**Bug:** Confirming an import (`updateImportItems` → `saveStockItems`) reported exactly double
+the actual received quantity to RRA's `saveStockMaster` (e.g. 28000 units received, `rsdQty: 56000`
+sent). This is a *second*, different root cause from the `rsdQty` doubling fixed in v3.1.18 —
+that fix addressed an eager double-write; this one is a read-timing race in the seed formula
+itself, only reachable via real imports (not exercised by the v3.1.18 fix's test coverage).
+
+**Root cause:** `_write_back_to_source`'s `import_inbox_id` branch defensively validates the
+receipt picking the moment `updateImportItems` confirms ("in case stock_io already confirmed
+first") — which, in the normal flow, runs *before* the separate `stock_io` queue item's
+`_update_ebm_shadow_qty()` seed read. The seed formula's fallback branch assumed "receipt not yet
+validated, qty_available is the pre-move balance" and used `qty_available` as-is without backing
+out the quantity — double-counting it.
+
+**First fix attempt (insufficient):** added a check for `sl.picking_id.state == 'done'` to detect
+this case. Didn't work: `_enqueue_purchase_stock_io` creates the `ebm.stock.line` *without* a
+`picking_id` (only `ref`/`product_id`/`qty`/`sar_ty_cd`/`move_id` are set), then dispatches
+synchronously two lines later in the same transaction — `picking_id` is only backfilled afterward
+by a separate recovery pass. At the exact moment the seed code runs, `sl.picking_id` is still
+empty, so the check silently fell through to the old buggy branch.
+
+**Actual fix:** added `EbmQueue._stock_line_receipt_done(sl)`, which checks `sl.picking_id` first
+but falls back to resolving the picking via `sl.move_id._get_purchase_order().picking_ids`
+directly when `picking_id` isn't populated yet — this doesn't depend on the backfill having run.
+Verified by replaying the exact original conditions (`picking_id` forced empty) in a rolled-back
+transaction before deploying, and again live against a fresh test import after restart.
+
+**Data remediation:** three products affected during testing (Ball Pen, Rooftop Bulb, PORODO Kit)
+had `ebm_rsd_qty` corrected to match physical `qty_available`, with a fresh `saveStockMaster`
+resent and accepted by RRA for each.
+
+**Files:** `models/ebm_queue.py`
+
+---
+
+#### 2. POS A4 Receipt Layout — Root Cause Found After Several Prior Sessions
+
+**Bug:** Printing a POS receipt at A4 paper size produced a badly broken layout — table columns
+cut off mid-word, content overflowing the page, spilling onto a second page. Several earlier
+sessions attempted to fix this by adjusting this addon's own `@media print` CSS on `.pos-receipt`
+and its ancestor containers, without success.
+
+**Root cause:** the actual print path renders `OrderReceipt` into an offscreen
+`.render-container` (via Odoo core's `render_service.js`), not into the live `.pos-content`/
+`.receipt-screen` DOM that every prior fix targeted — those classes don't even exist in this
+print path. Inside the real container, core Odoo's `receipt_screen.scss` hardcodes
+`.render-container .pos-receipt { width: 266px !important; }` (sized for an 80mm thermal
+receipt). That selector (2 classes) has higher CSS specificity than this addon's existing
+override (`.pos-receipt`, 1 class) — `!important` doesn't break specificity ties, so core's
+266px always won regardless of what value was set here.
+
+**Fix:** added `html .render-container .pos-receipt { width: 190mm !important; ... }` inside the
+existing A4-only `@media print` block, matching (and slightly exceeding, for a safety margin)
+core's selector specificity. 190mm = 210mm A4 width minus the 10mm `@page` margins already
+declared on each side.
+
+**Files:** `static/src/xml/pos_receipt.xml`
+
+---
+
+#### 3. POS Receipt Font Switched to Match Backend Invoice
+
+Changed `.pos-receipt`'s base font from `'Courier New', Courier, monospace` to
+`Arial, sans-serif`, matching `report_ebm_receipt.xml`'s backend invoice/receipt font exactly.
+Applies to both the 58mm and 80mm thermal layouts (A4 already used Arial via its own print
+override). Confirmed the receipt's column alignment uses CSS flexbox
+(`justify-content: space-between`), not monospace character-width spacing, so this doesn't
+affect layout.
+
+**Files:** `static/src/xml/pos_receipt.xml`
+
+---
+
+#### 4. Report Font Sizes Nudged Up
+
+Bumped body/table text by 1px across the X/Z daily report, PLU report, and the Imports/
+Purchases/Sales reports (e.g. 12px→13px, 13px→14px), keeping each report's internal size
+hierarchy (titles larger than body, nested tables smaller) proportionally consistent.
+
+**Files:** `views/report_ebm_daily.xml`, `views/report_ebm_plu.xml`,
+`views/report_ebm_imports.xml`, `views/report_ebm_purchases.xml`, `views/report_ebm_sales.xml`
+
+---
+
 ## [3.1.19] - 2026-06-26
 
 ### POS Invoice-Number Counter Fix, Terminal-Error Handling (924), Transaction Decoupling, Dead-Letter Alerts, POS Picking Gate Parity

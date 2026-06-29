@@ -107,6 +107,12 @@ Required Odoo modules:
 - **Delivery gate parity:** an outgoing POS picking can only be validated once
   `pos_order.ebm_status == 'sent'`, the same rule backend deliveries already follow
   (see *Outgoing Delivery / Incoming Receipt Gate* below).
+- **Visual parity with the backend invoice:** `.pos-receipt` uses Arial (was Courier New
+  monospace). The A4-print override (`html .render-container .pos-receipt { width: 190mm
+  !important; ... }`) matches core Odoo's own `.render-container .pos-receipt` selector depth —
+  core's receipt screen stylesheet pins the receipt to 266px with the same specificity, so a
+  lower-specificity override (e.g. a bare `.pos-receipt` rule) can never win regardless of
+  `!important`.
 
 ### Outgoing Delivery / Incoming Receipt Gate
 - `stock.picking._action_done()` blocks validating an **outgoing** delivery until its sale has a
@@ -186,6 +192,12 @@ Required Odoo modules:
 - Updated only inside the PostgreSQL advisory lock, after VSDC confirms each `stock_io` queue item,
   via `_update_ebm_shadow_qty()` on `ebm.queue`. That method also sets `ebm_rsd_initialized = True`
   on first write.
+- For a never-before-seeded product, the seed formula needs to know whether the receipt picking
+  has *already* been validated by the time it reads `qty_available` (to decide whether to back the
+  quantity out of the base). It resolves this via `_stock_line_receipt_done(sl)`: use
+  `sl.picking_id.state` if set, otherwise fall back to `sl.move_id._get_purchase_order().picking_ids`
+  — because `ebm.stock.line.picking_id` is created empty and only backfilled by a later recovery
+  pass, so it's reliably empty for a fresh import at the exact moment the seed runs.
 - `_enqueue_stock_master_for_invoice` and `_enqueue_stock_master_for_pos` check
   `ebm_rsd_initialized` to decide whether to use the shadow value or fall back to `qty_available`.
 - `_enqueue_stock_master_for_picking` continues to use `product.qty_available` — correct, because
@@ -485,6 +497,20 @@ Other assets:
   chatter and (optionally) schedules a To-Do for a configured **EBM Alert Responsible** user.
 - **POS picking delivery gate parity**: POS-linked outgoing pickings now respect the same
   EBM-confirmed gate backend deliveries already had.
+
+### New features added in v3.1.20
+- **Import/purchase shadow-qty doubling fix (second root cause)**: the first-time seed in
+  `_update_ebm_shadow_qty()` could double-count `ebm_rsd_qty` on a fresh import because
+  `ebm.stock.line.picking_id` is empty at the moment the seed runs (only backfilled later) and the
+  receipt picking can already be validated by then. Added `_stock_line_receipt_done()`, which
+  resolves the picking through the move's own purchase order when `picking_id` isn't set yet.
+- **POS receipt font switched to Arial**, matching the backend invoice/receipt (was Courier New
+  monospace).
+- **POS A4 receipt layout fixed** after several prior attempts: core Odoo's own print stylesheet
+  pins `.render-container .pos-receipt` to 266px with higher CSS specificity than this addon's
+  previous override, so no width value could take effect regardless of `!important`. Fixed with a
+  selector matching the same specificity.
+- **Report font sizes nudged up** across the X/Z, PLU, Imports, Purchases, and Sales reports.
 
 ## Troubleshooting
 

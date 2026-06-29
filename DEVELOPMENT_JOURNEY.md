@@ -1588,6 +1588,40 @@ backend outgoing delivery; POS-linked pickings were explicitly exempted with no 
 
 ---
 
+### Problem: `ebm_rsd_qty` Doubled on Imports — a Second, Different Doubling Bug
+
+**When:** Confirming an import (`updateImportItems` → `saveStockItems`), specifically on the
+first-time shadow-qty initialization for a product never imported/purchased before.
+
+**Symptom:** `saveStockMaster` reported exactly double the actual received quantity (28000
+units received → `rsdQty: 56000` sent). This looks identical to the `rsdQty` doubling fixed in
+v3.1.18 (Decision 42) but is a *different* bug — that one was an eager double-write; this one is
+a read-timing race in the seed formula's fallback branch, only reachable through a real import,
+not the test data that validated the earlier fix.
+
+**Root cause:** `_write_back_to_source`'s `import_inbox_id` branch defensively validates the
+receipt picking the moment `updateImportItems` confirms ("in case stock_io already confirmed
+first") — which, in the normal flow (import_item before stock_io, per spec), runs *before* the
+separate `stock_io` queue item's own `_update_ebm_shadow_qty()` seed read. The seed formula's
+`else` branch assumed "receipt hasn't happened yet, qty_available is the pre-move balance" and
+used `qty_available` directly without backing the quantity out — double-counting it once the
+picking is already validated by the time the seed reads it.
+
+**First attempted fix (didn't work):** checked `sl.picking_id.state == 'done'` to detect this
+case. `_enqueue_purchase_stock_io` creates the `ebm.stock.line` *without* a `picking_id` (only
+`ref`/`product_id`/`qty`/`sar_ty_cd`/`move_id` are set at creation), then calls
+`queue_item._try_dispatch_now()` two lines later in the *same transaction* — `picking_id` is only
+backfilled afterward by a separate recovery pass. So at the exact moment the seed code ran,
+`sl.picking_id` was still empty, and the check silently fell through to the old buggy branch.
+Verified this empirically by simulating the true original state (`picking_id` forced empty) in a
+rolled-back replay — it reproduced the doubled value even with the "fixed" code in place.
+
+**Actual fix:** See Decision 50.
+
+**Files:** `models/ebm_queue.py`
+
+---
+
 ## SECTION 4: WIRED BUT NOT YET ACTIVE
 
 ### Per-TIN RRA Lookup
@@ -1688,6 +1722,20 @@ future cleanup once 3.1.0 has been stable for several weeks.
 18. **A queue item going `dead` must call `_notify_dead()`.** Never add a new "mark dead" branch
     to `_mark_failed` without it — a permanently failed submission is a compliance divergence
     between Odoo and RRA, not just a row to leave for someone to notice on the dashboard.
+
+19. **Never assume `ebm.stock.line.picking_id` is populated at the moment a queue item
+    dispatches.** It's set by `_enqueue_purchase_stock_io` without a `picking_id`, and only
+    backfilled by a later recovery pass — dispatch can (and for fresh imports, does) happen
+    before that backfill runs. To resolve the receipt picking reliably, go through
+    `sl.move_id._get_purchase_order().picking_ids` instead of trusting the field directly (see
+    Decision 50).
+
+20. **A CSS override of a core Odoo style must match or exceed the core selector's
+    specificity, not just add `!important`.** When two rules both have `!important`, the more
+    specific selector wins regardless of source order or how many `!important`s are stacked.
+    Before overriding a core style, find the actual selector core uses (inspect the real
+    render target — POS receipts print through an offscreen `render_service.js` container, not
+    the live screen DOM) and write a selector at least as specific (see Decision 51).
 
 ---
 
@@ -2186,4 +2234,71 @@ code path, not a fix for an observed failure.
 
 ---
 
-*Last updated: 2026-06-26 — v3.1.19*
+### Decision 50: Resolve the Receipt Picking via the Move's Purchase Order, Not `ebm.stock.line.picking_id`
+
+**Context:** The seed formula in `_update_ebm_shadow_qty()` (Decision 43) needs to know
+whether the receipt picking has *already* been validated at the moment it reads
+`qty_available`, to decide whether to back the quantity out of the base. The first attempt
+checked `sl.picking_id.state == 'done'`. This passed every replay run against existing
+production data, because by the time anyone re-tested, the backfill pass had already
+populated `picking_id` on those rows. It still doubled `rsdQty` on the next *new* import
+(PORODO Kit), because `_enqueue_purchase_stock_io` creates the `ebm.stock.line` with only
+`ref`/`product_id`/`qty`/`sar_ty_cd`/`move_id` set — no `picking_id` — and dispatches it via
+`_try_dispatch_now()` two lines later in the *same* transaction. `picking_id` is only filled
+in afterward by a separate recovery pass. So at the exact instant the seed code needs the
+answer, `sl.picking_id` is reliably empty for every fresh import, and the check silently fell
+through to the wrong branch every time.
+
+**Decision:** Added `_stock_line_receipt_done(sl)` (static helper on `ebm.queue`): if
+`sl.picking_id` is set, use its `state` as before (cheap path, still correct once backfilled).
+If it's empty, resolve the picking through `sl.move_id._get_purchase_order().picking_ids`
+(incoming type) instead — the PO link exists from the moment the stock line is created, so
+this path doesn't depend on a backfill that hasn't run yet.
+
+**Verification:** Reproduced the bug first — forced `picking_id` empty in a rolled-back shell
+replay against the real PORODO Kit data and confirmed the old code still doubled (56000
+instead of 28000). Applied the fix in the same rolled-back session and confirmed it produced
+28000. Then verified live in production after a restart: a fresh import of the same product
+landed `ebm_rsd_qty = 28000`, `rsdQty: 28000` accepted by RRA.
+
+**General lesson:** Don't trust a field name like `picking_id` to mean "populated as of this
+line's creation" just because it's set elsewhere in the model — check the actual write order
+within the same enqueue method, not just whether the field exists on the model.
+
+**Files:** `models/ebm_queue.py` (`_update_ebm_shadow_qty`, `_stock_line_receipt_done`)
+
+---
+
+### Decision 51: POS Receipt Visual Parity — A4 Print Width and Font Family
+
+**Context:** Two cosmetic gaps between the POS receipt and the backend invoice/receipt,
+the first of which had survived several prior fix attempts:
+
+1. **A4 print width clipped to thermal size.** The POS A4 template already set
+   `.pos-receipt { width: 210mm }` (Decision 39) and printed through a working `@page` rule,
+   but rendered at thermal width anyway. Traced the actual print DOM (not the live
+   `.pos-content` screen, which is a red herring): `printer_service.js` renders into an
+   offscreen `render_service.js` container (`.render-container-parent` / `.render-container`),
+   and core Odoo's own `point_of_sale/.../receipt_screen.scss` sets
+   `.render-container .pos-receipt { width: 266px !important; }` — a 2-class selector. The
+   addon's override was `.pos-receipt { width: 210mm !important; }` — 1 class. CSS resolves
+   `!important` ties by specificity, not stylesheet load order, so core's rule always won
+   regardless of the value or how many `!important`s were piled on the addon's side. This is
+   why prior sessions aimed at the same bug failed — they kept changing the *value*, never the
+   *selector specificity*.
+2. **Font mismatch.** POS receipts rendered in `'Courier New', Courier, monospace`; the
+   backend invoice/receipt uses Arial. No technical reason for the difference — just drift.
+
+**Decision:**
+- Added `html .render-container .pos-receipt { width: 190mm !important; max-width: none
+  !important; font-size: 13px !important; }` inside the existing A4-only `@media print` block
+  — matching core's selector depth (2 classes plus a tag) so the addon's rule wins the
+  specificity comparison outright instead of relying on source order.
+- Changed `.pos-receipt`'s base `font-family` from the monospace stack to `Arial, sans-serif`,
+  matching the backend invoice.
+
+**Files:** `static/src/xml/pos_receipt.xml`
+
+---
+
+*Last updated: 2026-06-26 — v3.1.20*
