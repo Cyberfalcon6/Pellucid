@@ -240,7 +240,30 @@ class PosOrder(models.Model):
             for order in self:
                 if order.company_id.ebm_enabled and order.company_id.ebm_initialized:
                     order._check_ebm_stock_availability()
+
+        # Core POS increments nb_print on every successful receipt print (see
+        # PosStore.printReceipt in point_of_sale). Snapshot the pre-write counts so we
+        # can tell a genuine reprint (count went up) from an unrelated write that just
+        # happens to include nb_print.
+        old_print_counts = {order.id: order.nb_print for order in self} if 'nb_print' in vals else {}
+
         res = super().write(vals)
+
+        if 'nb_print' in vals:
+            for order in self:
+                if order.nb_print > old_print_counts.get(order.id, 0) and order.nb_print > 1 and order.ebm_status == 'sent':
+                    # 1st print is the original receipt (NS/NR); the 2nd+ is a local
+                    # reprint — log it as a Copy Sale/Refund for the X/Z report's CS/CR
+                    # counts. This never resubmits anything to RRA.
+                    self.env['ebm.log'].sudo().create_log(
+                        company=order.company_id,
+                        operation='print',
+                        status='success',
+                        message=f'Local reprint #{order.nb_print} of {order.pos_reference or order.name} (no RRA resubmission)',
+                        pos_order=order,
+                        receipt_type='CR' if order.amount_total < 0 else 'CS',
+                    )
+
         new_state = vals.get('state')
         if new_state in ('paid', 'done', 'invoiced'):
             for order in self:

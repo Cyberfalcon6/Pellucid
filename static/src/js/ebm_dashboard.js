@@ -10,7 +10,7 @@ function fmtDate(dtStr) {
     if (!dtStr || dtStr === '—') return '—';
     try {
         const d = new Date(dtStr.replace(' ', 'T') + 'Z');
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
              + ' ' + d.toLocaleDateString([], { day: '2-digit', month: 'short' });
     } catch {
         return dtStr;

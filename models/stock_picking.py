@@ -360,6 +360,26 @@ class StockPicking(models.Model):
         if not force and self.ebm_status in ('queued', 'sent'):
             return
 
+        # Training/Proforma orders are test transactions — never report their stock
+        # movements to RRA. The outgoing leg is already covered by the training check in
+        # pos.order._enqueue_synthetic_stock_io / account.move._enqueue_synthetic_stock_io,
+        # but a refund's RETURN picking is incoming, which falls through to the generic
+        # reporting below with no training awareness — this is the gap that let training
+        # refunds send stockIO/stockMaster. Covers both POS refunds (pos_order_id) and
+        # backend credit-note refunds on a Sales Order (sale_id, via
+        # ebm_queue._auto_return_sale_delivery — that return picking has no pos_order_id).
+        if self.company_id.ebm_training_mode:
+            self.ebm_status = 'not_required'
+            return
+        if self.pos_order_id:
+            if (self.pos_order_id.ebm_sales_ty_cd or 'N') in ('P', 'T'):
+                self.ebm_status = 'not_required'
+                return
+        elif self.sale_id:
+            if any(inv.ebm_sales_ty_cd in ('P', 'T') for inv in self.sale_id.invoice_ids):
+                self.ebm_status = 'not_required'
+                return
+
         # Outgoing sales movements are ALREADY reported to RRA at the fiscal event via a
         # synthetic stock IO + stock master:
         #   • Customer invoices → account.move._enqueue_synthetic_stock_io

@@ -1345,7 +1345,11 @@ class EbmQueue(models.Model):
         today_start = fields.Datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         cr = self.env.cr
 
-        allowed_company_ids = tuple(self.env.companies.ids)
+        # Use every company the user has rights to, not just the ones ticked in the
+        # top-right multi-company switcher — this is a monitoring view and shouldn't
+        # go blank just because the active company selection doesn't include the
+        # EBM-enabled branch.
+        allowed_company_ids = tuple(self.env.user.company_ids.ids)
         if not allowed_company_ids:
             allowed_company_ids = (-1,)  # Prevent SQL syntax error if empty
 
@@ -1412,7 +1416,7 @@ class EbmQueue(models.Model):
 
         # ── Failing items (dead) — most recent 50 ───────────────────────────
         dead_items = self.sudo().search(
-            [('status', '=', 'dead'), ('company_id', 'in', self.env.companies.ids)],
+            [('status', '=', 'dead'), ('company_id', 'in', allowed_company_ids)],
             limit=50,
             order='write_date desc',
         )
