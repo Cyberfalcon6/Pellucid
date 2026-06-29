@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 import pytz
-from datetime import datetime
+from datetime import datetime, timedelta
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
@@ -129,7 +129,12 @@ class EbmImportInbox(models.Model):
 
         try:
             payload = client._base_payload()
-            last_req_dt_value = _dt_to_rra(company.ebm_last_import_req_dt)
+            # Send cursor+1s to RRA so the item that was already fetched (and may sit
+            # exactly on the stored cursor) isn't returned again. The stored cursor
+            # itself (ebm_last_import_req_dt) is left unmodified — this offset is only
+            # ever applied here, at request time.
+            request_dt = company.ebm_last_import_req_dt and company.ebm_last_import_req_dt + timedelta(seconds=1)
+            last_req_dt_value = _dt_to_rra(request_dt)
             payload['lastReqDt'] = last_req_dt_value
 
             _logger.info(f"[EBM] Fetching imports with lastReqDt: {last_req_dt_value}")
