@@ -1,10 +1,24 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.1.19',
+    'version': '3.1.20',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
+    v3.1.20 Changes:
+    - Fixed shadow-qty (ebm_rsd_qty) doubling on imports/purchases: the receipt
+      picking can already be validated before the stock_io seed reads qty_available
+      (imports defensively validate early), and the synthetic ebm.stock.line's own
+      picking_id isn't backfilled yet at that exact moment — now resolved via the
+      move's purchase order directly instead of the not-yet-populated field
+    - POS receipt now uses the same Arial font as the backend invoice/receipt
+      (was Courier New monospace) for visual consistency
+    - Fixed the POS A4 receipt layout that several prior sessions failed to fix:
+      core Odoo's own print stylesheet hardcodes a 266px receipt width with higher
+      CSS specificity than this addon's override, so no width value set here could
+      ever take effect regardless of !important
+    - Nudged up font sizes across the X/Z, PLU, Imports, Purchases, and Sales reports
+
     v3.1.19 Changes:
     - Fixed POS invoice-number counter writing to the wrong field (last_sale_rcpt_no
       instead of last_sale_invc_no), which caused duplicate invcNo collisions with
