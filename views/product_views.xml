@@ -39,7 +39,7 @@
                                 domain="[('code_class', '=', '24')]" />
                             <field name="ebm_tax_ty_id" options="{'no_create': True}"
                                 domain="[('code_class', '=', '04'), ('code', '!=', 'D')]"
-                                readonly="not ebm_vat_registered" />
+                                readonly="not ebm_vat_registered or ebm_tax_ty_id" />
                             <div invisible="ebm_vat_registered" class="alert alert-warning"
                                 role="alert">
                                 Tax type is fixed to D — company is not VAT registered.

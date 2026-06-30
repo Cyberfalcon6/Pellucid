@@ -456,6 +456,25 @@ class AccountMove(models.Model):
             # POS-generated invoices skip other EBM checks — the POS flow already ran them
             if move.move_type in ('out_invoice', 'out_refund') and move._pos_source_order():
                 continue
+            # Block standalone invoices for storable products with no SO link.
+            # Without a Sales Order there is no delivery to decrement Odoo stock, so
+            # the synthetic stockIO we'd send to RRA would create a permanent divergence
+            # between RRA records and Odoo inventory.
+            if (company.ebm_enabled and company.ebm_initialized
+                    and move.move_type == 'out_invoice'
+                    and not company.ebm_training_mode
+                    and (move.ebm_sales_ty_cd or 'N') not in ('T', 'P')):
+                storable_lines = move.invoice_line_ids.filtered(
+                    lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
+                )
+                if storable_lines and not any(l.sale_line_ids for l in storable_lines):
+                    raise UserError(
+                        "Cannot post this invoice: it contains storable products but has no linked "
+                        "Sales Order.\n\nWithout a Sales Order there is no delivery to decrement "
+                        "Odoo stock, which would create a mismatch between RRA stock records and "
+                        "your actual Odoo inventory.\n\n"
+                        "Create the invoice from a Sales Order (Sales → Orders → Create Invoice) instead."
+                    )
             if company.ebm_enabled and company.ebm_initialized and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund'):
                 move._check_vsdc_reachable()
             if company.ebm_enabled and company.ebm_initialized:

@@ -188,6 +188,19 @@ class PosOrder(models.Model):
             vals['ebm_sales_ty_cd'] = self.ebm_sales_ty_cd
         return vals
 
+    def _prepare_refund_values(self, current_session):
+        # ebm_sales_ty_cd is copy=False (so a normal duplicate doesn't carry it forward),
+        # but core's _refund() creates the refund via order.copy(_prepare_refund_values()) —
+        # without this override that copy() resets it to the 'N' default regardless of the
+        # original. A refund must carry the same classification as what it refunds: RRA has
+        # no concept of a "Normal" refund against a Training/Proforma sale, and the training
+        # skip in stock_picking._enqueue_stock_to_ebm / this order's own synthetic stock_io
+        # only fires when the REFUND order's own ebm_sales_ty_cd says so.
+        vals = super()._prepare_refund_values(current_session)
+        if self.ebm_sales_ty_cd:
+            vals['ebm_sales_ty_cd'] = self.ebm_sales_ty_cd
+        return vals
+
     @api.model_create_multi
     def create(self, vals_list):
         orders = super().create(vals_list)
