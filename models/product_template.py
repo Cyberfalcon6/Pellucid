@@ -278,6 +278,14 @@ class ProductTemplate(models.Model):
         return records
 
     def write(self, vals):
+        if 'ebm_tax_ty_id' in vals and not self.env.context.get('allow_ebm_tax_type_change'):
+            for rec in self:
+                if rec.ebm_tax_ty_id:
+                    raise ValidationError(
+                        f'EBM Tax Type for "{rec.name}" is already set to '
+                        f'"{rec.ebm_tax_ty_id.name}" and cannot be changed.\n\n'
+                        'You will have to recreate this item.'
+                    )
         vals = self._coerce_type_from_ebm_item_ty(vals)
         res = super().write(vals)
         trigger = {'ebm_item_ty_id', 'ebm_pkg_unit_id', 'ebm_qty_unit_id', 'ebm_orign_nat_cd'}

@@ -247,6 +247,19 @@ patch(OrderPaymentValidation.prototype, {
             const isRefund = (order.amount_total || 0) < 0;
 
             if (isRefund) {
+                const refundLine = order.lines.find(l => l.refunded_orderline_id);
+                const originalOrder = refundLine?.refunded_orderline_id?.order_id;
+
+                // ── Inherit EBM sales type (Training/Proforma) from the original order ──
+                // RRA has no concept of a "Normal" refund against a Training/Proforma sale —
+                // the refund must carry the same classification as what it refunds. Without
+                // this, a refund defaults to 'N' regardless of the original, so the training
+                // skip in stock_picking._enqueue_stock_to_ebm / pos_order's synthetic stock_io
+                // never triggers and the refund's stock movement gets reported to RRA.
+                if ((!order.ebm_sales_ty_cd || order.ebm_sales_ty_cd === 'N') && originalOrder?.ebm_sales_ty_cd) {
+                    order.ebm_sales_ty_cd = originalOrder.ebm_sales_ty_cd;
+                }
+
                 // ── Refund reason gate: before committing so it's on the order at sync time ──
                 if (!order.ebm_refund_reason) {
                     const reason = await new Promise((resolve) => {
@@ -263,8 +276,6 @@ patch(OrderPaymentValidation.prototype, {
                 if (company.ebm_enforce_purchase_code && !order.ebm_purchase_code) {
                     const partner = order.getPartner();
                     if (_ebmIsB2BPartner(partner)) {
-                        const refundLine = order.lines.find(l => l.refunded_orderline_id);
-                        const originalOrder = refundLine?.refunded_orderline_id?.order_id;
                         if (originalOrder?.ebm_purchase_code) {
                             order.ebm_purchase_code = originalOrder.ebm_purchase_code;
                         } else {
