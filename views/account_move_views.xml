@@ -18,7 +18,7 @@
                                decoration-success="ebm_status == 'sent'"
                                decoration-warning="ebm_status in ('pending','queued')"
                                decoration-danger="ebm_status == 'error'"
-                               decoration-muted="ebm_status == 'not_required'"/>
+                               decoration-muted="ebm_status in ('not_required', 'pre_ebm')"/>
                     </div>
                 </button>
                 <button name="action_view_ebm_stock_lines" type="object"
@@ -60,7 +60,13 @@
                             <field name="ebm_status" readonly="1" widget="badge"
                                    decoration-success="ebm_status == 'sent'"
                                    decoration-warning="ebm_status in ('pending','queued')"
-                                   decoration-danger="ebm_status == 'error'"/>
+                                   decoration-danger="ebm_status == 'error'"
+                                   decoration-muted="ebm_status in ('not_required', 'pre_ebm')"/>
+                            <field name="ebm_company_lock_date" readonly="1"
+                                   invisible="not ebm_company_lock_date"/>
+                            <field name="ebm_is_prefiled"
+                                   readonly="state != 'draft'"
+                                   invisible="move_type not in ['out_invoice','out_refund','in_invoice','in_refund']"/>
                             <field name="ebm_payment_method_id" options="{'no_create': True}"
                                    invisible="move_type not in ['out_invoice','out_refund','in_invoice']"/>
                             <field name="ebm_sales_ty_cd"
@@ -125,7 +131,7 @@
                        decoration-success="ebm_status == 'sent'"
                        decoration-warning="ebm_status in ('pending','queued')"
                        decoration-danger="ebm_status == 'error'"
-                       decoration-muted="ebm_status == 'not_required'"
+                       decoration-muted="ebm_status in ('not_required', 'pre_ebm')"
                        string="EBM"
                        groups="base.group_user"/>
             </xpath>

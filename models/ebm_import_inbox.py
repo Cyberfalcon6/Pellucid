@@ -3,7 +3,7 @@ import logging
 import pytz
 from datetime import datetime, timedelta
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, RedirectWarning
 
 _RW_TZ = pytz.timezone('Africa/Kigali')
 _logger = logging.getLogger(__name__)
@@ -244,6 +244,57 @@ class EbmImportInbox(models.Model):
 
     # ─── RRA Confirmation ─────────────────────────────────────────────────────
 
+    def _get_receipt_missing_lots(self):
+        """Return (picking, products) for the first still-open incoming receipt on the
+        linked PO that has lot/serial-tracked products with no lot assigned, or None.
+
+        Approval fires updateImportItems + stockIO/stockMaster at RRA immediately, but
+        auto-validation of the local receipt would then fail on Odoo's own tracking
+        check — RRA's stock ledger moves, Odoo's doesn't (the EBMP/IN/00162 incident).
+        Only meaningful when auto-validation is on; with it off, receipts are validated
+        manually and lots get filled at that point anyway."""
+        self.ensure_one()
+        if not self.company_id.ebm_auto_validate_receipt or not self.po_id:
+            return None
+        pickings = self.po_id.picking_ids.filtered(
+            lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'
+        )
+        for picking in pickings:
+            missing = picking._ebm_products_missing_lots()
+            if missing:
+                return picking, missing
+        return None
+
+    @staticmethod
+    def _missing_lots_message(picking, missing):
+        product_list = '\n'.join(f'  • {p.display_name}' for p in missing)
+        return (
+            f'Cannot approve this import with RRA yet: receipt "{picking.name}" contains '
+            'lot/serial-tracked products with no Lot/Serial Number assigned:\n\n'
+            f'{product_list}\n\n'
+            'Approving now would record the stock movement at RRA while the receipt fails '
+            'validation in Odoo, leaving RRA and Odoo stock out of sync.'
+        )
+
+    @staticmethod
+    def _raise_missing_lots(picking, missing):
+        """Raise as RedirectWarning everywhere: it carries an "Open Receipt" button, and
+        propagates the same as UserError through both the manual Approve button and the
+        bill-post path (account_move._trigger_purchase_ebm re-raises it explicitly) —
+        so either way the bill/approval is held back, never silently swallowed."""
+        raise RedirectWarning(
+            EbmImportInbox._missing_lots_message(picking, missing),
+            {
+                'type': 'ir.actions.act_window',
+                'name': picking.name,
+                'res_model': 'stock.picking',
+                'res_id': picking.id,
+                'view_mode': 'form',
+                'views': [(False, 'form')],
+            },
+            'Open Receipt',
+        )
+
     def _send_import_decision_to_rra(self, status_code):
         """Internal method to send approve/reject decision to RRA via /imports/updateImportItems."""
         self.ensure_one()
@@ -255,6 +306,13 @@ class EbmImportInbox(models.Model):
                 'Please map this import item to an Odoo product before approving. '
                 'Use "Receive into Stock" to assign a product first.'
             )
+        # Pre-flight the receipt's lot requirements BEFORE anything reaches RRA — from
+        # both the manual Approve button AND the bill-post path (account_move's
+        # _trigger_purchase_ebm explicitly re-raises RedirectWarning for this reason).
+        if status_code == '3':
+            gap = self._get_receipt_missing_lots()
+            if gap:
+                self._raise_missing_lots(*gap)
 
         company = self.company_id
         user = self.env.user
