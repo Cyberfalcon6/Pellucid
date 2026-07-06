@@ -53,6 +53,12 @@ class EbmPluReportWizard(models.TransientModel):
                     product = self.env['product.product'].search([('default_code', '=', item_cd)], limit=1)
                     if not product:
                         product = self.env['product.product'].search([('name', '=', item_nm)], limit=1)
+                    if not product:
+                        product = self.env['product.product'].search(
+                            [('product_tmpl_id.ebm_item_cd', '=', item_cd)], limit=1)
+
+                    if product and not product.is_storable:
+                        continue
 
                     # Remaining stock must be the EBM shadow balance (ebm_rsd_qty),
                     # not Odoo's physical qty_available. Fall back to physical only

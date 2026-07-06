@@ -1201,6 +1201,9 @@ class EbmQueue(models.Model):
             signed = qty if sar_ty_cd == '06' else -qty
             new_rsd = round(current_rsd + signed, 4)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
+            self.env['ebm.product.company'].sudo()._upsert(
+                tmpl, self.company_id, {'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True},
+            )
             _logger.info(
                 'EBM shadow update [%s] adj %s: %.4f → %.4f',
                 tmpl.name, sar_ty_cd, current_rsd, new_rsd,
@@ -1293,6 +1296,9 @@ class EbmQueue(models.Model):
                 base = sl.product_id.qty_available
             new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
+            self.env['ebm.product.company'].sudo()._upsert(
+                tmpl, self.company_id, {'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True},
+            )
             sl.sudo().write({'rsd_qty': new_rsd, 'vsdc_confirmed': True})
 
     @staticmethod
@@ -1345,13 +1351,9 @@ class EbmQueue(models.Model):
         today_start = fields.Datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         cr = self.env.cr
 
-        # Use every company the user has rights to, not just the ones ticked in the
-        # top-right multi-company switcher — this is a monitoring view and shouldn't
-        # go blank just because the active company selection doesn't include the
-        # EBM-enabled branch.
-        allowed_company_ids = tuple(self.env.user.company_ids.ids)
+        allowed_company_ids = tuple(self.env.companies.ids)
         if not allowed_company_ids:
-            allowed_company_ids = (-1,)  # Prevent SQL syntax error if empty
+            allowed_company_ids = (-1,)
 
         # ── Today's global KPIs ──────────────────────────────────────────────
         cr.execute("""
@@ -1435,13 +1437,15 @@ class EbmQueue(models.Model):
 
         # ── Stock divergence: products where EBM qty ≠ actual stock ────────────
         diverged = []
-        storable_products = self.env['product.template'].sudo().search([
-            ('is_storable', '=', True),
+        company_stocks = self.env['ebm.product.company'].sudo().search([
+            ('company_id', '=', self.env.company.id),
             ('ebm_rsd_initialized', '=', True),
+            ('product_tmpl_id.is_storable', '=', True),
         ])
-        for tmpl in storable_products:
+        for cs in company_stocks:
+            tmpl = cs.product_tmpl_id
             actual = tmpl.qty_available
-            ebm_q  = tmpl.ebm_rsd_qty
+            ebm_q  = cs.ebm_rsd_qty
             if abs(actual - ebm_q) > 0.001:
                 diverged.append({
                     'id':          tmpl.id,
@@ -1458,6 +1462,7 @@ class EbmQueue(models.Model):
         # but still have a bill (move_id != False) and DO need a physical receipt.
         # Rule: exclude only if (adjustment/internal type) AND (no bill link).
         unmatched_count = self.env['ebm.stock.line'].sudo().search_count([
+            ('company_id', 'in', list(allowed_company_ids)),
             ('vsdc_confirmed', '=', True),
             ('has_physical_move', '=', False),
             ('pos_order_id', '=', False),

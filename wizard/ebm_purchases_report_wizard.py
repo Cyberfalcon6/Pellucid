@@ -8,22 +8,23 @@ class EbmPurchasesReportWizard(models.TransientModel):
     _name = 'ebm.purchases.report.wizard'
     _description = 'EBM Purchases Report Wizard'
 
-    date_from = fields.Date(string='Start Date', required=True, default=fields.Date.context_today)
-    date_to = fields.Date(string='End Date', required=True, default=fields.Date.context_today)
+    filter_by_date = fields.Boolean(string='Restrict to a date range')
+    date_from = fields.Date(string='Start Date')
+    date_to = fields.Date(string='End Date')
     company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
 
     def action_print(self):
-        """Lists every purchase inbox record RRA sent us in the period, regardless of
-        approval status — what counts here is what RRA sent, not what we've processed."""
+        """Lists every purchase inbox record RRA sent us, regardless of approval
+        status — what counts here is what RRA sent, not what we've processed.
+        By default this covers all records; the date range is an optional narrowing."""
         self.ensure_one()
-        date_from_dt = datetime.combine(self.date_from, datetime.min.time())
-        date_to_dt = datetime.combine(self.date_to, datetime.max.time())
+        domain = [('company_id', '=', self.company_id.id)]
+        if self.filter_by_date and self.date_from:
+            domain.append(('last_req_dt', '>=', datetime.combine(self.date_from, datetime.min.time())))
+        if self.filter_by_date and self.date_to:
+            domain.append(('last_req_dt', '<=', datetime.combine(self.date_to, datetime.max.time())))
 
-        records = self.env['ebm.purchase.inbox'].search([
-            ('company_id', '=', self.company_id.id),
-            ('last_req_dt', '>=', date_from_dt),
-            ('last_req_dt', '<=', date_to_dt),
-        ], order='last_req_dt asc, id asc')
+        records = self.env['ebm.purchase.inbox'].search(domain, order='last_req_dt asc, id asc')
 
         purchases_list = []
         for rec in records:
@@ -46,8 +47,8 @@ class EbmPurchasesReportWizard(models.TransientModel):
             })
 
         data = {
-            'date_from': self.date_from.strftime('%Y-%m-%d'),
-            'date_to': self.date_to.strftime('%Y-%m-%d'),
+            'date_from': self.date_from.strftime('%Y-%m-%d') if (self.filter_by_date and self.date_from) else 'All',
+            'date_to': self.date_to.strftime('%Y-%m-%d') if (self.filter_by_date and self.date_to) else 'All',
             'purchases_list': purchases_list,
         }
         return self.env.ref('rra_ebm_connector.action_report_ebm_purchases').report_action(self, data=data)

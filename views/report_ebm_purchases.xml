@@ -20,7 +20,7 @@
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">rra_ebm_connector.report_ebm_purchases_template</field>
         <field name="report_file">rra_ebm_connector.report_ebm_purchases_template</field>
-        <field name="print_report_name">'PURCHASES_REPORT_%s' % (object.date_from.strftime('%Y%m%d'))</field>
+        <field name="print_report_name">'PURCHASES_REPORT_%s' % (object.date_from.strftime('%Y%m%d') if object.filter_by_date and object.date_from else 'ALL')</field>
         <field name="binding_model_id" ref="model_ebm_purchases_report_wizard"/>
         <field name="binding_type">report</field>
         <field name="paperformat_id" ref="paperformat_ebm_purchases"/>
@@ -36,7 +36,10 @@
                     <div style="margin-bottom: 14px;">
                         <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company.name"/></div>
                         <div>TIN: <t t-esc="res_company.vat"/></div>
-                        <div>Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></div>
+                        <div>
+                            <t t-if="date_from == 'All'">Date: All</t>
+                            <t t-else="">Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></t>
+                        </div>
                     </div>
 
                     <t t-if="purchases_list">

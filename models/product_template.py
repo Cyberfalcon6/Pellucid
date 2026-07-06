@@ -737,6 +737,9 @@ class ProductTemplate(models.Model):
                     user_name=user_name_str
                 )
                 product.write({'ebm_stock_master_sent': True})
+                self.env['ebm.product.company'].sudo()._upsert(
+                    product, company, {'ebm_stock_master_sent': True},
+                )
                 self.env['ebm.log'].sudo().create_log(
                     company=company,
                     operation=f'stock_master_init:{product.name}',

@@ -53,11 +53,17 @@ class EbmSalesReportWizard(models.TransientModel):
             tot_amt = float(payload.get('totAmt', 0))
             rcpt_ty = payload.get('rcptTyCd', 'S')
 
+            sales_dt_raw = payload.get('salesDt', '') or ''
+            try:
+                invoice_date = datetime.strptime(sales_dt_raw, '%Y%m%d').strftime('%Y-%m-%d')
+            except ValueError:
+                invoice_date = sales_dt_raw
+
             sales_list.append({
                 'buyer_tin': payload.get('custTin', '') or '',
                 'buyer_nm': payload.get('custNm', '') or '',
                 'rcpt_no': rcpt_no or '',
-                'invoice_date': payload.get('salesDt', '') or '',
+                'invoice_date': invoice_date,
                 'tot_amt': tot_amt,
                 'items': item_lines,
                 'vat': vat,
