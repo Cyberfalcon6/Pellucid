@@ -289,7 +289,7 @@
                                     <t t-esc="formatEbmAmount(line.price_unit)" />
                                 </span>
                                 <span class="ebm-item-total">
-                                    <t t-esc="formatEbmAmount(order.amount_total &lt; 0 ? -Math.abs(line.price_subtotal_incl) : line.price_subtotal_incl)" />
+                                    <t t-esc="formatEbmAmount(order.amount_total &lt; 0 ? -Math.abs(line.price_unit * line.qty) : line.price_unit * line.qty)" />
                                     <t t-esc="esl.tax_ty" />
                                 </span>
                             </div>
@@ -544,18 +544,16 @@
                                             REF. NORMAL RECEIPT#: <t t-esc="order.ebm_orig_rcpt_no"/>
                                         </div>
                                     </t>
-                                    <div style="border: 1px solid black; padding: 8px; display: flex; justify-content: space-between;">
-                                        <span>Date : <t t-esc="getReceiptDate()"/></span>
-                                        <span>Time : <t t-esc="getReceiptTime()"/></span>
+                                    <div style="border: 1px solid black; padding: 8px;">
+                                        Date : <t t-esc="getReceiptDateA4()"/>&#160;&#160;Time : <t t-esc="getReceiptTime()"/>
                                     </div>
                                 </t>
                                 <t t-else="">
                                     <div style="font-size: 17px; font-weight: bold; border: 1px solid black; padding: 8px; margin-bottom: 6px;">
                                         INVOICE NO : <t t-esc="order.ebm_invoice_no || order.name"/>
                                     </div>
-                                    <div style="border: 1px solid black; padding: 8px; display: flex; justify-content: space-between;">
-                                        <span>Date : <t t-esc="getReceiptDate()"/></span>
-                                        <span>Time : <t t-esc="getReceiptTime()"/></span>
+                                    <div style="border: 1px solid black; padding: 8px;">
+                                        Date : <t t-esc="getReceiptDateA4()"/>&#160;&#160;Time : <t t-esc="getReceiptTime()"/>
                                     </div>
                                 </t>
                             </td>
@@ -594,11 +592,27 @@
                                         <t t-esc="esl.tax_ty"/>
                                     </td>
                                     <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; text-align: right; vertical-align: top;">
-                                        <t t-esc="formatEbmAmount(Math.abs(line.price_unit))"/>
+                                        <t t-esc="formatEbmWhole(Math.abs(line.price_unit))"/>
                                     </td>
                                     <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; text-align: right; vertical-align: top;">
-                                        <t t-esc="formatEbmAmount(a4_is_refund ? -Math.abs(line.price_subtotal_incl) : line.price_subtotal_incl)"/>
+                                        <t t-if="line.discount and line.discount > 0">
+                                            <div><t t-esc="formatEbmWhole(a4_is_refund ? -Math.abs(line.price_unit * line.qty) : line.price_unit * line.qty)"/></div>
+                                            <div style="font-size: 11px;"><t t-esc="formatEbmWhole(a4_is_refund ? -Math.abs(line.price_subtotal_incl) : line.price_subtotal_incl)"/></div>
+                                        </t>
+                                        <t t-else="">
+                                            <t t-esc="formatEbmWhole(a4_is_refund ? -Math.abs(line.price_subtotal_incl) : line.price_subtotal_incl)"/>
+                                        </t>
                                     </td>
+                                </tr>
+                            </t>
+                            <t t-foreach="getA4PadRows(order)" t-as="pad" t-key="pad">
+                                <tr>
+                                    <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; height: 22px;"></td>
+                                    <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px;"></td>
+                                    <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px;"></td>
+                                    <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px;"></td>
+                                    <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px;"></td>
+                                    <td style="border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px;"></td>
                                 </tr>
                             </t>
                         </tbody>
@@ -615,10 +629,7 @@
                             <td style="width: 45%; vertical-align: top; padding-right: 5px;">
                                 <div style="font-size: 14px; margin-bottom: 4px;">SDC INFORMATION</div>
                                 <div style="border-top: 1px solid black; margin: 4px 0; width: 100%;"></div>
-                                <div style="display: flex; justify-content: space-between;">
-                                    <span>Date : <t t-esc="getReceiptDate()"/></span>
-                                    <span>Time : <t t-esc="getReceiptTime()"/></span>
-                                </div>
+                                <div>Date : <t t-esc="getReceiptDateA4()"/>&#160;&#160;time: <t t-esc="getReceiptTime()"/></div>
                                 <div>SDC ID : <t t-esc="order.ebm_sdc_id or eco.sdc_id"/></div>
                                 <div>RECEIPT NUMBER : <t t-esc="order.ebm_rcpt_no || 'PENDING'"/></div>
                                 <t t-if="!a4_is_training and order.ebm_sales_ty_cd !== 'P'">
@@ -627,11 +638,8 @@
                                 </t>
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 <div>RECEIPT NUMBER : <t t-esc="order.ebm_invoice_no || order.name"/></div>
-                                <div style="display: flex; justify-content: space-between;">
-                                    <span>Date : <t t-esc="getReceiptDate()"/></span>
-                                    <span>Time : <t t-esc="getReceiptTime()"/></span>
-                                </div>
-                                <div t-if="eco.mrc">MRC : <t t-esc="eco.mrc"/></div>
+                                <div>Date : <t t-esc="getReceiptDateA4()"/>&#160;&#160;time: <t t-esc="getReceiptTime()"/></div>
+                                <div t-if="eco.mrc">MRC:<t t-esc="eco.mrc"/></div>
                                 <div style="border-top: 1px solid black; margin: 8px 0; width: 100%;"></div>
                                 <div>Pellucid <t t-esc="eco.cis"/> Powered by EBM V2.1 RRA_VSDC </div>
                             </td>
@@ -641,22 +649,15 @@
                             <td style="width: 40%; vertical-align: top;">
                                 <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
                                     <tr><td style="border: 1px solid black; padding: 8px;">Total Rwf</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_sign * a4_total_amount)"/></td></tr>
-                                    <tr t-if="order.ebm_taxbl_amt_a != 0"><td style="border: 1px solid black; padding: 8px;">Total A-Ex</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(order.ebm_taxbl_amt_a || 0)"/></td></tr>
-                                    <tr t-if="order.ebm_taxbl_amt_b != 0"><td style="border: 1px solid black; padding: 8px;">Total B-18.00%</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(order.ebm_taxbl_amt_b || 0)"/></td></tr>
-                                    <tr t-if="order.ebm_tax_amt_b != 0"><td style="border: 1px solid black; padding: 8px;">TOTAL TAX B:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(order.ebm_tax_amt_b || 0)"/></td></tr>
-                                    <tr t-if="order.ebm_taxbl_amt_c != 0"><td style="border: 1px solid black; padding: 8px;">Total C</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(order.ebm_taxbl_amt_c || 0)"/></td></tr>
-                                    <tr t-if="order.ebm_taxbl_amt_d != 0"><td style="border: 1px solid black; padding: 8px;">Total D</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(order.ebm_taxbl_amt_d || 0)"/></td></tr>
+                                    <tr t-if="order.ebm_taxbl_amt_a != 0"><td style="border: 1px solid black; padding: 8px;">Total A-Ex</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_sign * (order.ebm_taxbl_amt_a || 0))"/></td></tr>
+                                    <tr t-if="order.ebm_taxbl_amt_b != 0"><td style="border: 1px solid black; padding: 8px;">Total B-18.00%</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_sign * (order.ebm_taxbl_amt_b || 0))"/></td></tr>
+                                    <tr t-if="order.ebm_tax_amt_b != 0"><td style="border: 1px solid black; padding: 8px;">TOTAL TAX B:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_sign * (order.ebm_tax_amt_b || 0))"/></td></tr>
+                                    <tr t-if="order.ebm_taxbl_amt_c != 0"><td style="border: 1px solid black; padding: 8px;">Total C</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_sign * (order.ebm_taxbl_amt_c || 0))"/></td></tr>
+                                    <tr t-if="order.ebm_taxbl_amt_d != 0"><td style="border: 1px solid black; padding: 8px;">Total D</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_sign * (order.ebm_taxbl_amt_d || 0))"/></td></tr>
                                     <tr><td style="border: 1px solid black; padding: 8px;">TOTAL TAX:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_sign * a4_total_tax)"/></td></tr>
                                 </table>
                                 <table style="width: 100%; border-collapse: collapse;">
-                                    <t t-if="a4_applied">
-                                        <t t-foreach="a4_applied" t-as="entry" t-key="entry.line.payment_method_id.id">
-                                            <tr>
-                                                <td style="border: 1px solid black; padding: 8px;"><t t-esc="entry.line.payment_method_id.name.split('-').pop().trim().toUpperCase()"/></td>
-                                                <td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="formatEbmAmount(a4_is_refund ? -Math.abs(entry.amount) : entry.amount)"/></td>
-                                            </tr>
-                                        </t>
-                                    </t>
+                                    <tr><td style="border: 1px solid black; padding: 8px;">PAYMENT METHOD:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="getA4PaymentMethodNames(a4_applied)"/></td></tr>
                                     <tr><td style="border: 1px solid black; padding: 8px;">ITEMS NUMBER:</td><td style="border: 1px solid black; padding: 8px; text-align: right;"><t t-esc="order.lines ? order.lines.length : 0"/></td></tr>
                                 </table>
                             </td>
@@ -703,7 +704,7 @@
                         <t t-esc="currentOrder.ebm_sales_ty_cd === 'T' ? 'Training' : currentOrder.ebm_sales_ty_cd === 'P' ? 'Proforma' : 'Normal'" />
                     </span>
                 </button>
-                <t t-if="currentOrder.amount_total and currentOrder.amount_total &lt; 0">
+                <t t-if="isEbmRefundOrder()">
                     <button class="button btn btn-secondary btn-lg w-100 w-md-50 lh-lg"
                         t-att-class="{ 'highlight active text-action': !currentOrder.ebm_refund_reason }"
                         t-on-click="() => this.openRefundReasonDialog()">

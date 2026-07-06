@@ -23,6 +23,27 @@ function _ebmIsB2BPartner(partner) {
 }
 
 /**
+ * True when the order is a refund, BEFORE the order has ever been synced.
+ *
+ * order.amount_total is NOT live: core only writes it in setOrderPrices()
+ * when the order is pushed to the backend. On a fresh refund it's undefined,
+ * so any `amount_total < 0` check silently reads "not a refund" until a
+ * (failed) validation attempt syncs the order. Use the is_refund flag the
+ * ticket screen sets at refund creation, plus the live priceIncl getter to
+ * also catch manually keyed negative orders — mirrors the server-side
+ * `order.is_refund or order.amount_total < 0`.
+ */
+function _ebmIsRefundOrder(order) {
+    if (!order) return false;
+    if (order.isRefund) return true;
+    try {
+        return (order.priceIncl ?? order.amount_total ?? 0) < 0;
+    } catch (e) {
+        return (order.amount_total || 0) < 0;
+    }
+}
+
+/**
  * ─────────────────────────────────────────────────────────────
  *  EBM: B2B Purchase Code Dialog
  *
@@ -180,6 +201,12 @@ patch(PaymentScreen.prototype, {
         return found ? found.label : code;
     },
 
+    // Pre-sync refund check for the payment-screen buttons template —
+    // currentOrder.amount_total is unset until the order is first pushed.
+    isEbmRefundOrder() {
+        return _ebmIsRefundOrder(this.currentOrder);
+    },
+
     async openReceiptTypeDialog() {
         const order = this.currentOrder;
         if (!order) return;
@@ -244,7 +271,7 @@ patch(OrderPaymentValidation.prototype, {
         const order = this.order;
 
         if (company && company.ebm_enabled && order) {
-            const isRefund = (order.amount_total || 0) < 0;
+            const isRefund = _ebmIsRefundOrder(order);
 
             if (isRefund) {
                 const refundLine = order.lines.find(l => l.refunded_orderline_id);
@@ -576,6 +603,17 @@ patch(OrderReceipt.prototype, {
         return int.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + dec;
     },
 
+    // Whole-number amount, matching the backend A4 report's '{:,.0f}' format.
+    formatEbmWhole(amount) {
+        const value = Number(amount);
+        if (Number.isNaN(value)) {
+            return "0";
+        }
+        return Math.round(value)
+            .toString()
+            .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    },
+
     sumEbmCents(...amounts) {
         return amounts.reduce((acc, v) => acc + (Number(v) || 0), 0);
     },
@@ -624,6 +662,33 @@ patch(OrderReceipt.prototype, {
         }
         const d = new Date(date);
         return d.toLocaleDateString("en-GB");
+    },
+
+    // dd-mm-yyyy, matching the backend A4 report's date format.
+    getReceiptDateA4() {
+        return this.getReceiptDate().replace(/\//g, "-");
+    },
+
+    // Filler rows so the A4 items table always draws a 13-row bordered box,
+    // like the backend report (discount lines take a second text line, so
+    // they count double).
+    getA4PadRows(order) {
+        const lines = order.lines || [];
+        const discountCount = lines.filter((l) => l.discount > 0).length;
+        const pad = Math.max(0, 13 - lines.length - discountCount);
+        return Array.from({ length: pad }, (_, i) => i);
+    },
+
+    // "PAYMENT METHOD:" cell content for the A4 layout — method names only,
+    // no amounts, matching the backend report.
+    getA4PaymentMethodNames(appliedLines) {
+        if (!appliedLines || !appliedLines.length) {
+            return "CASH";
+        }
+        const names = appliedLines.map((e) =>
+            e.line.payment_method_id.name.split("-").pop().trim().toUpperCase()
+        );
+        return [...new Set(names)].join(", ");
     },
 
     getReceiptTime() {
