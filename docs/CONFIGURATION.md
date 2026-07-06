@@ -18,7 +18,7 @@ After module installation, configure EBM for your company:
 | Field | Required | Example | Notes |
 |-------|----------|---------|-------|
 | **TIN** | ✓ | `999969260` | 9-digit Tax ID from RRA |
-| **VSDC URL** | ✓ | `https://vsdc.rra.gov.rw` | Provided by RRA |
+| **VSDC URL** | ✓ | `https://vsdc.rra.gov.rw` | The path to where you hosted your tomcat |
 | **Device Serial** | ✓ | `SDC001000059` | VSDC device serial number |
 | **Branch ID** | ✓ | `00` | Main branch (00), or branch code |
 | **Environment** | ✓ | `Testing` | Testing or Production |

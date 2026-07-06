@@ -37,7 +37,7 @@ cd /opt/odoo-stack/custom_addons
 ### 2. Initialize EBM
 Go to **Settings → EBM Initialization Wizard**
 - Enter your **TIN** (Tax Identification Number)
-- Configure **VSDC URL** (provided by RRA)
+- Configure **VSDC URL** (The path to tomcat)
 - Set **Price Type** (Inclusive or Exclusive)
 - Select **Environment** (Production or Testing)
 

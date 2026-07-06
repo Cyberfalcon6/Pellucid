@@ -25,3 +25,4 @@ from . import ebm_notice
 from . import ebm_vsdc_item
 from . import ebm_rra_customer
 from . import ebm_branch
+from . import ebm_product_company

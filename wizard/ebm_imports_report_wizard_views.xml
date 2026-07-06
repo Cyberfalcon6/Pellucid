@@ -6,12 +6,17 @@
         <field name="arch" type="xml">
             <form string="EBM Imports Report">
                 <sheet>
-                    <group>
-                        <group>
-                            <field name="date_from"/>
-                            <field name="date_to"/>
-                            <field name="company_id" invisible="1"/>
-                        </group>
+                    <field name="company_id" invisible="1"/>
+                    <div class="text-muted">
+                        Generates a report of every import item RRA has sent.
+                    </div>
+                    <div class="text-muted text-end" style="font-size: 11px;">
+                        <field name="filter_by_date" class="oe_inline"/>
+                        <label for="filter_by_date" string="Restrict to a date range"/>
+                    </div>
+                    <group invisible="not filter_by_date">
+                        <field name="date_from"/>
+                        <field name="date_to"/>
                     </group>
                     <footer>
                         <button name="action_print" type="object" string="Generate Imports Report" class="btn-primary"/>

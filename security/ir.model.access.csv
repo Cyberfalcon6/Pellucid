@@ -50,3 +50,5 @@ access_ebm_purchases_report_wizard_user,EBM Purchases Report Wizard User,model_e
 access_ebm_purchases_report_wizard_manager,EBM Purchases Report Wizard Manager,model_ebm_purchases_report_wizard,account.group_account_manager,1,1,1,1
 access_ebm_sales_report_wizard_user,EBM Sales Report Wizard User,model_ebm_sales_report_wizard,account.group_account_user,1,1,1,0
 access_ebm_sales_report_wizard_manager,EBM Sales Report Wizard Manager,model_ebm_sales_report_wizard,account.group_account_manager,1,1,1,1
+access_ebm_product_company_user,EBM Product Company User,model_ebm_product_company,account.group_account_user,1,1,1,0
+access_ebm_product_company_manager,EBM Product Company Manager,model_ebm_product_company,account.group_account_manager,1,1,1,1
