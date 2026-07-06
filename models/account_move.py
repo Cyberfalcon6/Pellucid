@@ -532,6 +532,39 @@ class AccountMove(models.Model):
                         "your actual Odoo inventory.\n\n"
                         "Create the invoice from a Sales Order (Sales → Orders → Create Invoice) instead."
                     )
+            # Block standalone vendor bills for storable products with no PO link —
+            # the purchase-side mirror of the sales gate above. Posting such a bill
+            # fires an informal stockIO(06) + stockMaster at RRA (their ledger gains
+            # the quantity) while no receipt ever moves Odoo stock: a permanent
+            # divergence. The PO flow keeps both sides in sync — the bill fires the
+            # stockIO and the PO's receipt is auto-validated when RRA confirms it.
+            # A plain PO with no RRA-inbox link routes as informal ('06'), so this
+            # covers informal suppliers too.
+            # Deliberately NOT gated: in_refund (posting a vendor credit note sends
+            # nothing to RRA — no stock chain — and blocking would prevent reversing
+            # pre-gate bills that already diverged), services-only bills (stockIO
+            # no-ops without storable lines), training mode and Pre-EBM Backfill
+            # (mirroring the sales gate; prefiled bills never reach the stockIO code).
+            if (company.ebm_enabled and company.ebm_initialized
+                    and move.move_type == 'in_invoice'
+                    and not company.ebm_training_mode
+                    and not move.ebm_is_prefiled):
+                storable_bill_lines = move.invoice_line_ids.filtered(
+                    lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
+                )
+                if storable_bill_lines and not any(l.purchase_line_id for l in storable_bill_lines):
+                    raise UserError(
+                        "Cannot post this vendor bill: it contains storable products but has no "
+                        "linked Purchase Order.\n\nPosting it would report a stock movement to RRA "
+                        "with no matching stock receipt in Odoo, permanently diverging RRA's stock "
+                        "ledger from your actual inventory.\n\n"
+                        "Start from a Purchase Order instead, then create the bill from it:\n"
+                        "  • RRA-registered supplier: fetch the purchase from the EBM Inbox "
+                        "(EBM → Inbox) and use Receive & Match.\n"
+                        "  • Your own harvest: create a normal "
+                        "Purchase Order (Purchase → Orders → New) — no RRA inbox link is needed. "
+                        
+                    )
             if (company.ebm_enabled and company.ebm_initialized and not move.ebm_is_prefiled
                     and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')):
                 move._check_vsdc_reachable()
@@ -1396,6 +1429,24 @@ class AccountMove(models.Model):
         po = self._get_purchase_order()
         is_formal_purchase = po and po.ebm_purchase_inbox_id
         is_formal_import = po and po.ebm_import_inbox_id
+
+        # Pre-flight the PO receipt's lot/serial requirements BEFORE any branch fires
+        # at RRA — same check the import-approval path runs inside
+        # _send_import_decision_to_rra, extended to the purchase and informal branches.
+        # If a tracked product has no lot/serial assigned on the pending receipt,
+        # auto-validation is guaranteed to fail AFTER RRA already recorded the stock
+        # movement: RRA's ledger moves, Odoo's doesn't (the EBMP/IN/00165 incident,
+        # informal branch). Must stay OUTSIDE the per-branch try/except blocks below —
+        # their `except Exception` handlers would swallow the RedirectWarning and let
+        # the stockIO through anyway.
+        # Raising here rolls back the whole posting; the user assigns the serials on
+        # the receipt (via the "Open Receipt" button) and posts the bill again.
+        if company.ebm_auto_validate_receipt and po:
+            for pf_picking in po.picking_ids.filtered(
+                    lambda p: p.state == 'assigned' and p.picking_type_code == 'incoming'):
+                pf_missing = pf_picking._ebm_products_missing_lots()
+                if pf_missing:
+                    self.env['ebm.import.inbox']._raise_missing_lots(pf_picking, pf_missing)
 
         if is_formal_import:
             import_inbox = po.ebm_import_inbox_id
