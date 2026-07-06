@@ -75,6 +75,23 @@ class StockPicking(models.Model):
             else:
                 picking.ebm_delivery_blocked = False
 
+    def _ebm_products_missing_lots(self):
+        """Lot/serial-tracked products on this picking whose move lines still have no
+        lot assigned — the exact condition that makes _action_done() raise Odoo's
+        "You need to supply a Lot/Serial Number" error. Used to pre-flight EBM import
+        approvals so RRA is never told stock moved when the local receipt is
+        guaranteed to fail auto-validation."""
+        self.ensure_one()
+        missing = self.env['product.product']
+        for move in self.move_ids.filtered(lambda m: m.state not in ('done', 'cancel')):
+            if move.product_id.tracking == 'none':
+                continue
+            if not move.move_line_ids or any(
+                not ml.lot_id and not ml.lot_name for ml in move.move_line_ids
+            ):
+                missing |= move.product_id
+        return missing
+
     def _action_done(self):
         """Hook into the core backend validation instead of the UI button_validate.
         This ensures we capture programmatically validated stock movements (like POS orders)."""

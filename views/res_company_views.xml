@@ -114,6 +114,8 @@
                     </group>
                     <group string="Sync Info">
                         <field name="ebm_initialized" readonly="1"/>
+                        <field name="ebm_lock_date" readonly="1"
+                               invisible="not ebm_lock_date"/>
                         <field name="ebm_last_sync_dt" readonly="1"/>
                         <field name="ebm_sdc_id" readonly="1"/>
                         <field name="ebm_mrc_no"/>

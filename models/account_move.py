@@ -3,7 +3,7 @@ import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
 from odoo import api, fields, models, SUPERUSER_ID
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, RedirectWarning
 from odoo.tools import html2plaintext
 from ..vsdc_client import VSDCClient, EBM_RESPONSE_CODES, extract_duplicate_invoice_error
 
@@ -124,6 +124,7 @@ class AccountMove(models.Model):
         selection=[
             ('not_required', 'Not Required'), ('pending', 'Pending'),
             ('queued', 'Queued'), ('sent', 'Sent to EBM'), ('error', 'Error'),
+            ('pre_ebm', 'Pre-EBM (Not Sent)'),
         ],
         string='EBM Status', default='pending', copy=False, tracking=True,
     )
@@ -159,6 +160,17 @@ class AccountMove(models.Model):
         ('T', 'Training'),
         ('C', 'Copy'),
     ], default=_default_ebm_sales_ty_cd, string='EBM Invoice Type', copy=False)
+    ebm_is_prefiled = fields.Boolean(
+        string='Pre-EBM Backfill', copy=False,
+        help='This document predates EBM go-live and was already reported to RRA through '
+             'whatever system was used before EBM. It will never be sent to RRA, and posting '
+             'it never requires (or moves) stock — it exists in Odoo purely for accounting/audit '
+             'continuity. Only selectable for documents dated before the company\'s EBM go-live '
+             'date, and required for any document dated before it.',
+    )
+    ebm_company_lock_date = fields.Datetime(
+        related='company_id.ebm_lock_date', string='Company EBM Go-Live', readonly=True,
+    )
     ebm_queue_id = fields.Many2one('ebm.queue', string='EBM Queue Entry', readonly=True, copy=False)
     ebm_invoice_no = fields.Integer(string='EBM Invoice No.', readonly=True, copy=False, help='Numeric sequence sent to RRA/EBM.')
     ebm_stock_line_ids = fields.One2many('ebm.stock.line', 'move_id', string='EBM Stock Movements', readonly=True)
@@ -177,6 +189,28 @@ class AccountMove(models.Model):
              'reprint always reproduces the document as it was signed even if the '
              'underlying master data later changes.',
     )
+
+    @api.constrains('ebm_is_prefiled', 'invoice_date', 'date', 'company_id')
+    def _check_ebm_is_prefiled_date(self):
+        """The Pre-EBM Backfill flag is a compliance-sensitive escape hatch — it must never
+        be usable to dodge RRA reporting on a document that's actually live. Only allow it
+        for documents genuinely dated before the company's EBM go-live moment."""
+        for move in self:
+            if not move.ebm_is_prefiled:
+                continue
+            company = move.company_id
+            if not company.ebm_lock_date:
+                raise UserError(
+                    f'Cannot mark this document as Pre-EBM Backfill: company "{company.name}" '
+                    'has no recorded EBM go-live date yet.'
+                )
+            move_date = move.invoice_date or move.date
+            if not move_date or move_date >= company.ebm_lock_date.date():
+                raise UserError(
+                    "'Pre-EBM Backfill' can only be used for documents dated before this "
+                    f"company's EBM go-live date ({company.ebm_lock_date.date()}). "
+                    "This document's date does not qualify — correct the date or untick the flag."
+                )
 
     def _ebm_operator(self):
         """Return the human user to stamp on EBM payloads.
@@ -439,11 +473,33 @@ class AccountMove(models.Model):
             if move.move_type == 'entry':
                 continue
             company = move.company_id
+            # Two-way EBM go-live gate: a document dated before go-live MUST be marked
+            # Pre-EBM Backfill to post (it wasn't handled by this EBM setup at all), and
+            # one dated on/after go-live can NEVER be marked Pre-EBM Backfill (closes the
+            # loophole of ticking the box on a live sale to dodge RRA reporting — the
+            # _check_ebm_is_prefiled_date constraint enforces that direction).
+            if (company.ebm_enabled and company.ebm_lock_date
+                    and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')):
+                move_date = move.invoice_date or move.date
+                if move_date and move_date < company.ebm_lock_date.date() and not move.ebm_is_prefiled:
+                    raise UserError(
+                        f"Cannot post {move.name or 'this document'}: its date ({move_date}) is "
+                        f"before this company's EBM go-live ({company.ebm_lock_date.date()}).\n\n"
+                        "If this is a historical record already reported to RRA through the "
+                        "previous system, tick 'Pre-EBM Backfill'. Otherwise correct the date."
+                    )
+                if move.reversed_entry_id and move.reversed_entry_id.ebm_is_prefiled and not move.ebm_is_prefiled:
+                    raise UserError(
+                        f"Cannot post this credit note: it reverses {move.reversed_entry_id.name}, "
+                        "which is marked Pre-EBM Backfill (never sent to RRA, no EBM invoice number "
+                        "assigned). RRA has no original receipt to link this refund to, so it can't "
+                        "be sent either — tick 'Pre-EBM Backfill' on this credit note too."
+                    )
             # Validate prices/quantities FIRST — before any EBM wizard pops up.
-            if company.ebm_enabled and move.move_type in ('out_invoice', 'out_refund'):
+            if company.ebm_enabled and move.move_type in ('out_invoice', 'out_refund') and not move.ebm_is_prefiled:
                 move._check_ebm_line_prices()
             # Check purchase code BEFORE skipping POS invoices (B2B customers need it regardless of source)
-            if company.ebm_enabled and move.move_type in ('out_invoice', 'out_refund'):
+            if company.ebm_enabled and move.move_type in ('out_invoice', 'out_refund') and not move.ebm_is_prefiled:
                 if move._is_ebm_b2b_customer() and not move.ebm_purchase_code:
                     return {
                         'name': 'EBM Purchase Code Required',
@@ -463,6 +519,7 @@ class AccountMove(models.Model):
             if (company.ebm_enabled and company.ebm_initialized
                     and move.move_type == 'out_invoice'
                     and not company.ebm_training_mode
+                    and not move.ebm_is_prefiled
                     and (move.ebm_sales_ty_cd or 'N') not in ('T', 'P')):
                 storable_lines = move.invoice_line_ids.filtered(
                     lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
@@ -475,9 +532,10 @@ class AccountMove(models.Model):
                         "your actual Odoo inventory.\n\n"
                         "Create the invoice from a Sales Order (Sales → Orders → Create Invoice) instead."
                     )
-            if company.ebm_enabled and company.ebm_initialized and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund'):
+            if (company.ebm_enabled and company.ebm_initialized and not move.ebm_is_prefiled
+                    and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')):
                 move._check_vsdc_reachable()
-            if company.ebm_enabled and company.ebm_initialized:
+            if company.ebm_enabled and company.ebm_initialized and not move.ebm_is_prefiled:
                 move._check_ebm_stock_availability()
 
         res = super().action_post()
@@ -494,6 +552,11 @@ class AccountMove(models.Model):
                 continue
             company = move.company_id
             if company.ebm_enabled and company.ebm_initialized:
+                # Pre-EBM backfill: never sent to RRA, regardless of move type. No queue
+                # item, no stockIO — this document exists in Odoo purely for audit continuity.
+                if move.ebm_is_prefiled:
+                    move.write({'ebm_status': 'pre_ebm'})
+                    continue
                 # Invoices born from a POS order must not be re-submitted — the POS order was
                 # already signed. Set ebm_first_sent_ref so the manual button is also blocked.
                 if move.move_type in ('out_invoice', 'out_refund'):
@@ -581,6 +644,12 @@ class AccountMove(models.Model):
                         'sticky': False,
                     },
                 }
+            if move.ebm_is_prefiled:
+                raise UserError(
+                    f"{move.name or 'This document'} is marked Pre-EBM Backfill — it predates "
+                    "EBM go-live and was already reported to RRA through the previous system. "
+                    "It cannot be sent to RRA now."
+                )
             if not move.company_id.ebm_initialized:
                 raise UserError('EBM is not initialized for this company.')
             move._check_vsdc_reachable()
@@ -614,6 +683,10 @@ class AccountMove(models.Model):
                 f"Invoice {self.name} is a vendor bill and cannot be submitted via the sales endpoint. "
                 "Purchases are pull-only from the RRA inbox — stock IO fires automatically "
                 "when the inbox-linked delivery is validated."
+            )
+        if self.ebm_is_prefiled:
+            raise UserError(
+                f"{self.name or 'This document'} is marked Pre-EBM Backfill and cannot be sent to RRA."
             )
         if self.ebm_first_sent_ref:
             raise UserError(
@@ -1317,6 +1390,8 @@ class AccountMove(models.Model):
         self.ensure_one()
         if not company.ebm_enabled or not company.ebm_initialized:
             return
+        if self.ebm_is_prefiled:
+            return
 
         po = self._get_purchase_order()
         is_formal_purchase = po and po.ebm_purchase_inbox_id
@@ -1327,7 +1402,10 @@ class AccountMove(models.Model):
             if not import_inbox.rra_confirmed:
                 try:
                     import_inbox._send_import_decision_to_rra('3')
-                except UserError:
+                except (UserError, RedirectWarning):
+                    # RedirectWarning (missing-lot pre-flight) must propagate with its
+                    # "Open Receipt" button intact, same as UserError — both hold back
+                    # this bill posting rather than letting RRA get ahead of Odoo stock.
                     raise
                 except Exception as e:
                     _logger.warning('EBM: updateImportItems failed for %s: %s', self.name, e)

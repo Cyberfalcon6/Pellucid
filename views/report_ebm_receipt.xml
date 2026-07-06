@@ -174,7 +174,7 @@
                         <div style="text-align: center;">Client Name: <t t-esc="sncu['name'] or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(sncu['vat'] or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
-                        <div style="text-align: center;">Client TIN: <t t-esc="cust_vat if has_tin else 'null'"/></div>
+                        <div style="text-align: center;">Client TIN: <t t-esc="cust_vat if has_tin else 'N/A'"/></div>
                         <t t-if="sncu['phone']">
                             <div style="text-align: center;">Client Tel: <t t-esc="sncu['phone']"/></div>
                         </t>
@@ -427,7 +427,7 @@
                         <div style="text-align: center;">Client Name: <t t-esc="sncu['name'] or 'Walk-in Customer'"/></div>
                         <t t-set="cust_vat" t-value="(sncu['vat'] or '').strip()"/>
                         <t t-set="has_tin"  t-value="bool(cust_vat) and cust_vat.isdigit() and len(cust_vat) == 9 and cust_vat != '999999999'"/>
-                        <div style="text-align: center;">C TIN: <t t-esc="cust_vat if has_tin else 'null'"/></div>
+                        <div style="text-align: center;">C TIN: <t t-esc="cust_vat if has_tin else 'N/A'"/></div>
                         <t t-if="sncu['phone']">
                             <div style="text-align: center;">Customer Tel: <t t-esc="sncu['phone']"/></div>
                         </t>

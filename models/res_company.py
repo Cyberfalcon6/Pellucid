@@ -108,6 +108,14 @@ class ResCompany(models.Model):
         default=False,
         readonly=True,
     )
+    ebm_lock_date = fields.Datetime(
+        string='EBM Go-Live',
+        readonly=True, copy=False,
+        help='Exact moment this company first went live on EBM, stamped automatically at '
+             'initialization and never changed afterward. Invoices/bills dated before this '
+             'moment must be marked "Pre-EBM Backfill" to post, and can never be sent to RRA — '
+             'they were already reported through whatever system was used before EBM.',
+    )
     ebm_last_sync_dt = fields.Char(
         string='Last Code Sync',
         readonly=True,
@@ -716,6 +724,18 @@ class ResCompany(models.Model):
             'last_copy_invc_no':   _counter(info.get('lastCopyInvcNo'),   self.last_copy_invc_no),
         })
 
+    def _ebm_stamp_lock_date(self):
+        """Stamp ebm_lock_date once, at the exact moment EBM first goes live.
+
+        Write-once: re-running initialization (e.g. RRA error 902, "already
+        initialized") must never push this forward, or historical documents
+        already marked Pre-EBM Backfill against the original date could end up
+        on the wrong side of the line.
+        """
+        for company in self:
+            if not company.ebm_lock_date:
+                company.ebm_lock_date = fields.Datetime.now()
+
     def ebm_do_initialize(self, tin, branch_id, device_serial, vsdc_url, environment, mrc_no=None):
         """Called by wizard to perform the actual handshake."""
         self.ensure_one()
@@ -750,6 +770,7 @@ class ResCompany(models.Model):
             # This is expected if the device was already registered with RRA.
             # Set initialized status to True and log as success (not error).
             self.write({'ebm_initialized': True})
+            self._ebm_stamp_lock_date()
             self.env['ebm.log'].sudo().create_log(
                 company=self,
                 operation='initialization',
@@ -765,6 +786,7 @@ class ResCompany(models.Model):
         info = self._parse_init_response(result)
         self._apply_init_data(info)
         self.write({'ebm_initialized': True})
+        self._ebm_stamp_lock_date()
         self.env['ebm.log'].sudo().create_log(
             company=self,
             operation='initialization',
@@ -789,7 +811,8 @@ class ResCompany(models.Model):
             info = self._parse_init_response(result)
             self._apply_init_data(info)
             self.write({'ebm_initialized': True})
-            
+            self._ebm_stamp_lock_date()
+
             # log full result for auditing (crucial if keys are ever lost)
             if 'ebm.log' in self.env:
                 self.env['ebm.log'].sudo().create_log(
@@ -824,6 +847,7 @@ class ResCompany(models.Model):
         """
         self.ensure_one()
         self.write({'ebm_initialized': True})
+        self._ebm_stamp_lock_date()
         self.env['ebm.log'].sudo().create_log(
             company=self,
             operation='initialization',
