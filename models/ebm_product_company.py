@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import fields, models
+from odoo import api, fields, models
 
 
 class EbmProductCompany(models.Model):
@@ -22,6 +22,19 @@ class EbmProductCompany(models.Model):
         ('unique_product_company', 'UNIQUE(product_tmpl_id, company_id)',
          'One EBM stock record per product per company.'),
     ]
+
+    @api.model
+    def _get_stock(self, product_tmpl, company):
+        """Return (ebm_rsd_qty, ebm_rsd_initialized) for this product+company.
+
+        (0.0, False) when no junction row exists — i.e. this company has never
+        had a VSDC-confirmed stock movement for this product.
+        """
+        rec = self.sudo().search([
+            ('product_tmpl_id', '=', product_tmpl.id),
+            ('company_id', '=', company.id),
+        ], limit=1)
+        return (rec.ebm_rsd_qty, rec.ebm_rsd_initialized) if rec else (0.0, False)
 
     def _upsert(self, product_tmpl, company, vals):
         """Update the junction row for (product_tmpl, company), creating it if absent."""

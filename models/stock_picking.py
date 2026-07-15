@@ -59,7 +59,9 @@ class StockPicking(models.Model):
         'picking_type_code',
         'sale_id.invoice_ids.move_type',
         'sale_id.invoice_ids.ebm_status',
+        'sale_id.invoice_ids.ebm_sales_ty_cd',
         'company_id.ebm_enabled', 'company_id.ebm_initialized',
+        'company_id.ebm_training_mode',
     )
     def _compute_ebm_delivery_blocked(self):
         for picking in self:
@@ -68,8 +70,11 @@ class StockPicking(models.Model):
                     and picking.sale_id
                     and picking.company_id.ebm_enabled
                     and picking.company_id.ebm_initialized):
+                # Training/proforma invoices reach 'sent' too but fire no stockIO,
+                # so they must not unlock the delivery (see _ebm_is_fiscal_sale).
                 sent = picking.sale_id.invoice_ids.filtered(
-                    lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+                    lambda inv: inv.move_type == 'out_invoice'
+                    and inv.ebm_status == 'sent' and inv._ebm_is_fiscal_sale()
                 )
                 picking.ebm_delivery_blocked = not bool(sent)
             else:
@@ -115,24 +120,34 @@ class StockPicking(models.Model):
             # Companies can opt out of this gate to decouple delivery from invoicing.
             if (picking.picking_type_code == 'outgoing' and not is_pos_delivery
                     and not company.ebm_allow_delivery_without_invoice):
-                # Check 1: Link to SO with confirmed invoice
+                # Check 1: Link to SO with confirmed FISCAL invoice. Training/proforma
+                # invoices also reach ebm_status 'sent' but fire no stockIO at RRA,
+                # so they must not unlock a real local stock movement.
                 if picking.sale_id:
                     sent = picking.sale_id.invoice_ids.filtered(
-                        lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+                        lambda inv: inv.move_type == 'out_invoice'
+                        and inv.ebm_status == 'sent' and inv._ebm_is_fiscal_sale()
                     )
                     if not sent:
                         raise UserError(
                             f'Cannot validate delivery for "{picking.sale_id.name}": '
-                            'the sales order has no EBM-confirmed invoice. '
-                            'Create an invoice, send it to EBM, and try again.'
+                            'the sales order has no EBM-confirmed fiscal invoice '
+                            '(training/proforma invoices do not count — they send no '
+                            'stock movement to RRA, so goods cannot be delivered '
+                            'against them). Create a normal invoice, send it to EBM, '
+                            'and try again.'
                         )
                 # Check 2: Direct invoice link (for non-SO deliveries)
                 elif picking.ebm_invoice_id:
-                    if picking.ebm_invoice_id.ebm_status != 'sent':
+                    if (picking.ebm_invoice_id.ebm_status != 'sent'
+                            or not picking.ebm_invoice_id._ebm_is_fiscal_sale()):
                         raise UserError(
                             f'Cannot validate delivery: invoice {picking.ebm_invoice_id.name} '
-                            f'has not been sent to RRA yet (status: {picking.ebm_invoice_id.ebm_status}).\n'
-                            'RRA Spec: Invoice must be sent BEFORE stock in/out can be recorded.'
+                            'has not been sent to RRA as a fiscal document '
+                            f'(status: {picking.ebm_invoice_id.ebm_status}, '
+                            f'type: {picking.ebm_invoice_id.ebm_sales_ty_cd or "N"}).\n'
+                            'RRA Spec: a normal (non-training, non-proforma) invoice must be '
+                            'sent BEFORE stock in/out can be recorded.'
                         )
                 else:
                     raise UserError(
@@ -340,20 +355,26 @@ class StockPicking(models.Model):
                     and not company.ebm_allow_delivery_without_invoice):
                 if picking.sale_id:
                     sent = picking.sale_id.invoice_ids.filtered(
-                        lambda inv: inv.move_type == 'out_invoice' and inv.ebm_status == 'sent'
+                        lambda inv: inv.move_type == 'out_invoice'
+                        and inv.ebm_status == 'sent' and inv._ebm_is_fiscal_sale()
                     )
                     if not sent:
                         raise UserError(
                             f'Cannot send stock to EBM for "{picking.sale_id.name}": '
-                            'the sales order has no EBM-confirmed invoice. '
-                            'Create an invoice, send it to EBM, and try again.'
+                            'the sales order has no EBM-confirmed fiscal invoice '
+                            '(training/proforma invoices do not count). '
+                            'Create a normal invoice, send it to EBM, and try again.'
                         )
                 elif picking.ebm_invoice_id:
-                    if picking.ebm_invoice_id.ebm_status != 'sent':
+                    if (picking.ebm_invoice_id.ebm_status != 'sent'
+                            or not picking.ebm_invoice_id._ebm_is_fiscal_sale()):
                         raise UserError(
                             f'Cannot send stock to EBM: invoice {picking.ebm_invoice_id.name} '
-                            f'has not been sent to RRA yet (status: {picking.ebm_invoice_id.ebm_status}).\n'
-                            'RRA Spec: Invoice must be sent BEFORE stock in/out can be recorded.'
+                            'has not been sent to RRA as a fiscal document '
+                            f'(status: {picking.ebm_invoice_id.ebm_status}, '
+                            f'type: {picking.ebm_invoice_id.ebm_sales_ty_cd or "N"}).\n'
+                            'RRA Spec: a normal (non-training, non-proforma) invoice must be '
+                            'sent BEFORE stock in/out can be recorded.'
                         )
                 else:
                     raise UserError(

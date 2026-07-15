@@ -259,7 +259,7 @@
                         <div class="ebm-text-center">Client TIN: <t t-esc="_vat"/></div>
                     </t>
                     <t t-else="">
-                        <div class="ebm-text-center">Client TIN: N/A</div>
+                        <div class="ebm-text-center">Client TIN: </div>
                     </t>
                     <t t-if="ecu.phone">
                         <div class="ebm-text-center">Client Tel:

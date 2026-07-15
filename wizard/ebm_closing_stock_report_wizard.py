@@ -57,7 +57,7 @@ class EbmClosingStockReport(models.TransientModel):
         ).search(product_domain)
 
         # Remaining stock on RRA reports must reflect the EBM *shadow* ledger
-        # (product.ebm_rsd_qty), NOT Odoo's physical on-hand qty. The shadow qty is
+        # (ebm.product.company, per company), NOT Odoo's physical on-hand qty. The shadow qty is
         # the balance as last confirmed to the VSDC. Historical "qty at date" is
         # reconstructed from the confirmed ebm.stock.line trail (rsd_qty = balance
         # AFTER each movement).
@@ -73,9 +73,11 @@ class EbmClosingStockReport(models.TransientModel):
         line_values = []
         for product in products:
             tmpl = product.product_tmpl_id
-            # Current EBM (shadow) balance — fall back to physical only when never seeded.
-            current_qty = float(tmpl.ebm_rsd_qty) if tmpl.ebm_rsd_initialized \
-                else float(product.qty_available or 0.0)
+            # Current EBM (shadow) balance for the report's company — fall back to
+            # physical only when never seeded.
+            rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, self.company_id)
+            current_qty = float(rsd) if initialized \
+                else float(product.with_company(self.company_id).qty_available or 0.0)
 
             # EBM balance as of end-of-day on the report date.
             product_lines = lines_by_product.get(product.id, [])

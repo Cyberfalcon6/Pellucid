@@ -116,7 +116,7 @@
                                     <t t-esc="co.failed_total"/>
                                 </td>
                                 <td class="o_ebm_muted">
-                                    <t t-esc="co.last_sync"/>
+                                    <t t-esc="fmtRraDate(co.last_sync)"/>
                                 </td>
                             </tr>
                         </t>

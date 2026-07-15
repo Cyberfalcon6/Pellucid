@@ -53,7 +53,7 @@
                             </tr>
                             <tr>
                                 <td style="color: #666; padding: 3px 0;">TIN:</td>
-                                <td><t t-esc="doc.company_id.vat or 'N/A'"/></td>
+                                <td><t t-esc="doc.company_id.vat or ''"/></td>
                             </tr>
                             <tr>
                                 <td style="color: #666; padding: 3px 0;">MRC:</td>

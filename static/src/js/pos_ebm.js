@@ -9,6 +9,7 @@ import { PosOrder } from "@point_of_sale/app/models/pos_order";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
 import { Component, useState, useRef, reactive } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
+import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 
 /**
  * Returns true if the POS partner qualifies as a B2B customer for EBM purposes:
@@ -273,6 +274,33 @@ patch(OrderPaymentValidation.prototype, {
         if (company && company.ebm_enabled && order) {
             const isRefund = _ebmIsRefundOrder(order);
 
+            // ── Non-VAT-registered guard: only Type D products can be sold ──
+            // Mirrors sale_order.action_confirm / account_move.action_send_to_ebm.
+            // Without this the server-side payload prep silently coerces every
+            // line to type D and the sale reaches RRA misclassified. Refunds are
+            // exempt (as in account_move) so pre-guard sales stay refundable.
+            if (!isRefund && !company.ebm_vat_registered) {
+                const nonDLines = order.lines.filter((l) => {
+                    const tmpl = l.product_id?.product_tmpl_id;
+                    if (!tmpl) return false;
+                    // Effective type under a non-VAT company: explicit code, else D.
+                    return (tmpl.ebm_effective_tax_ty_cd || tmpl.ebm_tax_ty_cd || 'D') !== 'D';
+                });
+                if (nonDLines.length) {
+                    const names = nonDLines
+                        .map((l) => `  • ${l.product_id.display_name || l.product_id.name}`)
+                        .join("\n");
+                    this.pos.dialog.add(AlertDialog, {
+                        title: "VAT Registration Required",
+                        body:
+                            "Your company is not VAT registered. Only Type D (Non-Taxable) " +
+                            "products can be sold.\n\n" +
+                            "The following products have a non-D tax type:\n" + names,
+                    });
+                    return;   // abort before the order is committed
+                }
+            }
+
             if (isRefund) {
                 const refundLine = order.lines.find(l => l.refunded_orderline_id);
                 const originalOrder = refundLine?.refunded_orderline_id?.order_id;
@@ -467,6 +495,54 @@ patch(PosStore.prototype, {
         this.ebmPaperSize.size = EBM_PAPER_SIZES[(idx + 1) % EBM_PAPER_SIZES.length];
     },
 
+    /**
+     * EBM: one product = one line on the receipt.
+     *
+     * Core calls this right after creating a new orderline. When the same
+     * product at the same price/discount is added, core merges it into the
+     * existing line (quantity bumps) — that stays untouched. But when the
+     * merge is NOT possible (different price, different discount, or a manual
+     * price that disables merging), core would keep a second line for the
+     * same product, and that duplicate is exactly what must never reach the
+     * printed EBM receipt. In that case: drop the new line, select the
+     * existing one, and tell the cashier to adjust it instead.
+     *
+     * Refund orders are exempt — their lines must mirror the original order.
+     * Combo child lines are exempt — they belong to their combo parent.
+     */
+    tryMergeOrderline(order, line, merge, selectedOrderline) {
+        if (
+            this.company.ebm_enabled &&
+            !line.combo_parent_id &&
+            !line.combo_line_ids?.length &&
+            !line.refunded_orderline_id &&
+            !_ebmIsRefundOrder(order)
+        ) {
+            const existing = order.lines.find(
+                (l) =>
+                    l.id !== line.id &&
+                    !l.combo_parent_id &&
+                    l.product_id &&
+                    l.product_id.id === line.product_id?.id
+            );
+            if (existing && !(merge !== false && existing.canBeMergedWith(line))) {
+                const productName = line.product_id?.name || "This product";
+                line.delete();
+                this.selectOrderLine(order, existing);
+                this.dialog.add(AlertDialog, {
+                    title: "Product already on the order",
+                    body:
+                        `"${productName}" is already on this order. ` +
+                        "EBM receipts must show one line per product — " +
+                        "adjust the quantity (or the price/discount) on the " +
+                        "existing line instead of adding a new one.",
+                });
+                return;
+            }
+        }
+        return super.tryMergeOrderline(...arguments);
+    },
+
     _scheduleVsdcPoll() {
         clearTimeout(this._vsdcPollTimer);
         const delay = this.ebmState.vsdcStatus === 'online' ? 30_000 : 15_000;
@@ -560,7 +636,7 @@ patch(OrderReceipt.prototype, {
             vat:    c.vat || c.ebm_tin || '',
             mrc:    c.ebm_mrc_no || '',
             sdc_id: order.ebm_sdc_id || c.ebm_sdc_id || '',
-            cis:    c.ebm_cis_version || '3.0.3',
+            cis:    c.ebm_cis_version || '3.0.0',
         };
     },
 

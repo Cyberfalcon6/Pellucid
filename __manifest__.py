@@ -1,10 +1,29 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.1.24',
+    'version': '3.1.27',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
+    v3.1.27 Changes:
+    - EBM shadow stock is now truly per-company: every read of the shadow ledger
+      (stock_master rsdQty payloads, dispatch-time live re-read, Qty (RRA) display,
+      adjustment/PLU/closing-stock wizards) goes through ebm.product.company for
+      the document's company instead of the shared product.template fields. The
+      legacy template fields are still dual-written as a rollback mirror but are
+      no longer read anywhere.
+    - Fixed the dispatch-time rsdQty re-read never matching shared products
+      (company_id=False templates were excluded by the domain, silently falling
+      back to the stale frozen payload value on retries)
+    - Fixed the local reconcile wizard writing only the legacy template field and
+      not the per-company row
+    - qty_available fallbacks (pre-seed) now evaluate in the document company's
+      context so seeding uses that company's own warehouses
+    - EBM init wizard TIN now auto-fills the company's general Tax ID (vat)
+    - CIS version fixed to the certified 3.0.0: field default and payload
+      fallbacks said 3.0.3, so newly created companies printed an uncertified
+      version on receipts; migration corrects existing 3.0.3 rows
+
     v3.1.20 Changes:
     - Fixed shadow-qty (ebm_rsd_qty) doubling on imports/purchases: the receipt
       picking can already be validated before the stock_io seed reads qty_available
@@ -79,6 +98,7 @@
         'wizard/ebm_purchase_code_wizard_views.xml',
         'wizard/ebm_invoice_number_conflict_wizard_views.xml',
         'wizard/ebm_vat_migration_wizard_views.xml',
+        'wizard/ebm_tax_type_change_wizard_views.xml',
         'views/report_ebm_plu.xml',
         'views/report_ebm_closing_stock.xml',
         'wizard/ebm_closing_stock_report_wizard_views.xml',

@@ -79,6 +79,14 @@ class ProductTemplate(models.Model):
         compute='_compute_ebm_tax_ty_cd',
         store=False,
     )
+    ebm_tax_type_change_allowed = fields.Boolean(
+        string='One-Time Tax Type Change Available',
+        default=False,
+        copy=False,
+        help='Granted only by the VAT registration migration: allows a single '
+             'tax type change after migration, consumed on use. Products typed '
+             'outside the migration never receive it.',
+    )
     ebm_effective_tax_ty_cd = fields.Char(
         string='Effective EBM Tax Type',
         compute='_compute_ebm_effective_tax_ty_cd',
@@ -171,15 +179,25 @@ class ProductTemplate(models.Model):
     ebm_rsd_qty_display = fields.Char(
         string='Qty (RRA)',
         compute='_compute_ebm_rsd_qty_display',
-        help='Human-readable EBM remaining qty. Shows — until first VSDC-confirmed stockIO.',
+        help='Human-readable EBM remaining qty for the current company. '
+             'Shows — until this company\'s first VSDC-confirmed stockIO.',
     )
 
     # ─── Compute helpers ─────────────────────────────────────────────────────
 
-    @api.depends('ebm_rsd_qty', 'ebm_rsd_initialized')
+    @api.depends_context('company')
     def _compute_ebm_rsd_qty_display(self):
+        rows = self.env['ebm.product.company'].sudo().search([
+            ('product_tmpl_id', 'in', self.ids),
+            ('company_id', '=', self.env.company.id),
+        ])
+        by_tmpl = {r.product_tmpl_id.id: r for r in rows}
         for rec in self:
-            rec.ebm_rsd_qty_display = '—' if not rec.ebm_rsd_initialized else f'{rec.ebm_rsd_qty:,.2f}'
+            row = by_tmpl.get(rec.id)
+            if row and row.ebm_rsd_initialized:
+                rec.ebm_rsd_qty_display = f'{row.ebm_rsd_qty:,.2f}'
+            else:
+                rec.ebm_rsd_qty_display = '—'
 
 
     @api.depends('ebm_item_cls_id', 'ebm_item_cls_id.code')
@@ -278,9 +296,16 @@ class ProductTemplate(models.Model):
         return records
 
     def write(self, vals):
+        voucher_consumers = self.env['product.template']
         if 'ebm_tax_ty_id' in vals and not self.env.context.get('allow_ebm_tax_type_change'):
             for rec in self:
-                if rec.ebm_tax_ty_id:
+                if not rec.ebm_tax_ty_id or rec.ebm_tax_ty_id.id == vals['ebm_tax_ty_id']:
+                    continue  # first assignment or no-op: never blocked, never consumes
+                # Clearing is not a "change" the voucher covers — it would let the
+                # type be re-assigned freely afterwards via the first-set path.
+                if rec.ebm_tax_type_change_allowed and vals['ebm_tax_ty_id']:
+                    voucher_consumers |= rec
+                else:
                     raise ValidationError(
                         f'EBM Tax Type for "{rec.name}" is already set to '
                         f'"{rec.ebm_tax_ty_id.name}" and cannot be changed.\n\n'
@@ -288,6 +313,8 @@ class ProductTemplate(models.Model):
                     )
         vals = self._coerce_type_from_ebm_item_ty(vals)
         res = super().write(vals)
+        if voucher_consumers:
+            voucher_consumers.write({'ebm_tax_type_change_allowed': False})
         trigger = {'ebm_item_ty_id', 'ebm_pkg_unit_id', 'ebm_qty_unit_id', 'ebm_orign_nat_cd'}
         if trigger & set(vals.keys()):
             self._auto_assign_ebm_item_cd()
@@ -371,6 +398,25 @@ class ProductTemplate(models.Model):
             # Only allow tax type D for non-VAT companies
             domain.append(('code', '=', 'D'))
         return domain
+
+    # ─── One-time post-migration tax type change ──────────────────────────────
+
+    def action_open_tax_type_change_wizard(self):
+        self.ensure_one()
+        if not self.ebm_tax_type_change_allowed:
+            raise UserError(
+                f'Product "{self.name}" has no one-time tax type change available. '
+                'The tax type can only be changed once after the VAT registration '
+                'migration, and only for products that went through it.'
+            )
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Change EBM Tax Type (One-Time)',
+            'res_model': 'ebm.tax.type.change.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_product_id': self.id},
+        }
 
     # ─── Register item with EBM ───────────────────────────────────────────────
 

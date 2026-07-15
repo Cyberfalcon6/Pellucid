@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- One-Time Tax Type Change Wizard -->
+    <record id="ebm_tax_type_change_wizard_form" model="ir.ui.view">
+        <field name="name">EBM One-Time Tax Type Change Wizard</field>
+        <field name="model">ebm.tax.type.change.wizard</field>
+        <field name="arch" type="xml">
+            <form>
+                <div class="alert alert-danger" role="alert">
+                    <strong>One-Time Change — Final</strong><br /> This product received a
+                    single tax type change from the VAT registration migration. Once you
+                    confirm, the tax type is <strong>permanently locked</strong> and can
+                    never be changed again. </div>
+
+                <group>
+                    <field name="product_id" readonly="1" options="{'no_open': True}" />
+                    <field name="current_tax_ty_id" options="{'no_open': True}" />
+                    <field name="new_tax_ty_id" options="{'no_create': True, 'no_open': True}" />
+                </group>
+
+                <footer>
+                    <button name="action_confirm" type="object"
+                        string="Change Tax Type (Final)" class="btn-danger"
+                        confirm="This is the only permitted change. After this, the tax type is locked forever. Continue?" />
+                    <button string="Cancel" class="btn-secondary" special="cancel" />
+                </footer>
+            </form>
+        </field>
+    </record>
+
+</odoo>
