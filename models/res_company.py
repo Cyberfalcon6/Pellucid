@@ -282,7 +282,7 @@ class ResCompany(models.Model):
 
     ebm_cis_version = fields.Char(
         string='CIS Software Version',
-        default='3.0.3',
+        default='3.0.0',
         help='Software version identifier printed on every receipt (Art. 7.7 of CIS spec).',
     )
     ebm_opening_deposit = fields.Float(
@@ -751,6 +751,10 @@ class ResCompany(models.Model):
         if mrc_no:
             init_vals['ebm_mrc_no'] = mrc_no
         self.write(init_vals)
+        # Mirror the TIN onto the company's general Tax ID (partner vat) so
+        # receipts/reports that read co.vat show the RRA TIN without re-entry.
+        if tin and self.vat != tin:
+            self.vat = tin
         client = self._get_vsdc_client()
         try:
             result = client.initialize()

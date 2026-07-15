@@ -1,10 +1,56 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 
 class SaleOrderLine(models.Model):
     _inherit = 'sale.order.line'
+
+    # ─── EBM: one product = one line ─────────────────────────────────────────
+    # RRA EBM receipts must never repeat a product. The sales order is the entry
+    # point of the sales flow, so it is guarded at the moment the line is typed:
+    # the onchange fires instantly in the form (clears the picked product and
+    # warns), and the constraint makes the rule unbypassable on save (imports,
+    # API writes, list-view edits that skip the onchange).
+
+    @api.onchange('product_id')
+    def _onchange_ebm_duplicate_product(self):
+        if not self.product_id or self.display_type:
+            return
+        company = self.order_id.company_id or self.company_id
+        if not company.ebm_enabled:
+            return
+        duplicate = self.order_id.order_line.filtered(
+            lambda l: l != self and not l.display_type and l.product_id == self.product_id
+        )
+        if duplicate:
+            name = self.product_id.display_name
+            self.product_id = False
+            return {'warning': {
+                'title': 'Product already on this order',
+                'message': (
+                    f'"{name}" is already on another line. EBM receipts must show '
+                    'one line per product — increase the quantity on the existing '
+                    'line instead of adding a new one.'
+                ),
+            }}
+
+    @api.constrains('product_id', 'order_id')
+    def _check_ebm_duplicate_product(self):
+        for line in self:
+            if not line.product_id or line.display_type:
+                continue
+            if not line.order_id.company_id.ebm_enabled:
+                continue
+            duplicate = line.order_id.order_line.filtered(
+                lambda l: l != line and not l.display_type and l.product_id == line.product_id
+            )
+            if duplicate:
+                raise ValidationError(
+                    f'"{line.product_id.display_name}" appears on more than one line of '
+                    f'{line.order_id.name}. EBM receipts must show one line per product — '
+                    'increase the quantity on the existing line instead.'
+                )
 
     ebm_qty_reported = fields.Float(
         string='EBM Qty Reported',

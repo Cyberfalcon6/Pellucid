@@ -197,19 +197,9 @@ class EbmPurchaseInbox(models.Model):
         total_from_rra = len(purchase_list)
         _logger.info(f"[EBM] Found {total_from_rra} purchase items in response")
 
-        new_count = 0
         for rec in purchase_list:
-            # spplrInvcNo is the seller's invoice number — use it as our dedup key
             invc_no = str(rec.get('spplrInvcNo', ''))
             spplr_tin = rec.get('spplrTin', '')
-
-            existing = self.search([
-                ('company_id', '=', company.id),
-                ('spplr_tin', '=', spplr_tin),
-                ('rra_invc_no', '=', invc_no),
-            ], limit=1)
-            if existing:
-                continue
 
             pch_dt = None
             pch_dt_raw = rec.get('salesDt') or ''
@@ -236,7 +226,6 @@ class EbmPurchaseInbox(models.Model):
                 'status': 'pending',
                 'last_req_dt': fields.Datetime.now(),
             })
-            new_count += 1
 
         # Only advance the cursor when RRA actually returned items. Advancing on
         # an empty response would place the cursor ahead of any purchases RRA adds
@@ -247,11 +236,8 @@ class EbmPurchaseInbox(models.Model):
         if total_from_rra == 0:
             message = 'No purchases found on RRA for this period.'
             msg_type = 'info'
-        elif new_count == 0:
-            message = f'All {total_from_rra} purchase(s) from RRA are already in your inbox.'
-            msg_type = 'info'
         else:
-            message = f'{new_count} new purchase(s) added ({total_from_rra} received from RRA).'
+            message = f'{total_from_rra} purchase(s) received from RRA and added to the inbox.'
             msg_type = 'success'
 
         return {

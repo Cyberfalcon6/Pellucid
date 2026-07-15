@@ -60,12 +60,14 @@ class EbmPluReportWizard(models.TransientModel):
                     if product and not product.is_storable:
                         continue
 
-                    # Remaining stock must be the EBM shadow balance (ebm_rsd_qty),
-                    # not Odoo's physical qty_available. Fall back to physical only
-                    # when the shadow ledger was never seeded for this product.
+                    # Remaining stock must be the EBM shadow balance for the current
+                    # company, not Odoo's physical qty_available. Fall back to physical
+                    # only when the shadow ledger was never seeded for this product.
                     if product:
                         tmpl = product.product_tmpl_id
-                        stock_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+                        rsd, initialized = self.env['ebm.product.company']._get_stock(
+                            tmpl, self.env.company)
+                        stock_qty = rsd if initialized else product.qty_available
                     else:
                         stock_qty = 0.0
                     

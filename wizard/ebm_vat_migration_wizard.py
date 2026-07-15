@@ -68,9 +68,12 @@ class EbmVatMigrationWizard(models.TransientModel):
                         f'Tax type code "{line.new_tax_type}" not found in EBM codes. '
                         'Please check your EBM code configuration.'
                     )
-                line.product_id.with_context(allow_ebm_tax_type_change=True).write(
-                    {'ebm_tax_ty_id': tax_rec.id}
-                )
+                line.product_id.with_context(allow_ebm_tax_type_change=True).write({
+                    'ebm_tax_ty_id': tax_rec.id,
+                    # Migrated products get exactly one post-migration tax type
+                    # change; products typed anywhere else never receive this.
+                    'ebm_tax_type_change_allowed': True,
+                })
 
         self.company_id.ebm_vat_registered = True
 

@@ -44,6 +44,13 @@
                                 role="alert">
                                 Tax type is fixed to D — company is not VAT registered.
                             </div>
+                            <field name="ebm_tax_type_change_allowed" invisible="1" />
+                            <div invisible="not ebm_tax_type_change_allowed" colspan="2">
+                                <button name="action_open_tax_type_change_wizard"
+                                    string="Change Tax Type (one-time)"
+                                    type="object" class="btn-warning"
+                                    help="Granted by the VAT registration migration: this product may change its tax type once. After that, it is locked permanently." />
+                            </div>
                         </group>
                         <group>
                             <field name="ebm_pkg_unit_id" options="{'no_create': True}"
@@ -74,7 +81,7 @@
                                       class="badge text-bg-warning ms-2">Price changed — re-register</span>
                             </div>
                             <field name="ebm_stock_master_sent" readonly="1" />
-                            <field name="ebm_rsd_qty" readonly="1" string="EBM Remaining Qty" />
+                            <field name="ebm_rsd_qty_display" readonly="1" string="EBM Remaining Qty" />
                         </group>
                         <group>
                             <button name="action_sync_ebm_registration_status"
@@ -117,12 +124,11 @@
         <field name="model">product.template</field>
         <field name="arch" type="xml">
             <list string="Products" default_order="name asc"
-                  decoration-warning="not ebm_rsd_initialized">
+                  decoration-warning="ebm_rsd_qty_display == '—'">
                 <field name="name" string="Product"/>
                 <field name="default_code" string="Ref." optional="show"/>
                 <field name="qty_available" string="Qty (Physical)"/>
                 <field name="ebm_rsd_qty_display" string="Qty (RRA)"/>
-                <field name="ebm_rsd_initialized" column_invisible="1"/>
                 <field name="ebm_effective_tax_ty_cd" string="Tax Type"/>
                 <field name="ebm_item_cls_cd" string="Item Class"/>
                 <field name="ebm_item_cd" string="EBM Code" optional="show"/>

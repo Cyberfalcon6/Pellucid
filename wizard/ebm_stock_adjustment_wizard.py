@@ -32,7 +32,8 @@ class EbmStockAdjustmentWizard(models.TransientModel):
             if not tmpl.is_storable:
                 continue
             physical_qty = tmpl.qty_available
-            ebm_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else 0.0
+            rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, self.env.company)
+            ebm_qty = rsd if initialized else 0.0
             delta = round(physical_qty - ebm_qty, 4)
 
             # Count pending stock moves: these may fully explain the gap, so
@@ -156,7 +157,9 @@ class EbmStockAdjustmentLine(models.TransientModel):
 
         # Read current shadow and physical from DB — not from wizard line fields,
         # which are readonly and may not be transmitted back by the client.
-        current_rsd = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else 0.0
+        company = self.wizard_id.company_id or self.env.company
+        rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, company)
+        current_rsd = rsd if initialized else 0.0
         physical = round(sum(tmpl.product_variant_ids.mapped('qty_available')), 4)
 
         # Direction from DB state, not from self.delta which may be 0 if the
@@ -170,6 +173,9 @@ class EbmStockAdjustmentLine(models.TransientModel):
             'ebm_rsd_qty': new_rsd,
             'ebm_rsd_initialized': True,
         })
+        self.env['ebm.product.company'].sudo()._upsert(
+            tmpl, company, {'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True},
+        )
         _logger.info(
             'EBM shadow reset [%s]: %.4f → %.4f (physical=%.4f, reason: %s)',
             tmpl.name, old_rsd, new_rsd, physical, reason,

@@ -418,6 +418,28 @@ class PosOrder(models.Model):
                 + '\n'.join(f'  • {name}' for name in missing_cls)
             )
 
+        # Non-VAT-registered guard: only Type D products can be sold — mirrors
+        # sale_order.action_confirm / account_move.action_send_to_ebm. Without it
+        # the tax_ty coercion below silently misreports non-D lines as D. Uses the
+        # raw ebm_tax_ty_cd (not ebm_effective_tax_ty_cd, whose compute reads
+        # env.company — unreliable from the queue cron in multi-company setups);
+        # under a non-VAT company an untyped product is effectively D anyway.
+        # Refunds are exempt (as in account_move) so pre-guard sales stay refundable.
+        if not is_refund and not company.ebm_vat_registered:
+            non_d_lines = [
+                line.product_id.display_name
+                for line in self.lines
+                if line.product_id
+                and line.product_id.product_tmpl_id.ebm_tax_ty_cd
+                and line.product_id.product_tmpl_id.ebm_tax_ty_cd != 'D'
+            ]
+            if non_d_lines:
+                raise UserError(
+                    "Your company is not VAT registered. Only Type D (Non-Taxable) products can be sold.\n\n"
+                    "The following products have a non-D tax type:\n"
+                    + "\n".join(f"  • {name}" for name in non_d_lines)
+                )
+
         # Type D (Non-Taxable) cannot be mixed with other tax types on the same receipt —
         # mirrors the check in account_move.action_send_to_ebm.
         tax_types = set()
@@ -1007,7 +1029,7 @@ class PosOrder(models.Model):
                 'vat':    co.vat or co.ebm_tin or '',
                 'mrc':    co.ebm_mrc_no or '',
                 'sdc_id': self.ebm_sdc_id or co.ebm_sdc_id or '',
-                'cis':    co.ebm_cis_version or '3.0.3',
+                'cis':    co.ebm_cis_version or '3.0.0',
                 'branch': co.ebm_branch_id or '00',
             },
             'customer': {

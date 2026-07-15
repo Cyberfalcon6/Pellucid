@@ -459,11 +459,18 @@ class EbmQueue(models.Model):
                 # Re-read rsdQty from the live shadow balance at dispatch time.
                 # The value frozen in payload_json is stale on retries and wrong
                 # when concurrent sales dispatched out of order.
+                # Shared products have company_id = False, so the domain must
+                # accept both company-owned and shared templates.
                 tmpl = self.env['product.template'].sudo().search(
-                    [('ebm_item_cd', '=', item_cd), ('company_id', '=', company.id)],
+                    ['&', ('ebm_item_cd', '=', item_cd),
+                     '|', ('company_id', '=', company.id), ('company_id', '=', False)],
                     limit=1,
                 )
-                live_rsd = round(tmpl.ebm_rsd_qty, 2) if (tmpl and tmpl.ebm_rsd_initialized) else payload.get('rsdQty', 0)
+                if tmpl:
+                    rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, company)
+                else:
+                    rsd, initialized = 0.0, False
+                live_rsd = round(rsd, 2) if initialized else payload.get('rsdQty', 0)
                 result = client.save_stock_master(
                     item_cd=item_cd,
                     rsd_qty=live_rsd,
@@ -981,6 +988,14 @@ class EbmQueue(models.Model):
         Any UserError is caught by the caller and logged; delivery stays 'assigned'.
         """
         company = self.company_id
+        # Training/proforma sends fire no stockIO at RRA (_enqueue_synthetic_stock_io
+        # skips them), so the local delivery must never be validated — and leaving it
+        # 'assigned' would keep the quantities reserved (untradeable) forever. Delete
+        # it instead (releases the reservation; falls back to cancel). Runs regardless
+        # of the auto-validate setting: the gate blocks manual validation anyway.
+        if not self.move_id._ebm_is_fiscal_sale():
+            self._drop_nonfiscal_sale_delivery()
+            return
         if not company.ebm_auto_validate_delivery:
             return
         so = self.move_id.invoice_line_ids.sale_line_ids.order_id
@@ -991,6 +1006,52 @@ class EbmQueue(models.Model):
         )
         for picking in to_validate:
             self._fill_and_validate(picking)
+
+    def _drop_nonfiscal_sale_delivery(self):
+        """Delete the pending delivery of a training/proforma sale once the VSDC
+        confirms it.
+
+        A non-fiscal sale sends no stockIO to RRA, so its delivery can never be
+        validated (the gate in stock_picking._action_done blocks it) — but a
+        picking left 'assigned' keeps its quantities reserved and untradeable.
+        Core stock.picking.unlink() cancels the moves first (releasing the
+        reservation) and only refuses for done pickings, which are skipped here
+        anyway. If unlink still fails (access rules, chained moves), fall back to
+        cancelling so the reservation is released either way. The audit note goes
+        on the sale order, which outlives the deleted picking.
+        """
+        move = self.move_id
+        so = move.invoice_line_ids.sale_line_ids.order_id
+        if not so:
+            return
+        to_drop = so.picking_ids.filtered(
+            lambda p: p.picking_type_code == 'outgoing'
+            and p.state not in ('done', 'cancel')
+        )
+        if not to_drop:
+            return
+        names = ', '.join(to_drop.mapped('name'))
+        doc_ty = 'Proforma' if (move.ebm_sales_ty_cd or 'N') == 'P' else 'Training'
+        try:
+            to_drop.sudo().unlink()
+            outcome = 'deleted'
+        except Exception as e:
+            _logger.warning(
+                'EBM: could not delete non-fiscal delivery %s (%s) — cancelling instead',
+                names, e,
+            )
+            to_drop.sudo().action_cancel()
+            outcome = 'cancelled'
+        so.message_post(body=(
+            f'Delivery {names} {outcome} automatically: invoice {move.name} was '
+            f'confirmed as {doc_ty} — no stock movement was reported to RRA, so no '
+            'local stock may move either. Reserved quantities have been released.'
+        ))
+        _logger.info(
+            'EBM: %s delivery %s for non-fiscal (training/proforma) sale %s — '
+            'reservation released, no stockIO was sent to RRA',
+            outcome, names, move.name,
+        )
 
     def _auto_return_sale_delivery(self):
         """Create and validate a stock return when RRA confirms a credit note.
@@ -1008,6 +1069,17 @@ class EbmQueue(models.Model):
             return
         credit_note = self.move_id
         original_invoice = credit_note.reversed_entry_id
+        # Mirror of _enqueue_synthetic_stock_refund_io's skip: a training/proforma
+        # refund (either side) sends no return stockIO to RRA, so no local return
+        # picking may be created or validated either.
+        if not credit_note._ebm_is_fiscal_sale() or (
+                original_invoice and not original_invoice._ebm_is_fiscal_sale()):
+            _logger.info(
+                'EBM auto-return: skipped for %s — training/proforma document, '
+                'no return stockIO was sent to RRA so local stock must not move',
+                credit_note.name,
+            )
+            return
         if not original_invoice:
             _logger.info('EBM auto-return: no reversed_entry_id on %s', credit_note.name)
             return
@@ -1108,7 +1180,8 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
-            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+            rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, move.company_id)
+            rsd_qty = rsd if initialized else product.with_company(move.company_id).qty_available
             # Collapse any pending/retry stock_master for this item — only the
             # freshest snapshot matters (saveStockMaster is last-write-wins).
             self.env['ebm.queue'].sudo().search([
@@ -1147,7 +1220,8 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
-            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+            rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, pos_order.company_id)
+            rsd_qty = rsd if initialized else product.with_company(pos_order.company_id).qty_available
             self.env['ebm.queue'].sudo().search([
                 ('operation', '=', 'stock_master'),
                 ('status', 'in', ['pending', 'retry']),
@@ -1196,8 +1270,8 @@ class EbmQueue(models.Model):
                 "SELECT pg_try_advisory_xact_lock(hashtext(%s))",
                 [f'ebm_rsd_{tmpl.id}'],
             )
-            tmpl_fresh = tmpl.with_context(prefetch_fields=False)
-            current_rsd = tmpl_fresh.ebm_rsd_qty if tmpl_fresh.ebm_rsd_initialized else 0.0
+            rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, self.company_id)
+            current_rsd = rsd if initialized else 0.0
             signed = qty if sar_ty_cd == '06' else -qty
             new_rsd = round(current_rsd + signed, 4)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
@@ -1220,7 +1294,8 @@ class EbmQueue(models.Model):
             return
         tmpl = product.product_tmpl_id
         item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
-        rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+        rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, stock_move.company_id)
+        rsd_qty = rsd if initialized else product.with_company(stock_move.company_id).qty_available
         queue_item = self.env['ebm.queue'].sudo().enqueue(
             operation='stock_master',
             ref=f'StockMaster:{item_cd}@ADJ{stock_move.id}',
@@ -1252,7 +1327,8 @@ class EbmQueue(models.Model):
             seen.add(product.id)
             tmpl = product.product_tmpl_id
             item_cd = (tmpl.ebm_item_cd or tmpl.default_code or f'PRD{product.id}')[:20]
-            rsd_qty = tmpl.ebm_rsd_qty if tmpl.ebm_rsd_initialized else product.qty_available
+            rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, self.company_id)
+            rsd_qty = rsd if initialized else product.with_company(self.company_id).qty_available
             queue_item = self.env['ebm.queue'].sudo().enqueue(
                 operation='stock_master',
                 ref=f'StockMaster:{item_cd}@{self.ref}',
@@ -1276,24 +1352,26 @@ class EbmQueue(models.Model):
         ])
         for sl in stock_lines:
             tmpl = sl.product_id.product_tmpl_id
-            if tmpl.ebm_rsd_initialized:
-                base = tmpl.ebm_rsd_qty
+            rsd, initialized = self.env['ebm.product.company']._get_stock(tmpl, self.company_id)
+            product_co = sl.product_id.with_company(self.company_id)
+            if initialized:
+                base = rsd
             elif sl.sar_ty_cd == '06':
                 # Informal purchase: goods not physically received in Odoo, so
                 # qty_available excludes this purchase — seed from qty_available as-is.
-                base = sl.product_id.qty_available
+                base = product_co.qty_available
             elif self._stock_line_receipt_done(sl):
                 # Receipt already validated before this stock_io confirmed — e.g. imports'
                 # _write_back_to_source(import_inbox_id branch) defensively validates the
                 # picking the moment updateImportItems confirms, which in the normal flow
                 # (import_item before stock_io) runs BEFORE this code. qty_available already
                 # includes sl.qty here, so it must be backed out or the seed double-counts.
-                base = sl.product_id.qty_available - sl.qty
+                base = product_co.qty_available - sl.qty
             else:
                 # Formal purchase/import/sale (first initialization), receipt not yet
                 # validated: qty_available is still the pre-move balance — the incoming
                 # quantity (sl.qty) will be applied when goods arrive.
-                base = sl.product_id.qty_available
+                base = product_co.qty_available
             new_rsd = base + sl.qty   # qty is signed (neg=out, pos=in)
             tmpl.sudo().write({'ebm_rsd_qty': new_rsd, 'ebm_rsd_initialized': True})
             self.env['ebm.product.company'].sudo()._upsert(
@@ -1406,7 +1484,9 @@ class EbmQueue(models.Model):
                 'id':                r[0],
                 'name':              r[1],
                 'initialized':       r[2],
-                'last_sync':         r[3] or '—',
+                # ebm_last_sync_dt is a Char field already in RRA format
+                # (YYYYMMDDHHMMSS) and already in Rwanda local time — pass through as-is.
+                'last_sync':         r[3] or None,
                 'last_purchase_req': fields.Datetime.to_string(r[4]) if r[4] else None,
                 'last_import_req':   fields.Datetime.to_string(r[5]) if r[5] else None,
                 'last_notice_req':   fields.Datetime.to_string(r[6]) if r[6] else None,

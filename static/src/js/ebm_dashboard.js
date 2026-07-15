@@ -6,15 +6,32 @@ import { Component, useState, onMounted, onWillUnmount } from "@odoo/owl";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
+// All datetimes are stored in UTC and displayed in Rwanda time, regardless of
+// the viewer's browser timezone, so the dashboard matches the server logs and
+// the lastReqDt values sent to RRA.
+const RW_TZ = 'Africa/Kigali';
+
 function fmtDate(dtStr) {
     if (!dtStr || dtStr === '—') return '—';
     try {
         const d = new Date(dtStr.replace(' ', 'T') + 'Z');
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-             + ' ' + d.toLocaleDateString([], { day: '2-digit', month: 'short' });
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: RW_TZ })
+             + ' ' + d.toLocaleDateString([], { day: '2-digit', month: 'short', timeZone: RW_TZ });
     } catch {
         return dtStr;
     }
+}
+
+// ebm_last_sync_dt is stored as a raw RRA-format string (YYYYMMDDHHMMSS)
+// that is already in Rwanda local time — no timezone conversion needed,
+// just reformat for display.
+function fmtRraDate(rraStr) {
+    if (!rraStr || rraStr === '—') return '—';
+    const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(rraStr);
+    if (!m) return rraStr;
+    const [, year, month, day, hour, minute, second] = m;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${hour}:${minute}:${second} ${day} ${months[parseInt(month, 10) - 1]}`;
 }
 
 // ── Main dashboard component ───────────────────────────────────────────────
@@ -63,7 +80,7 @@ class EbmDashboard extends Component {
             this.state.failing   = data.failing;
             this.state.stock     = data.stock || { diverged: [], diverged_count: 0, unmatched_count: 0 };
             this.state.lastRefresh = new Date().toLocaleTimeString([], {
-                hour: '2-digit', minute: '2-digit', second: '2-digit'
+                hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: RW_TZ
             });
         } catch (e) {
             this.notification.add("Failed to load EBM dashboard data", { type: "danger" });
@@ -153,6 +170,7 @@ class EbmDashboard extends Component {
     }
 
     fmtDate(dtStr) { return fmtDate(dtStr); }
+    fmtRraDate(rraStr) { return fmtRraDate(rraStr); }
 }
 
 registry.category("actions").add("rra_ebm.Dashboard", EbmDashboard);

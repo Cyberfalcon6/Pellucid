@@ -3,7 +3,7 @@ import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
 from odoo import api, fields, models, SUPERUSER_ID
-from odoo.exceptions import UserError, RedirectWarning
+from odoo.exceptions import UserError, RedirectWarning, ValidationError
 from odoo.tools import html2plaintext
 from ..vsdc_client import VSDCClient, EBM_RESPONSE_CODES, extract_duplicate_invoice_error
 
@@ -112,6 +112,62 @@ REFUND_REASON_CODES = [
     ('11', '11 - Wrong Item(s)'), ('12', '12 - Wrong tax type'),
     ('13', '13 - Other reason'),
 ]
+
+
+class AccountMoveLine(models.Model):
+    _inherit = 'account.move.line'
+
+    # ─── EBM: one product = one line ─────────────────────────────────────────
+    # Mirrors sale.order.line: instant onchange warning in the form, hard
+    # constraint on save. Customer invoices only — credit notes mirror their
+    # original (which may predate the rule) and vendor docs don't print EBM
+    # sales receipts.
+
+    def _ebm_one_line_per_product_applies(self):
+        self.ensure_one()
+        move = self.move_id
+        return (
+            move.move_type == 'out_invoice'
+            and move.company_id.ebm_enabled
+            and self.product_id
+            and self.display_type == 'product'
+        )
+
+    @api.onchange('product_id')
+    def _onchange_ebm_duplicate_product(self):
+        if not self._ebm_one_line_per_product_applies():
+            return
+        duplicate = self.move_id.invoice_line_ids.filtered(
+            lambda l: l != self and l.display_type == 'product'
+            and l.product_id == self.product_id
+        )
+        if duplicate:
+            name = self.product_id.display_name
+            self.product_id = False
+            return {'warning': {
+                'title': 'Product already on this invoice',
+                'message': (
+                    f'"{name}" is already on another line. EBM receipts must show '
+                    'one line per product — increase the quantity on the existing '
+                    'line instead of adding a new one.'
+                ),
+            }}
+
+    @api.constrains('product_id', 'move_id')
+    def _check_ebm_duplicate_product(self):
+        for line in self:
+            if not line._ebm_one_line_per_product_applies():
+                continue
+            duplicate = line.move_id.invoice_line_ids.filtered(
+                lambda l: l != line and l.display_type == 'product'
+                and l.product_id == line.product_id
+            )
+            if duplicate:
+                raise ValidationError(
+                    f'"{line.product_id.display_name}" appears on more than one line of '
+                    f'{line.move_id.display_name}. EBM receipts must show one line per '
+                    'product — increase the quantity on the existing line instead.'
+                )
 
 
 class AccountMove(models.Model):
@@ -277,7 +333,7 @@ class AccountMove(models.Model):
                 'vat':     co.vat or co.ebm_tin or '',
                 'mrc':     co.ebm_mrc_no or '',
                 'sdc_id':  self.ebm_sdc_id or co.ebm_sdc_id or '',
-                'cis':     co.ebm_cis_version or '3.0.3',
+                'cis':     co.ebm_cis_version or '3.0.0',
                 'branch':  co.ebm_branch_id or '00',
             },
             'customer': {
@@ -468,6 +524,20 @@ class AccountMove(models.Model):
         """Return the POS order that generated this invoice, or an empty recordset."""
         return self.env['pos.order'].sudo().search([('account_move', '=', self.id)], limit=1)
 
+    def _ebm_is_fiscal_sale(self):
+        """True when this customer document counts as a REAL fiscal sale toward RRA.
+
+        Training ('T') and Proforma ('P') documents are signed by the VSDC but fire
+        no stockIO/stockMaster (see _enqueue_synthetic_stock_io), so RRA's stock
+        ledger never moves. Local stock must mirror that: a non-fiscal document
+        must never auto-validate a delivery, create a return, or satisfy the
+        delivery gate — stockIO and the local stock movement are one transaction.
+        Company training mode makes every send training-typed, hence non-fiscal.
+        """
+        self.ensure_one()
+        return ((self.ebm_sales_ty_cd or 'N') not in ('P', 'T')
+                and not self.company_id.ebm_training_mode)
+
     def action_post(self):
         for move in self:
             if move.move_type == 'entry':
@@ -563,7 +633,57 @@ class AccountMove(models.Model):
                         "(EBM → Inbox) and use Receive & Match.\n"
                         "  • Your own harvest: create a normal "
                         "Purchase Order (Purchase → Orders → New) — no RRA inbox link is needed. "
-                        
+
+                    )
+                # Block bills whose linked PO cannot actually receive stock. Posting fires
+                # the stockIO immediately, but the receipt (which keeps Odoo's physical
+                # stock in step with RRA's ledger) can only be auto-validated afterwards —
+                # if the PO was never confirmed, or its receipt was already cancelled,
+                # that auto-validate silently no-ops and RRA permanently believes it has
+                # stock Odoo never received. See _auto_validate_purchase_receipt.
+                po_problems = []
+                seen_po_ids = set()
+                for line in storable_bill_lines.filtered(lambda l: l.purchase_line_id):
+                    po = line.purchase_line_id.order_id
+                    if po.id in seen_po_ids:
+                        continue
+                    seen_po_ids.add(po.id)
+                    if po.state != 'purchase':
+                        po_problems.append(f'  • {po.name}: not confirmed (status: {po.state})')
+                        continue
+                    incoming = po.picking_ids.filtered(lambda p: p.picking_type_code == 'incoming')
+                    if not incoming.filtered(lambda p: p.state != 'cancel'):
+                        po_problems.append(f'  • {po.name}: its receipt has been cancelled')
+                if po_problems:
+                    raise UserError(
+                        "Cannot post this vendor bill: the linked Purchase Order cannot receive "
+                        "stock, so RRA's ledger would gain this quantity with no matching Odoo "
+                        "receipt — a permanent, unrecoverable divergence.\n\n"
+                        + '\n'.join(po_problems)
+                        + "\n\nConfirm the Purchase Order and make sure it has an active "
+                        "(non-cancelled) receipt before posting this bill."
+                    )
+                # Every purchased item must be EBM-registered (saveItems) BEFORE the bill
+                # posts. Downstream, _enqueue_purchase_stock_io silently drops unregistered
+                # lines from the stockIO — the bill posts cleanly, RRA never learns of the
+                # stock-in, and the PO receipt is never auto-validated (it waits on a stockIO
+                # confirmation that will never come). Blocking here also transitively blocks
+                # receiving: the receipt gate in stock_picking._action_done requires a posted
+                # bill, so an unregistered item can't enter stock through any path.
+                unregistered = [
+                    line.product_id.name
+                    for line in move.invoice_line_ids.filtered(
+                        lambda l: l.product_id and l.display_type == 'product'
+                        and not l.product_id.product_tmpl_id.ebm_registered
+                    )
+                ]
+                if unregistered:
+                    raise UserError(
+                        "Cannot post this vendor bill: the following products are not "
+                        "EBM-registered with RRA:\n\n"
+                        + '\n'.join(f'  • {name}' for name in dict.fromkeys(unregistered))
+                        + "\n\nRegister each product first (product form → 'Register EBM Item'), "
+                        "then post the bill again."
                     )
             if (company.ebm_enabled and company.ebm_initialized and not move.ebm_is_prefiled
                     and move.move_type in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')):
@@ -747,6 +867,27 @@ class AccountMove(models.Model):
                 f"Cannot send invoice {self.name} to EBM — it has no product lines. "
                 "Every invoice must have at least one product with a quantity and price."
             )
+
+        # EBM receipts must show one line per product. This sits in the common funnel
+        # so it guards every sales path: auto-submit on post, the manual Send button,
+        # and proformas. During action_post the raise rolls the whole posting back,
+        # so the invoice stays in draft for the user to combine the lines. Credit
+        # notes are exempt — they mirror the original invoice, which may predate
+        # this rule.
+        if self.move_type == 'out_invoice':
+            seen, repeated = set(), []
+            for line in product_lines:
+                if line.product_id.id in seen:
+                    repeated.append(line.product_id.display_name)
+                seen.add(line.product_id.id)
+            if repeated:
+                raise UserError(
+                    f"Cannot send invoice {self.name} to EBM — the following product(s) "
+                    "appear on more than one line:\n\n"
+                    + "\n".join(f"  • {name}" for name in sorted(set(repeated)))
+                    + "\n\nEBM receipts must show one line per product. Combine them "
+                    "into a single line (adjust the quantity) and confirm again."
+                )
 
         if not self.ebm_invoice_no:
             sales_ty = self.ebm_sales_ty_cd or company.ebm_default_sales_ty_cd or 'N'

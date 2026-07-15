@@ -154,7 +154,6 @@ class EbmImportInbox(models.Model):
         import_list = (result.get('data') or {}).get('itemList', [])
         total_from_rra = len(import_list)
         _logger.info(f"[EBM] Found {total_from_rra} import items in response")
-        new_count = 0
         for rec in import_list:
             # Correct field names from RRA spec: dclNo, dclDe, imptItemsttsCd
             d_no = rec.get('dclNo', '')
@@ -181,14 +180,6 @@ class EbmImportInbox(models.Model):
                 rec.get('invcFcurAmt'), rec.get('invcFcurExcrt'),
                 rec.get('totWt'), rec.get('netWt'), rec.get('invcFcurCd'),
             )
-
-            existing = self.search([
-                ('company_id', '=', company.id),
-                ('declaration_no', '=', d_no),
-                ('item_seq', '=', item_seq),
-            ], limit=1)
-            if existing:
-                continue
 
             self.create({
                 'declaration_no': d_no,
@@ -217,7 +208,6 @@ class EbmImportInbox(models.Model):
                 'company_id': company.id,
                 'last_req_dt': fields.Datetime.now(),
             })
-            new_count += 1
 
         # Only advance the cursor when RRA actually returned items. Advancing on
         # an empty response would place the cursor ahead of any imports RRA adds
@@ -228,11 +218,8 @@ class EbmImportInbox(models.Model):
         if total_from_rra == 0:
             message = 'No import items found on RRA for this period.'
             msg_type = 'info'
-        elif new_count == 0:
-            message = f'All {total_from_rra} import item(s) from RRA are already in your inbox.'
-            msg_type = 'info'
         else:
-            message = f'{new_count} new import item(s) added ({total_from_rra} received from RRA).'
+            message = f'{total_from_rra} import item(s) received from RRA and added to the inbox.'
             msg_type = 'success'
 
         return {
