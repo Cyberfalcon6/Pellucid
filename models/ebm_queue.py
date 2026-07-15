@@ -1154,7 +1154,7 @@ class EbmQueue(models.Model):
                 ref=f'StockMaster:{item_cd}@{picking.name}',
                 payload={
                     'itemCd':  item_cd,
-                    'rsdQty':  round(product.qty_available, 2),
+                    'rsdQty':  round(product.with_company(picking.company_id).qty_available, 2),
                     'regrId':  user_id,
                     'regrNm':  user_name,
                 },
