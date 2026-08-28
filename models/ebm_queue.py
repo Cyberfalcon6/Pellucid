@@ -799,8 +799,15 @@ class EbmQueue(models.Model):
                     'ebm_status':  'sent',
                     'ebm_sar_no':  rcpt.get('sarNo', self.ref),
                 })
-                # Enqueue stock master and immediately dispatch (don't wait for cron)
-                queue_items = self._enqueue_stock_master_for_picking(self.picking_id)
+                # Enqueue stock master and immediately dispatch (don't wait for cron).
+                # Must never throw — an enqueue failure here would otherwise propagate out of
+                # _write_back_to_source and roll back this row's already-recorded 'sent' status,
+                # causing the stock_io to be resent to RRA on the next retry.
+                try:
+                    queue_items = self._enqueue_stock_master_for_picking(self.picking_id)
+                except Exception as e:
+                    _logger.warning('EBM: stock master enqueue failed for %s: %s', self.picking_id.name, e)
+                    queue_items = []
                 for queue_item in queue_items:
                     try:
                         queue_item._try_dispatch_now()
@@ -1128,7 +1135,15 @@ class EbmQueue(models.Model):
 
     def _enqueue_stock_master_for_picking(self, picking):
         """Enqueue one saveStockMaster per distinct product after stock IO is confirmed sent.
-        Returns list of enqueued queue items so caller can immediately dispatch them."""
+        Returns list of enqueued queue items so caller can immediately dispatch them.
+
+        Deliberately does NOT link picking=picking on the queue row: ebm_queue_unique_pending_picking
+        only allows one pending/processing (picking_id, operation) row at a time, so a picking with
+        2+ distinct products would have every enqueue after the first hit a duplicate-key error,
+        poisoning the transaction and rolling back the just-recorded stock_io success — causing the
+        same stock_io to be resent to RRA on every retry. Same fix already applied in
+        _enqueue_stock_master_for_invoice for the same reason.
+        """
         # Read user from the parent stock_io payload — this was captured when the user
         # validated the picking, so it reflects the real user rather than the cron runner.
         parent_payload = json.loads(self.payload_json or '{}')
@@ -1158,7 +1173,6 @@ class EbmQueue(models.Model):
                     'regrId':  user_id,
                     'regrNm':  user_name,
                 },
-                picking=picking,
                 company=picking.company_id,
             )
             queue_items.append(queue_item)

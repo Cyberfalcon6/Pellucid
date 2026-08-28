@@ -1,11 +1,25 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from ..vsdc_client import EBMConnectionError, EBMAPIError
 
 
 class ResPartner(models.Model):
     _inherit = 'res.partner'
+
+    @api.constrains('vat')
+    def _check_ebm_tin_format(self):
+        # RRA TINs are exactly 9 digits. Cashiers were typing customer phone
+        # numbers (10 digits, leading 0) into the POS TIN field; the sale then
+        # passes saveSales but every stock IO dead-letters with [910].
+        for partner in self:
+            vat = (partner.vat or '').strip()
+            if vat and not (len(vat) == 9 and vat.isdigit()):
+                raise ValidationError(
+                    "TIN must be exactly 9 digits — '%s' is not a valid RRA TIN. "
+                    "If this is a phone number, enter it in the Phone field instead, "
+                    "and leave the TIN empty for customers without one." % vat
+                )
 
     ebm_tin_valid = fields.Selection(
         selection=[

@@ -505,6 +505,52 @@ When RRA rejects a purchase code (any 88x error), the system:
 
 ## Queue & Sync Issues
 
+### Stock Movement Dead with Error 910: "custTin: Must be a valid TIN"
+
+**Symptoms:**
+- Queue item `SyntheticIO:...` shows status "Dead" with error
+  `[910] ... 'custTin': Must be a valid TIN. rejected value: '07...'`
+- The sale itself was signed fine (receipt printed)
+- Stock on the RRA back office drifts / goes negative for the sold products
+
+**Cause:**
+- A phone number (10 digits) was saved in the customer's **TIN** field instead of the
+  **Phone** field. The sale tolerates this; the stock movement submission does not.
+- Since v3.1.28 this is prevented twice over: the TIN field rejects anything that is not
+  exactly 9 digits, and stock submissions omit `custTin` unless it is a valid TIN. If you
+  see this error on v3.1.28+, the module is outdated on this database — upgrade first.
+
+**Solution:**
+1. Open the customer (Contacts): move the phone number from **TIN** to **Phone**, clear TIN.
+2. Open the dead queue item, check its payload no longer has the bad `custTin`, and **Retry**.
+3. After it signs, verify the product's RRA stock: the movement and a corrected stock master
+   are sent automatically on success.
+4. If several items died over multiple days, the RRA-side ledger may need reconciliation —
+   see `scripts/opening_stock_declaration.py` and Decision 31 in DEVELOPMENT_JOURNEY.md.
+
+---
+
+### RRA Back Office Shows Negative Stock but Odoo Stock Is Correct
+
+**Symptoms:**
+- Portal (Stock Management → Stock by item / Opening-Closing stock) shows negative quantities
+- Odoo on-hand and the product's "Qty RRA" both look right
+
+**Cause:**
+- The portal's stock report is built **only from reported movements** (`saveStockItems`).
+  `saveStockMaster` snapshots do not feed it. If the branch never reported stock-INs
+  (e.g. inventory loaded before EBM go-live), every sale pushes the ledger further negative.
+
+**Solution:**
+- Declare opening stock through the device channel (adjustment-IN per product,
+  `qty = Odoo on-hand − RRA ledger balance`). Use `scripts/opening_stock_declaration.py`
+  with a fresh portal stock export — do **not** enter these through the portal's Stock
+  Adjustment form (its adjustments sync down to the device, which this module does not
+  consume; see Decision 31 in DEVELOPMENT_JOURNEY.md).
+- Going forward, report replenishments as receipts/transfers so INs flow continuously.
+
+---
+
 ### Queue Shows "Processing" for Hours
 
 **Symptoms:**

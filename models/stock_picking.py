@@ -115,10 +115,22 @@ class StockPicking(models.Model):
                 continue
             is_pos_delivery = bool(picking.pos_order_id) or picking.picking_type_id.id in pos_picking_type_ids
 
+            # Same-TIN inter-company transfer (e.g. Odoo's Inter-Company Rules SO/PO):
+            # the "customer"/"vendor" is really another branch of this same taxpayer,
+            # not a genuine third party, so the fiscal-sale gates below don't apply —
+            # RRA sees this as sarTyCd 04/13 (Stock Movement), not a sale/purchase.
+            # See res.company._ebm_sibling_company.
+            sibling = self.env['res.company']
+            if picking.sale_id:
+                sibling = company._ebm_sibling_company(picking.sale_id.partner_id)
+            elif picking.purchase_id:
+                sibling = company._ebm_sibling_company(picking.purchase_id.partner_id)
+
             # RRA Spec: Sales deliveries must have invoice sent to RRA in advance
             # (Purchases/stock-in do not require RRA invoice)
             # Companies can opt out of this gate to decouple delivery from invoicing.
             if (picking.picking_type_code == 'outgoing' and not is_pos_delivery
+                    and not sibling
                     and not company.ebm_allow_delivery_without_invoice):
                 # Check 1: Link to SO with confirmed FISCAL invoice. Training/proforma
                 # invoices also reach ebm_status 'sent' but fire no stockIO at RRA,
@@ -175,6 +187,7 @@ class StockPicking(models.Model):
             # If a receipt-only bypass is ever needed, add ebm_allow_receipt_without_invoice.
             if (picking.picking_type_code == 'incoming'
                     and picking.purchase_id
+                    and not sibling
                     and not company.ebm_allow_delivery_without_invoice):
                 po = picking.purchase_id
                 is_formal = po.ebm_purchase_inbox_id or po.ebm_import_inbox_id
@@ -248,6 +261,26 @@ class StockPicking(models.Model):
         res = super()._action_done()
         for picking in self:
             company = picking.company_id
+            # Same-TIN inter-company transfer: report sarTyCd 04/13 (Stock Movement)
+            # directly from the physical movement, since it bypassed the sale/purchase
+            # fiscal-sale gates above and won't get a stockIO from any other path.
+            if company.ebm_enabled and company.ebm_initialized:
+                if picking.picking_type_code == 'outgoing' and picking.sale_id:
+                    sibling = company._ebm_sibling_company(picking.sale_id.partner_id)
+                    if sibling:
+                        try:
+                            picking._enqueue_sibling_transfer_out_to_ebm(sibling)
+                        except Exception as e:
+                            _logger.warning(
+                                'EBM: sibling transfer OUT failed for %s: %s', picking.name, e)
+                elif picking.picking_type_code == 'incoming' and picking.purchase_id:
+                    sibling = company._ebm_sibling_company(picking.purchase_id.partner_id)
+                    if sibling:
+                        try:
+                            picking._enqueue_sibling_transfer_in_to_ebm(sibling)
+                        except Exception as e:
+                            _logger.warning(
+                                'EBM: sibling transfer IN failed for %s: %s', picking.name, e)
             # Mark inbox as received and auto-approve with RRA now that stock is actually validated.
             if picking.picking_type_code == 'incoming':
                 if picking.ebm_purchase_inbox_id:
@@ -509,7 +542,9 @@ class StockPicking(models.Model):
 
         cust_tin = (self.partner_id.vat or '') if self.partner_id else ''
         cust_tin = str(cust_tin).strip() if cust_tin else ''
-        if cust_tin:
+        # Stock custTin must be a real 9-digit TIN or omitted — VSDC rejects
+        # anything else with [910] and the stock IO dead-letters.
+        if len(cust_tin) == 9 and cust_tin.isdigit() and cust_tin != '999999999':
             payload['custTin'] = cust_tin
 
         # Fix H-10: Cancel old entries instead of deleting
@@ -535,3 +570,110 @@ class StockPicking(models.Model):
         queue_item = self._enqueue_stock_to_ebm(force=True)
         if queue_item:
             queue_item._try_dispatch_now()  # Immediate dispatch in a savepoint; cron handles retries
+
+    def _build_ebm_sibling_transfer_item_list(self):
+        """Item list for a same-TIN inter-branch transfer, cost-based (mirrors the
+        cost-based pricing used by stock.move._enqueue_adjustment_to_ebm — there is
+        no sale price for an internal movement, only the product's own cost)."""
+        self.ensure_one()
+        company = self.company_id
+        item_list = []
+        tot_taxbl = tot_tax = tot_amt = 0.0
+        for seq, move in enumerate(self.move_ids.filtered(
+                lambda m: m.state == 'done' and m.product_id), start=1):
+            product = move.product_id.product_tmpl_id
+            tax_ty = 'D' if not company.ebm_vat_registered else (product.ebm_tax_ty_cd or 'B')
+            tax_rt = EBM_TAX_RATES.get(tax_ty, 0.0)
+            qty_done = self._get_move_qty_done(move)
+            unit_cost = move.product_id.standard_price
+            tot_cost = unit_cost * qty_done
+            tax_amt = tot_cost * (tax_rt / 100.0)
+            if company.ebm_price_type == 'inclusive':
+                tot_r = round(tot_cost + tax_amt, 2)
+                tax_r = round(tot_r * (tax_rt / (100.0 + tax_rt)), 2)
+                taxbl_r = round(tot_r - tax_r, 2)
+            else:
+                taxbl_r = round(tot_cost, 2)
+                tax_r = round(taxbl_r * (tax_rt / 100.0), 2)
+                tot_r = round(taxbl_r + tax_r, 2)
+            prc_r = round(tot_r / qty_done, 2) if qty_done else 0.0
+            item_list.append({
+                'itemSeq': seq,
+                'itemCd': (product.ebm_item_cd or product.default_code or f'PRD{product.id}')[:20],
+                'itemClsCd': product.ebm_item_cls_cd or '5000000000',
+                'itemNm': move.product_id.name,
+                'bcd': product.ebm_bcd or move.product_id.barcode or '',
+                'pkgUnitCd': product.ebm_pkg_unit_cd or 'NT',
+                'pkg': 1,
+                'qtyUnitCd': product.ebm_qty_unit_cd or 'U',
+                'qty': qty_done, 'prc': prc_r, 'splyAmt': taxbl_r, 'totDcAmt': 0.0,
+                'taxblAmt': taxbl_r, 'taxTyCd': tax_ty, 'taxAmt': tax_r, 'totAmt': tot_r,
+            })
+            tot_taxbl += taxbl_r
+            tot_tax += tax_r
+            tot_amt += tot_r
+        return item_list, round(tot_taxbl, 2), round(tot_tax, 2), round(tot_amt, 2)
+
+    def _enqueue_sibling_transfer_out_to_ebm(self, sibling):
+        """Report the outgoing leg of a same-TIN inter-branch transfer as
+        sarTyCd 13 (Outgoing - Stock Movement), with custBhfId identifying the
+        receiving branch — NOT sarTyCd 11 (Sale), since no real sale occurred
+        between two branches of the same taxpayer."""
+        self.ensure_one()
+        company = self.company_id
+        item_list, tot_taxbl, tot_tax, tot_amt = self._build_ebm_sibling_transfer_item_list()
+        if not item_list:
+            return
+        user_id_str = (self.env.user.login or 'system')[:20]
+        user_name_str = (self.env.user.name or 'System')[:20]
+        payload = {
+            'sarNo': company._next_ebm_counter('last_sar_no'),
+            'orgSarNo': 0, 'regTyCd': 'M',
+            'custTin': company.ebm_tin, 'custNm': sibling.name, 'custBhfId': sibling.ebm_branch_id,
+            'sarTyCd': '13',
+            'ocrnDt': VSDCClient.format_date(self.date_done or fields.Datetime.now()),
+            'totItemCnt': len(item_list),
+            'totTaxblAmt': tot_taxbl, 'totTaxAmt': tot_tax, 'totAmt': tot_amt,
+            'remark': f'Inter-branch transfer to {sibling.name} ({self.name})',
+            'regrId': user_id_str, 'regrNm': user_name_str,
+            'modrId': user_id_str, 'modrNm': user_name_str,
+            'itemList': item_list,
+        }
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='stock_io', ref=f'SiblingTransferOut:{self.name}',
+            payload=payload, picking=self, company=company,
+        )
+        self.ebm_status = 'queued'
+        queue_item._try_dispatch_now()
+
+    def _enqueue_sibling_transfer_in_to_ebm(self, sibling):
+        """Report the incoming leg of a same-TIN inter-branch transfer as
+        sarTyCd 04 (Incoming - Stock Movement), with custBhfId identifying the
+        sending branch — NOT sarTyCd 01 (Import) or the vendor-bill-gated
+        purchase path, since no real purchase occurred."""
+        self.ensure_one()
+        company = self.company_id
+        item_list, tot_taxbl, tot_tax, tot_amt = self._build_ebm_sibling_transfer_item_list()
+        if not item_list:
+            return
+        user_id_str = (self.env.user.login or 'system')[:20]
+        user_name_str = (self.env.user.name or 'System')[:20]
+        payload = {
+            'sarNo': company._next_ebm_counter('last_sar_no'),
+            'orgSarNo': 0, 'regTyCd': 'M',
+            'custTin': company.ebm_tin, 'custNm': sibling.name, 'custBhfId': sibling.ebm_branch_id,
+            'sarTyCd': '04',
+            'ocrnDt': VSDCClient.format_date(self.date_done or fields.Datetime.now()),
+            'totItemCnt': len(item_list),
+            'totTaxblAmt': tot_taxbl, 'totTaxAmt': tot_tax, 'totAmt': tot_amt,
+            'remark': f'Inter-branch transfer from {sibling.name} ({self.name})',
+            'regrId': user_id_str, 'regrNm': user_name_str,
+            'modrId': user_id_str, 'modrNm': user_name_str,
+            'itemList': item_list,
+        }
+        queue_item = self.env['ebm.queue'].sudo().enqueue(
+            operation='stock_io', ref=f'SiblingTransferIn:{self.name}',
+            payload=payload, picking=self, company=company,
+        )
+        self.ebm_status = 'queued'
+        queue_item._try_dispatch_now()

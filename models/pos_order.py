@@ -249,7 +249,15 @@ class PosOrder(models.Model):
                      leaving all invoices stuck at payment_state='not_paid'. Enqueue
                      only; the cron will deliver to the VSDC and mark ebm_first_sent_ref.
         """
-        if 'state' in vals and vals.get('state') in ('paid', 'done', 'invoiced'):
+        # Stock pre-flight only applies at the till ('paid'): that's the only
+        # transition this method still blocks on (see below). 'done'/'invoiced'
+        # fire during session close's batch write / invoice generation, where the
+        # docstring above forbids blocking — by then the order was already paid
+        # and already passed this same check once; re-running it here just risks
+        # a false block from stock movements that happened *after* payment
+        # (other orders in the session, concurrent adjustments, etc.), unrelated
+        # to this order and unrelated to RRA/VSDC (this check never reaches RRA).
+        if vals.get('state') == 'paid':
             for order in self:
                 if order.company_id.ebm_enabled and order.company_id.ebm_initialized:
                     order._check_ebm_stock_availability()
@@ -405,9 +413,12 @@ class PosOrder(models.Model):
             product = line.product_id.product_tmpl_id
             if not product.ebm_item_cls_id:
                 missing_cls.append(product.name)
-            elif not product.ebm_registered:
+            elif not self.env['ebm.product.company'].sudo()._is_registered(product, company):
                 try:
-                    product._register_single_item(company)
+                    # sudo(): registration writes product.template, which the
+                    # POS cashier role only has read access to — without sudo
+                    # this silently fails on every cashier-driven sale.
+                    product.sudo()._register_single_item(company)
                 except Exception as e:
                     _logger.warning('Auto-register failed for %s: %s', product.name, e)
 
@@ -758,7 +769,10 @@ class PosOrder(models.Model):
         tot_taxable = sum(i['taxblAmt'] for i in item_list)
         tot_tax = sum(i['taxAmt'] for i in item_list)
         cust_tin = ((self.partner_id.vat or '') if self.partner_id else '').strip()
-        if cust_tin == '999999999':
+        # Stock custTin must be a real 9-digit TIN or omitted — VSDC rejects
+        # anything else (e.g. a phone number typed into the TIN field) with
+        # [910] and the stock IO dead-letters.
+        if not (len(cust_tin) == 9 and cust_tin.isdigit() and cust_tin != '999999999'):
             cust_tin = ''
 
         payload = {
@@ -864,7 +878,10 @@ class PosOrder(models.Model):
         tot_taxable = sum(i['taxblAmt'] for i in item_list)
         tot_tax = sum(i['taxAmt'] for i in item_list)
         cust_tin = ((self.partner_id.vat or '') if self.partner_id else '').strip()
-        if cust_tin == '999999999':
+        # Stock custTin must be a real 9-digit TIN or omitted — VSDC rejects
+        # anything else (e.g. a phone number typed into the TIN field) with
+        # [910] and the stock IO dead-letters.
+        if not (len(cust_tin) == 9 and cust_tin.isdigit() and cust_tin != '999999999'):
             cust_tin = ''
 
         payload = {

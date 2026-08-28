@@ -597,6 +597,14 @@ class ProductTemplate(models.Model):
                 [('code_class', '=', '04'), ('code', '=', 'D')], limit=1)
             if tax_d:
                 reg_vals['ebm_tax_ty_id'] = tax_d.id
+        # Source of truth: per-company shadow, since registration is per-branch
+        # (bhfId-scoped at RRA). The template-level 'ebm_registered'/'ebm_item_cd'
+        # writes below are a legacy "registered somewhere" convenience mirror —
+        # UI badges and cross-company filters read it, but no gating logic should.
+        self.env['ebm.product.company'].sudo()._upsert(self, company, {
+            'ebm_registered': True,
+            'ebm_registered_price': self.list_price,
+        })
         self.write(reg_vals)
         self.env['ebm.log'].sudo().create_log(
             company=company,
@@ -730,11 +738,16 @@ class ProductTemplate(models.Model):
                 continue  # Not found at RRA — skip this product
 
             new_cd = rra_item.get('itemCd') or product.ebm_item_cd
+            EbmProductCompany = self.env['ebm.product.company'].sudo()
 
-            if product.ebm_registered and product.ebm_item_cd == new_cd:
+            if EbmProductCompany._is_registered(product, company) and product.ebm_item_cd == new_cd:
                 already += 1
                 continue
 
+            EbmProductCompany._upsert(product, company, {
+                'ebm_registered': True,
+                'ebm_registered_price': product.list_price,
+            })
             product.write({
                 'ebm_item_cd': new_cd,
                 'ebm_registered': True,

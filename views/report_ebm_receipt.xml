@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- 80mm Receipt Paperformat -->
+    <!-- 80mm Receipt Paperformat.
+         Side margins match the printer's 4mm unprintable strips, so the
+         content box is exactly the 72mm printable width — print the PDF
+         at "Actual size" (100%), never "Fit to page". -->
     <record id="paperformat_ebm_80mm" model="report.paperformat">
         <field name="name">80mm EBM Receipt</field>
         <field name="default" eval="False"/>
@@ -11,8 +14,8 @@
         <field name="orientation">Portrait</field>
         <field name="margin_top">5</field>
         <field name="margin_bottom">5</field>
-        <field name="margin_left">3</field>
-        <field name="margin_right">3</field>
+        <field name="margin_left">4</field>
+        <field name="margin_right">4</field>
         <field name="header_line" eval="False"/>
         <field name="header_spacing">0</field>
         <field name="dpi">96</field>

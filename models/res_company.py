@@ -512,6 +512,32 @@ class ResCompany(models.Model):
         self.invalidate_recordset(list(invc_counters))
         return row[0] if row else 1
 
+    def _ebm_sibling_company(self, partner):
+        """Return the sibling res.company sharing this company's RRA TIN if
+        `partner` is that company's own partner record — i.e. an Odoo
+        inter-company sale/purchase whose "customer"/"vendor" is really
+        another branch of the same taxpayer, not a genuine third party.
+
+        Used to route same-TIN, cross-branch stock movements to RRA as
+        sarTyCd 04/13 (Stock Movement) instead of forcing them through the
+        full sale+invoice fiscal-sale gate, which exists for genuine
+        commercial sales to external customers (RRA Spec: a sale document
+        must be filed before its stock leaves) — a rule that doesn't apply
+        when both sides share one TIN, since no real sale occurred.
+
+        Returns an empty recordset (falsy) when not applicable, so callers
+        can use it directly as a boolean guard.
+        """
+        self.ensure_one()
+        if not partner or not self.ebm_tin:
+            return self.env['res.company']
+        return self.env['res.company'].sudo().search([
+            ('partner_id', '=', partner.id),
+            ('id', '!=', self.id),
+            ('ebm_tin', '=', self.ebm_tin),
+            ('ebm_initialized', '=', True),
+        ], limit=1)
+
     # ─── Branch Sync Actions ─────────────────────────────────────────────────
 
     def action_sync_branch_users(self):

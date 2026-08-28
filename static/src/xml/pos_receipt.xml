@@ -23,8 +23,21 @@
                 .pos-receipt {
                     display: flex !important;
                     flex-direction: column;
-                    font-family: Arial, sans-serif !important;
+                    <t t-if="getEbmPaperSize() == 'A4'">
+                        font-family: Arial, sans-serif !important;
+                    </t>
+                    <t t-else="">
+                        /* Monospace on thermal sizes: digits share one width,
+                           so qty/price/amount columns align without tables.
+                           Consolas is Windows-only — fall back through common
+                           monospace fonts on other client OSes. */
+                        font-family: Consolas, 'Menlo', 'DejaVu Sans Mono', 'Courier New', monospace !important;
+                    </t>
                     font-size: 12px !important;
+                    /* Bootstrap's body default (line-height: 1.5) cascades in here
+                       otherwise, padding every row out much taller than the text
+                       actually needs — this is the fix for that, nothing else. */
+                    line-height: 1.25 !important;
                     /* Receipt width — controlled by POS navbar paper-size toggle */
                     <t t-if="getEbmPaperSize() == '58mm'">
                         width: 58mm !important;
@@ -33,10 +46,13 @@
                         width: 210mm !important;
                     </t>
                     <t t-else="">
-                        width: 80mm !important;
+                        /* 80mm roll: 72mm printable (4mm unprintable each side).
+                           Sizing to 72mm means 100% print scale fits — no manual
+                           scaling in the print dialog. */
+                        width: 72mm !important;
                     </t>
                     margin: 0 auto;
-                    padding: 8px;
+                    padding: 2mm;
                     box-sizing: border-box;
                 }
 
@@ -57,7 +73,7 @@
                     display: block;
                     overflow: hidden;
                     white-space: nowrap;
-                    margin: 6px 0;
+                    margin: 4px 0;
                     width: 100%;
                     height: 1em;
                     line-height: 1;
@@ -76,11 +92,11 @@
                     display: none !important;
                 }
 
-                .ebm-item-line    { margin-bottom: 6px; text-align: left; }
+                .ebm-item-line    { margin-bottom: 4px; text-align: left; }
                 .ebm-item-name    { text-align: left; white-space: pre-wrap; word-wrap: break-word; margin-bottom: 2px; font-weight: normal; }
                 .ebm-item-details { display: flex; justify-content: space-between; align-items: flex-start; font-size: 11px; gap: 5px; }
                 .ebm-item-qty-price { flex: 1; text-align: left; white-space: nowrap; }
-                .ebm-item-total   { flex: 0 0 auto; text-align: right; min-width: 100px; white-space: nowrap; }
+                .ebm-item-total   { flex: 0 0 auto; text-align: right; white-space: nowrap; }
 
                 img#posqrcode { display: none !important; }
 
@@ -185,6 +201,33 @@
                         width: 190mm !important;
                         max-width: none !important;
                         font-size: 13px !important;
+                    }
+                }
+                </t>
+                <t t-if="getEbmPaperSize() != 'A4' and getEbmPaperSize() != '58mm'">
+                @media print {
+                    /* Page = the printable area of an 80mm roll (72mm; the
+                       printer reserves 4mm each side it physically cannot
+                       image). Declaring 72mm means the driver never has to
+                       shrink-to-fit, so the dialog stays at 100% scale.
+                       margin: 0 also removes the browser's own date/URL
+                       header and footer lines. */
+                    @page {
+                        size: 72mm auto;
+                        margin: 0;
+                    }
+                    .pos-receipt {
+                        width: 72mm !important;
+                        margin: 0 !important;
+                        padding: 1mm !important;
+                    }
+                    /* Same specificity trap as the A4 block above: core's
+                       `.render-container .pos-receipt { width: 266px !important }`
+                       print rule outranks the single-class rule, leaving print
+                       width different from the on-screen 72mm. */
+                    html .render-container .pos-receipt {
+                        width: 72mm !important;
+                        max-width: none !important;
                     }
                 }
                 </t>
