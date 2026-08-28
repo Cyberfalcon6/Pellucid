@@ -4,6 +4,258 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.30] - 2026-08-10
+
+### Vendor Bill Double-Send on Draft-Reset, and False-Lock on Pure-Expense Bills
+
+---
+
+#### 1. Informal Purchase Bills Could Double-Send stockIO on Reset-to-Draft
+
+**Bug:** `button_draft` already blocks resetting an invoice to draft once `ebm_status == 'sent'`
+— but for informal (non-PO) vendor bills, nothing ever set that field. Imports set it from the
+inbox confirmation before calling stock IO; formal purchases get it from their own `purchase`-
+operation queue item's normal write-back. Informal bills send *only* stockIO (per RRA spec, no
+separate purchase document exists for non-EBM-registered suppliers) — and `stock_io`/
+`stock_master` operations are deliberately excluded from writing `ebm_status` back onto the move
+(`ebm_queue._write_status_to_source`), an assumption that's correct for synthetic sale stock IO
+(the invoice was already marked sent) but wrong here, since nothing else ever sets it. Result:
+`button_draft` stayed permanently blind to these bills, so one could be reset to draft and
+reposted, firing `_enqueue_purchase_stock_io('06')` a second time — a real, RRA-accepted
+duplicate stock-in with no `orgSarNo` link tying it to the first. Observed live 2026-08-10 on
+`BILL/2026/08/0004` (8 items, ~1.53M RWF taxable, sent twice, 5 minutes apart).
+
+**Fix:** the informal branch now sets `ebm_status = 'sent'` on successful enqueue, so the
+existing draft-reset guard actually sees it (matches the pattern already used for imports).
+`_enqueue_purchase_stock_io` also gained its own re-entry guard (checks for an existing `sent`
+stock_io for the move before doing anything) as a second layer, independent of that field being
+set correctly. `BILL/2026/08/0004`'s `ebm_status` corrected to `sent` directly (data-only fix;
+RRA-side double-count remediation tracked separately, not yet executed).
+
+---
+
+#### 2. Pure-Expense Bills Got Falsely Locked by the Fix Above
+
+**Bug:** `_trigger_purchase_ebm` runs for every posted vendor bill unconditionally, with no
+check for whether it has any storable lines. A pure-expense bill (rent, bank/momo charges — no
+`product_id` at all) falls into the informal branch, where `_enqueue_purchase_stock_io` correctly
+finds nothing storable and returns early — but the new `ebm_status = 'sent'` write (fix #1, same
+day) ran unconditionally after that call regardless of outcome, locking bills that RRA had never
+even heard of.
+
+**Fix:** two layers. (a) `_trigger_purchase_ebm` now returns immediately, before any PO lookup
+or lot/serial pre-flight, when the bill has zero lines with a storable `product_id` — expenses
+never enter EBM logic at all, per the informal branch's own documented model (stockIO is the
+*only* RRA touchpoint for a non-PO bill; a bill with nothing storable has nothing to report,
+formally or informally). (b) `_enqueue_purchase_stock_io` now returns the queue item (or `None`)
+instead of falling off the end unconditionally, and the informal branch only sets
+`ebm_status = 'sent'` when that return value is truthy — covers the case where a bill *has*
+storable lines but all of them get filtered out anyway (e.g. unregistered at that company).
+
+**Remediation:** 4 bills falsely locked during the narrow window between fix #1 and fix #2
+(`BILL/2026/07/0005`, `BILL/2026/07/0006` ×2, `BILL/2026/07/0033`) — confirmed no `ebm_queue`
+entry ever sent for any of them, `ebm_status` reset to `not_required`. Pure local correction, no
+RRA involvement.
+
+---
+
+## [3.1.29] - 2026-07-26
+
+### Item Registration is Per-Branch — New Shadow Table, Fixed 4 Gates, Fixed Auto-Register ACL Bug
+
+---
+
+#### 1. `ebm_registered` Was a Single Global Boolean — Registration Is Actually Per-Branch
+
+**Bug:** `product.template.ebm_registered` was one flag per product, but `saveItems` (registration)
+and `selectItems` (the read-back) are both `bhfId`-scoped in `_base_payload()` — registration only
+ever applies to the branch that made the call. Once any one company registered a shared product
+(most products have `company_id = False`, used by all three shops), the flag flipped `True`
+globally, and every gate reading it silently treated the product as registered everywhere —
+including branches RRA had never heard of it from.
+
+**Discovery:** investigated live rather than assumed. Found a direct empirical contradiction first
+(`Sw Bushvine Syrah`: registered only at Sonatube per `ebm_log`, absent from Gikondo's portal
+report; `Cielo Prosecco Brut Rose`: same "registered at Sonatube only" status, but showed correctly
+at Gikondo from day one) — which looked like it refuted per-branch scoping until cross-checked
+against a known, separate, already-confirmed gap: 118 products carry an `ebm_item_cd` with
+`ebm_registered = False`, proof that item codes were assigned through an earlier bulk
+import/migration that predates `ebm_log`. Cielo's case is explained by that gap in our own
+records, not by RRA ignoring branch scope. Attempted to settle it directly via RRA's own
+`GET /items/selectItems` — blocked by a `[899]` client error on this VSDC setup, so the fallback
+was the structural argument (`bhfId` required on both the write *and* the read call) plus
+defaulting to "unregistered" wherever local history has no explicit proof — which costs nothing
+extra, since RRA's `006`/`902` ("already registered") response is already handled as success.
+
+**Fix:**
+- `ebm.product.company` gains `ebm_registered` (Boolean) and `ebm_registered_price` (Float),
+  mirroring the `ebm_rsd_qty` per-company shadow pattern exactly. New `_is_registered(product_tmpl,
+  company)` helper — the only thing any gate should call.
+- `product.template.ebm_registered`/`ebm_item_cd` remain as a **write-only legacy mirror**
+  ("registered somewhere") — same treatment the old global `ebm_rsd_qty` field got in the
+  v3.1.27 shadow cutover. UI badges/filters/wizards (`product_views.xml`,
+  `ebm_closing_stock_report_wizard.py`, `ebm_tax_type_change_wizard.py`,
+  `ebm_vat_migration_wizard.py`) still read the legacy global field — deliberately deferred,
+  since they're display/candidate-list convenience, not RRA-submission gates, and reworking
+  them is a larger UI pass than this fix warranted.
+- **Four real gates repointed** to `_is_registered`, one of which was an active, silent bug:
+  - `account_move.py` vendor-bill posting gate (~line 677) — was letting a bill post for a
+    product registered at a *different* branch, which per the comment already on that code
+    silently drops the line from the stockIO downstream: RRA never learns of the stock-in,
+    and the PO receipt auto-validation waits forever on a stockIO confirmation that never
+    arrives. This was live and reachable before this fix.
+  - `account_move.py` auto-register-on-invoice-submit (~line 929).
+  - `account_move.py` purchase stockIO builder's per-line skip check (~line 1458).
+  - `pos_order.py` auto-register-on-sale (~line 416).
+- **Backfilled** the new per-company table from `ebm_log` history (`item_register:` and
+  `item_sync:` operations, `status='success'`) rather than trusting the global flag: 175 new
+  rows + 171 updates, matched by product name. 37 log entries had no matching product (renamed
+  or discontinued products) — harmless, since anything still active re-registers safely on
+  next touch.
+
+#### 2. Auto-Register-on-Sale Silently Failed for Every Cashier — Missing `sudo()`
+
+**Bug:** the auto-register call in both `pos_order.py` and `account_move.py` ran in the calling
+user's own permission context. The base POS/cashier access level only has **read** on
+`product.template` (write requires Inventory Manager); every attempt hit an `AccessError`,
+caught by a broad `except Exception: log a warning`, and the sale proceeded anyway — this is the
+source of the "Auto-register failed ... not allowed to modify 'Product'" warnings seen in
+production logs. Fixed: `product.sudo()._register_single_item(company)`. This was blocking
+registration even for products with complete data (price, item class, item type all present) —
+the write itself was the failure, not missing data.
+
+#### 3. Registration Campaign — 282 Products Registered, Per Branch (same day)
+
+Candidates: unregistered *at that specific company* (per the new `_is_registered` check, not
+the legacy global flag) AND has an item class AND has a price > 0 AND has current on-hand > 0
+at that company. 282 (company, product) pairs qualified across the three shops — **all 282
+registered successfully, zero failures.** Gikondo's registered-product count went from 5 to
+152; Gishushu from 1 to 84; Sonatube (already mostly registered) 302→332. Verified against the
+Decision 32 proof case directly: `Sw Bushvine Syrah` — previously registered at Sonatube only,
+absent from Gikondo's report — is now registered at both.
+
+Deliberately excluded from this pass (still open): 67 products with no price at all, and
+whatever fraction of the 85 missing-item-class products don't overlap with those — both need
+data (price/cost sheet, RRA taxonomy mapping) before they're registerable.
+
+---
+
+## [3.1.28] - 2026-07-25
+
+### Phone-in-TIN Stock IO Dead-Letters, Partner TIN Constraint, RRA Opening Stock Declaration
+
+---
+
+#### 1. Synthetic Stock IOs Dead-Lettered When Customer TIN Held a Phone Number
+
+**Bug:** When a cashier typed the customer's phone number into the POS TIN field (stored in
+`res_partner.vat`, e.g. `0788777025`), the sale itself succeeded — the `saveSales` builders
+sanitize `custTin` (strict 9-digit check, phone-derived fallback for the top-level lookup) —
+but the follow-up synthetic `saveStockItems` was rejected by VSDC with
+`[910] 'custTin': size must be between 0 and 9 / Must be a valid TIN`. After 5 retries
+(~31 min of backoff) the queue item went dead **silently**. Result: RRA held signed sales
+receipts with no matching stock-out movements, the shadow qty was never decremented, and no
+`saveStockMaster` followed — permanent RRA/Odoo stock divergence per affected product. 9 items
+died this way at Sonatube between July 23–25 (plus 4 more killed by a ~45-min RRA/bridge 503
+outage on July 24 that outlasted the 5-retry budget).
+
+**Root cause:** payload-builder asymmetry. The sales builders validated `custTin`; the five
+synthetic stock IO builders only stripped the `999999999` placeholder and passed the raw
+`vat` through: `pos_order.py` (SyntheticIO + SyntheticReturnIO), `account_move.py`
+(SyntheticIO + SyntheticReturnIO), and `stock_picking.py` (which didn't even strip the
+placeholder).
+
+**Fix:** all five sites now apply the same guard as the sales builders — `custTin` is included
+only when it is a real 9-digit numeric TIN (≠ `999999999`); otherwise it is omitted
+(`custTin` is optional on stock endpoints).
+
+---
+
+#### 2. `res.partner` TIN Format Constraint (Blocks Phone-in-TIN at the Source)
+
+`_check_ebm_tin_format` (`res_partner.py`): writing a `vat` that is not exactly 9 digits now
+raises a `ValidationError` telling the cashier to put phone numbers in the Phone field. The
+constraint propagates to the POS partner editor (it saves through the same ORM write). Blast
+radius checked before adding: only 7 active partners had non-conforming values (6 were
+phone numbers, since corrected; 1 legacy `258520` remains and will be blocked on next edit
+until corrected).
+
+---
+
+#### 3. One-Time Data Remediation (2026-07-25, production)
+
+- 6 partners with phone-in-`vat` fixed by SQL: value moved to `phone` (where empty), `vat`
+  cleared, `ebm_tin_valid` reset.
+- 13 dead `stock_io` queue items: invalid `custTin` stripped from stored payloads (one valid
+  TIN preserved), requeued, and **all 13 accepted by RRA** (54 units of previously unreported
+  stock-outs).
+- Replay side-effect corrected: for products whose v3.1.27 per-company shadow snapshot was
+  taken *after* the original (dead) sale, the replay double-decremented the shadow. 9 Sonatube
+  `ebm.product.company` rows realigned to company-scoped on-hand and confirmed to RRA via
+  `saveStockMaster` (all `000`). Sonatube shadow-vs-on-hand drift is now zero.
+
+---
+
+#### 4. RRA Opening Stock Declaration — `scripts/opening_stock_declaration.py`
+
+The RRA back-office stock report is computed **purely from the device-reported movement ledger
+(`saveStockItems`)**; `saveStockMaster` snapshots do not feed it (empirically proven: portal
+export showed Bericanto Cabernet at −5 while an accepted stockMaster said 54). Branches that
+went live with pre-EBM inventory (loaded via inventory adjustments under the backfill flag)
+therefore show negative portal stock: zero INs ever reported, only sale-OUTs.
+
+New one-off script declares opening stock through the device channel: reads a reconciliation
+CSV (portal stock export vs Odoo on-hand; `adjustment = onhand − rra_ledger`), enqueues one
+`sarTyCd 06`/`16` adjustment per product per branch plus a confirming `saveStockMaster`, via
+the normal `ebm.queue` (retry/audit trail for free). Dry-run by default; idempotent by queue
+ref `OpeningStock:<itemCd>`; never touches Odoo stock, valuation, or the shadow. See the
+script docstring for usage and Decision 31 in DEVELOPMENT_JOURNEY.md for why the RRA portal's
+own Stock Adjustment form was rejected as the vehicle. **Planned:** promote to a wizard
+(CSV upload → preview → confirm) — every client going live with pre-existing stock needs this.
+
+---
+
+#### 5. Opening-Stock Execution Incident: Unlinked stock_io + Mirror Lines Double-Apply the Shadow
+
+**Bug (caught mid-run on the first full execution, 2026-07-26):** the declaration script
+created `ebm.stock.line` mirror rows (default `vsdc_confirmed=False`) for each adjustment.
+In this module those rows are not passive bookkeeping — they are *movements pending
+application to the shadow*: on success, the queue's unlinked-stock_io `else` branch in
+`_write_back_to_source` (which assumes any unlinked item came from the manual adjustment
+wizard) runs `_update_ebm_shadow_qty()`, which applies every unconfirmed line
+(`shadow += qty`) and enqueues its own extra stockMaster. Since the opening-stock shadow
+already equaled physical on-hand, each product's shadow was inflated by exactly its declared
+quantity (e.g. 54 + 59 = 113) and the inflated value went to RRA's stockMaster store. The
+`_recover_unconfirmed_stock_lines` cron sweep would have applied the lines even without the
+else branch — with unconfirmed mirror lines, double-application was structurally unavoidable.
+
+**Detected** by the user watching divergence grow live; run stopped, pending items held.
+**Repair (deterministic):** all OpeningStock mirror lines force-confirmed, 186
+`ebm.product.company` rows realigned to company-scoped on-hand (SQL, quant-summed), 186
+corrective stockMasters re-sent (dispatch re-reads live shadow), held items released, run
+resumed. RRA movement-ledger INs were correct throughout and needed no correction.
+
+**Fix:** the script now creates mirror lines with `vsdc_confirmed=True` — they stay in the
+ledger mirror but are invisible to both the success handler and the recovery sweep.
+**Rule for the future wizard:** any RRA-only declaration whose quantities are already
+reflected in the shadow MUST pre-confirm its mirror lines (or create none).
+
+---
+
+#### 6. Known Open Items (not addressed in this release)
+
+- Queue retry policy treats permanent (`910` validation) and transient (`896`/503) errors the
+  same: 5 retries/~31 min, then silent death. Outages longer than ~30 min kill valid items
+  (happened July 24). Needed: fail-fast on validation errors, retry-forever with capped
+  backoff on transient errors, alerting on dead items.
+- Go-forward stock-INs: replenishments must flow as reported receipts/transfers (`sarTyCd 01`)
+  from now on — the incoming-picking path has never fired in production for the shops; watch
+  the first post-go-live restock end-to-end.
+- RRA branches 00/01/02 (HQ, café: 61 items) are not managed by this Odoo and need their own
+  opening-stock exercise.
+
+---
+
 ## [3.1.20] - 2026-06-26
 
 ### Import/Purchase Shadow-Qty Doubling Fix, POS A4 Receipt Layout Fix, POS Receipt Font, Report Font Sizes
