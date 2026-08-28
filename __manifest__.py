@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.1.30',
+    'version': '3.1.31',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
@@ -111,6 +111,7 @@
         'views/pos_config_views.xml',
         'views/purchase_order_views.xml',
         'wizard/ebm_receive_wizard_views.xml',
+        'wizard/ebm_match_purchase_wizard_views.xml',
         'wizard/ebm_reset_req_dt_wizard_views.xml',
         'wizard/ebm_stock_adjustment_wizard_views.xml',
         # 'views/pos_payment_method_views.xml',  # DISABLED - causing module load issues

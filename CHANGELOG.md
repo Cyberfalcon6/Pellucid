@@ -4,6 +4,79 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.31] - 2026-08-21
+
+### Informal vs. Formal Purchase Classification, and Matching a Provisional Purchase to Its RRA Record
+
+---
+
+#### 1. A Registered Supplier's Purchase Could Be Reported to RRA Twice, With No Guard
+
+**Problem:** `_trigger_purchase_ebm`'s routing decided informal vs. formal purely by whether the
+PO already had a purchase-inbox link at bill-post time (`is_formal_purchase = po and
+po.ebm_purchase_inbox_id`). That's the right signal for *how* to report, but the connector never
+asked *whether* this delivery would also be reported some other way. Two concrete, live instances
+of the same underlying gap:
+
+- **Sibling (same-TIN inter-branch) transfers.** `_ebm_sibling_company` was checked in
+  `stock_picking.py` (three call sites, all gating delivery/fiscal-sale requirements) but never
+  in `account_move.py`. Inter-Company Rules auto-generates a draft bill for every inter-branch
+  transfer (`intercompany_generate_bills_refund`); if anyone posts one, the bill falls into the
+  informal branch (no inbox link — RRA never issues one for internal transfers) and fires its own
+  `stockIO('06')` on top of the picking's already-correct `sarTyCd '12'`. Confirmed live:
+  `P00288`/`BILL/2026/08/0027` (Hennessy Vsop 1L) sent both, both accepted by RRA.
+- **Registered suppliers whose device hasn't synced yet.** A vendor with a real TIN who simply
+  hasn't pushed their sale to RRA yet is indistinguishable, at bill-post time, from a genuinely
+  informal seller — except that the registered one's purchase-inbox record *will* eventually
+  arrive. Posting an informal bill for them now and later approving that inbox record fires
+  `'06'` and `'02'` for the same delivery. Not yet observed as a double-fire in production, but
+  confirmed exposed: `AMA-SUPPLY & TRADES Ltd`'s bill (`BILL/2026/07/0002`, informal, no inbox
+  link) matches a still-pending, unapproved inbox record (`#16259`) on the exact date and amount.
+
+**Design:** rather than infer the answer from stored data (a supplier's TIN-on-file says the
+*entity* is registered, not that *this specific delivery* will be reported through EBM — a
+registered vendor can still sell a given delivery off-book), this is made an explicit per-bill
+choice, defaulting to the safe side:
+
+- New `ebm_purchase_informal` (Boolean, default `False` = Formal) on `account.move`. Sibling check
+  now runs first in the no-inbox-link branch and exits with nothing sent, regardless of the
+  informal/formal choice — closes the `P00288` gap structurally, not just for new purchases.
+  Formal (the default) marks the bill `ebm_purchase_awaiting_match=True` and sends nothing;
+  physical stock still moves normally through the ordinary receipt/bill flow. Explicit Informal
+  keeps today's exact behaviour, unchanged.
+- New `ebm.match.purchase.wizard` ("Match to Existing Purchase", alongside the existing "Receive
+  into Stock" on the purchase-inbox form) links an already-existing, already-posted PO/receipt/
+  bill to a fetched inbox record instead of always creating fresh ones via the existing "Receive
+  & Match" flow. Runs a discrepancy check (item count, total amount) before linking, blockable
+  only by an explicit "match anyway" override. Once linked, re-invokes the same
+  `_trigger_purchase_ebm` the bill already ran at post time -- now correctly takes the
+  `is_formal_purchase` branch (`po.ebm_purchase_inbox_id` is set) and fires `confirm_purchase` +
+  chained `stockIO('02')` through the same code path formal purchases have always used. This is
+  the only moment a Formal purchase is ever reported to RRA, and it fires exactly once.
+- `ebm_purchase_awaiting_match` clears on match, and `ebm_status` flips to `'sent'` via the
+  existing write-back -- so the pre-existing `button_draft` guard (blocks reset-to-draft once
+  `ebm_status == 'sent'`) already protects a matched purchase from being reset and re-fired,
+  with no new guard needed. Before matching, `ebm_status` stays `'pending'`, so the same guard
+  correctly allows a not-yet-matched bill to be freely reset to draft and edited -- nothing has
+  been sent to RRA yet either way, and the discrepancy check re-runs against whatever the bill
+  currently shows at match time regardless of when it was last edited.
+
+**Verified live** (test PO/receipt/bill created against a real vendor, then fully reversed --
+bill and PO cancelled, stock returned to its exact pre-test level, synthetic inbox record
+deleted): a Formal bill posts and validates its receipt with `ebm.queue` staying completely
+empty; matching against a same-totals synthetic inbox record links the records, clears
+`awaiting_match`, and produces exactly one `ebm.queue` entry (`operation='purchase'`) -- not two,
+and through the pre-existing formal code path rather than a new parallel one.
+
+**Not yet covered** (left for the next pass): the discrepancy check's *rejection* path was not
+exercised against a real mismatched pair; no automated staleness check yet for a Formal purchase
+that never gets matched (mirrors the same open item noted for the informal-vs-provisional
+classification generally); the ~30 pre-existing informal bills with a matching or still-pending
+inbox record (including `P00288` and `AMA-SUPPLY`'s `#16259`) still need the RRA-side
+reconciliation this release doesn't attempt.
+
+---
+
 ## [3.1.30] - 2026-08-10
 
 ### Vendor Bill Double-Send on Draft-Reset, and False-Lock on Pure-Expense Bills
