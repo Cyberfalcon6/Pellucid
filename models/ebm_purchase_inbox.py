@@ -461,6 +461,19 @@ class EbmPurchaseInbox(models.Model):
             'context': {'active_model': self._name, 'active_id': self.id},
         }
 
+    def action_open_match_wizard(self):
+        """Open the Match-to-Existing wizard — for a purchase that was already received and
+        billed provisionally (Formal, awaiting match) before this RRA record ever showed up,
+        instead of always creating a fresh PO/receipt/bill via Receive & Match."""
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'ebm.match.purchase.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_purchase_inbox_id': self.id},
+        }
+
     def action_mark_ignored(self):
         self.filtered(lambda r: r.status == 'pending').write({'status': 'rejected'})
 

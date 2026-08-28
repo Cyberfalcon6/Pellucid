@@ -44,6 +44,8 @@ access_ebm_stock_line_user,ebm.stock.line user,model_ebm_stock_line,account.grou
 access_ebm_stock_line_manager,ebm.stock.line manager,model_ebm_stock_line,account.group_account_manager,1,1,1,1
 access_ebm_stock_adjustment_wizard,EBM Stock Adjustment Wizard,model_ebm_stock_adjustment_wizard,account.group_account_manager,1,1,1,1
 access_ebm_stock_adjustment_line,EBM Stock Adjustment Line,model_ebm_stock_adjustment_line,account.group_account_manager,1,1,1,1
+access_ebm_match_purchase_wizard_user,EBM Match Purchase Wizard User,model_ebm_match_purchase_wizard,account.group_account_user,1,1,1,1
+access_ebm_match_purchase_wizard_manager,EBM Match Purchase Wizard Manager,model_ebm_match_purchase_wizard,account.group_account_manager,1,1,1,1
 access_ebm_invoice_number_conflict_wizard_user,EBM Invoice Number Conflict Wizard User,model_ebm_invoice_number_conflict_wizard,base.group_user,1,1,1,1
 access_ebm_imports_report_wizard_user,EBM Imports Report Wizard User,model_ebm_imports_report_wizard,account.group_account_user,1,1,1,0
 access_ebm_imports_report_wizard_manager,EBM Imports Report Wizard Manager,model_ebm_imports_report_wizard,account.group_account_manager,1,1,1,1

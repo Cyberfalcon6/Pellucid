@@ -14,3 +14,4 @@ from . import ebm_reset_req_dt_wizard
 from . import ebm_vat_migration_wizard
 from . import ebm_tax_type_change_wizard
 from . import ebm_stock_adjustment_wizard
+from . import ebm_match_purchase_wizard

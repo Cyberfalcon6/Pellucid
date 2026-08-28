@@ -67,6 +67,12 @@
                             <field name="ebm_is_prefiled"
                                    readonly="state != 'draft'"
                                    invisible="move_type not in ['out_invoice','out_refund','in_invoice','in_refund']"/>
+                            <field name="ebm_purchase_informal"
+                                   readonly="state != 'draft'"
+                                   invisible="move_type != 'in_invoice'"/>
+                            <field name="ebm_purchase_awaiting_match" readonly="1"
+                                   widget="boolean_toggle"
+                                   invisible="move_type != 'in_invoice' or not ebm_purchase_awaiting_match"/>
                             <field name="ebm_payment_method_id" options="{'no_create': True}"
                                    invisible="move_type not in ['out_invoice','out_refund','in_invoice']"/>
                             <field name="ebm_sales_ty_cd"

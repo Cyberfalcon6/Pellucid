@@ -245,6 +245,25 @@ class AccountMove(models.Model):
              'reprint always reproduces the document as it was signed even if the '
              'underlying master data later changes.',
     )
+    ebm_purchase_informal = fields.Boolean(
+        string='Report as Informal Purchase', copy=False,
+        help='Only relevant for vendor bills with no purchase-inbox link yet. Off (default): '
+             'the vendor is treated as EBM-registered — physical stock updates normally, but '
+             'nothing is sent to RRA now. RRA will be told about it exactly once, when this bill '
+             'is later matched to the vendor\'s own purchase-inbox record. On: the vendor is '
+             'genuinely informal (no TIN, RRA has no other way of ever learning about this stock) '
+             '— sends saveStockItems(06) immediately, as before. Getting this backwards either '
+             'way is not fatal: pick "Formal" (leave off) if unsure, since a purchase that never '
+             'gets matched can still be sent informally later, but one sent informally can never '
+             'be un-sent if the vendor turns out to also report it themselves.',
+    )
+    ebm_purchase_awaiting_match = fields.Boolean(
+        string='Awaiting RRA Match', readonly=True, copy=False,
+        help='True once this bill has posted as a Formal purchase but has not yet been matched '
+             'to the vendor\'s own purchase-inbox record — physical stock has moved, but RRA has '
+             'not been told about this delivery yet. Cleared the moment it is matched (EBM → '
+             'Inbox → Match to Existing Purchase), which is also the moment RRA is actually told.',
+    )
 
     @api.constrains('ebm_is_prefiled', 'invoice_date', 'date', 'company_id')
     def _check_ebm_is_prefiled_date(self):
@@ -670,11 +689,12 @@ class AccountMove(models.Model):
                 # confirmation that will never come). Blocking here also transitively blocks
                 # receiving: the receipt gate in stock_picking._action_done requires a posted
                 # bill, so an unregistered item can't enter stock through any path.
+                EbmProductCompany = self.env['ebm.product.company'].sudo()
                 unregistered = [
                     line.product_id.name
                     for line in move.invoice_line_ids.filtered(
                         lambda l: l.product_id and l.display_type == 'product'
-                        and not l.product_id.product_tmpl_id.ebm_registered
+                        and not EbmProductCompany._is_registered(l.product_id.product_tmpl_id, company)
                     )
                 ]
                 if unregistered:
@@ -926,9 +946,9 @@ class AccountMove(models.Model):
             product = line.product_id.product_tmpl_id
             if not product.ebm_item_cls_id:
                 missing_cls.append(product.name)
-            elif not product.ebm_registered:
+            elif not self.env['ebm.product.company'].sudo()._is_registered(product, company):
                 try:
-                    product._register_single_item(company)
+                    product.sudo()._register_single_item(company)
                 except Exception as e:
                     _logger.warning('Auto-register failed for %s: %s', product.name, e)
 
@@ -1434,6 +1454,21 @@ class AccountMove(models.Model):
         if not company.ebm_enabled or not company.ebm_initialized:
             return
 
+        # Second line of defense: never re-fire once a stock_io for this bill has
+        # actually been accepted by RRA. The primary guard is button_draft (blocked
+        # once ebm_status == 'sent'), but this catches any other path that could
+        # re-enter here — a stuck-open transaction, a future caller, a data replay —
+        # without relying on that one field being correctly set every time.
+        already_sent = self.env['ebm.queue'].sudo().search_count([
+            ('move_id', '=', self.id),
+            ('operation', '=', 'stock_io'),
+            ('status', '=', 'sent'),
+        ])
+        if already_sent:
+            _logger.warning(
+                'EBM: stock_io re-post blocked for %s — already sent to RRA.', self.name)
+            return
+
         # Cancel any existing pending stock_io for re-post safety.
         old_io = self.env['ebm.queue'].sudo().search([
             ('move_id', '=', self.id),
@@ -1454,11 +1489,11 @@ class AccountMove(models.Model):
                 lambda l: l.product_id and l.display_type == 'product'
                 and l.product_id.is_storable and l.quantity > 0), start=1):
             product = line.product_id.product_tmpl_id
-            if not product.ebm_registered:
+            if not self.env['ebm.product.company'].sudo()._is_registered(product, self.company_id):
                 _logger.warning(
                     'EBM: skipping stockIO for "%s" on %s — product is not EBM-registered '
-                    '(set ebm_registered=True on the product to include it)',
-                    line.product_id.name, self.name,
+                    'at %s (use "Register EBM Item" on the product for this company)',
+                    line.product_id.name, self.name, self.company_id.name,
                 )
                 continue
             qty = line.quantity
@@ -1541,6 +1576,7 @@ class AccountMove(models.Model):
         for vals in stock_line_vals:
             vals['ebm_queue_id'] = queue_item.id
             self.env['ebm.stock.line'].sudo().create(vals)
+        return queue_item
 
         try:
             queue_item._try_dispatch_now()
@@ -1565,6 +1601,16 @@ class AccountMove(models.Model):
         if not company.ebm_enabled or not company.ebm_initialized:
             return
         if self.ebm_is_prefiled:
+            return
+        # Pure-expense bills (no storable lines — rent, utilities, services) have
+        # nothing for RRA at all: stock reporting requires actual stock, and an
+        # informal (non-PO) bill has no separate "purchase invoice" concept to
+        # report either way — see the informal branch below, which sends stockIO
+        # only, by design. Stay out of PO lookup, lot/serial pre-flight, and the
+        # button_draft lock entirely for these; expenses are purely internal.
+        if not self.invoice_line_ids.filtered(
+            lambda l: l.product_id and l.display_type == 'product' and l.product_id.is_storable
+        ):
             return
 
         po = self._get_purchase_order()
@@ -1628,11 +1674,54 @@ class AccountMove(models.Model):
                 )
 
         else:
-            # Informal purchase (no inbox link): saveStockItems(06) only — no savePurchases.
-            # Per RRA spec, informal suppliers are not EBM-registered so there is no
-            # purchase transaction to match; only the stock movement is required.
+            # No purchase-inbox link yet. Three distinct cases, checked in order —
+            # each must send RRA exactly one report for this delivery, ever.
+
+            # Case 1: same-TIN inter-branch transfer. The picking's own sibling-
+            # transfer logic (sarTyCd 04/13, res_company._ebm_sibling_company)
+            # already reports this movement to RRA. A bill must never also report
+            # it informally — that's exactly how P00288/BILL/2026/08/0027 double-
+            # fired live (picking sent '12', bill also sent '06' for the same
+            # transfer). Do nothing at all here for a sibling vendor.
+            if company._ebm_sibling_company(self.partner_id):
+                return
+
+            # Case 2: Formal (default) — vendor is EBM-registered (or presumed so;
+            # this is a human call, not something inferable from data alone: a
+            # registered vendor can still choose to sell a given delivery off-
+            # book). Physical stock already moved via the normal receipt/bill
+            # flow; nothing is sent to RRA now. This bill sits "awaiting match"
+            # until EBM → Inbox → Match to Existing Purchase links it to the
+            # vendor's own purchase-inbox record and re-fires this same method,
+            # at which point po.ebm_purchase_inbox_id is set and it takes the
+            # is_formal_purchase branch above instead — that is the only moment
+            # this delivery is ever reported to RRA.
+            if not self.ebm_purchase_informal:
+                self.ebm_purchase_awaiting_match = True
+                return
+
+            # Case 3: explicit Informal — genuinely no TIN, RRA has no other path
+            # to ever learn about this stock. saveStockItems(06) only, no
+            # savePurchases. Unchanged from the original informal behaviour.
+            #
+            # This is the ONLY purchase-stock_io branch with no earlier step that sets
+            # ebm_status='sent' (imports set it before calling stock_io; formal purchases
+            # get it from their own 'purchase'-operation queue item, which — unlike
+            # stock_io — isn't excluded from the write-back in
+            # ebm_queue._write_status_to_source). Without setting it here, button_draft's
+            # "already sent to RRA, cannot reset to draft" guard stays permanently blind
+            # to this branch, since it only checks ebm_status == 'sent': the bill can be
+            # reset and reposted, and _enqueue_purchase_stock_io fires again — a real
+            # duplicate stock-in at RRA (observed live 2026-08-10, BILL/2026/08/0004).
             try:
-                self._enqueue_purchase_stock_io('06')
+                # Only lock the bill when something was actually sent — a storable
+                # line can still fall out of item_list (e.g. unregistered at this
+                # company), leaving nothing for RRA even though the bill has
+                # storable lines in principle. Locking on a no-op send would
+                # repeat the exact false-lock bug the upstream gate above fixes.
+                result = self._enqueue_purchase_stock_io('06')
+                if result:
+                    self.ebm_status = 'sent'
             except Exception as e:
                 _logger.warning('EBM: informal stockIO enqueue failed for %s: %s', self.name, e)
 
@@ -1719,7 +1808,9 @@ class AccountMove(models.Model):
         tot_tax = sum(i['taxAmt'] for i in item_list)
 
         cust_tin = (self.partner_id.vat or '').strip() if self.partner_id else ''
-        if cust_tin == '999999999':
+        # Stock custTin must be a real 9-digit TIN or omitted — VSDC rejects
+        # anything else with [910] and the stock IO dead-letters.
+        if not (len(cust_tin) == 9 and cust_tin.isdigit() and cust_tin != '999999999'):
             cust_tin = ''
 
         payload = {
@@ -1835,7 +1926,9 @@ class AccountMove(models.Model):
         tot_tax = sum(i['taxAmt'] for i in item_list)
 
         cust_tin = (self.partner_id.vat or '').strip() if self.partner_id else ''
-        if cust_tin == '999999999':
+        # Stock custTin must be a real 9-digit TIN or omitted — VSDC rejects
+        # anything else with [910] and the stock IO dead-letters.
+        if not (len(cust_tin) == 9 and cust_tin.isdigit() and cust_tin != '999999999'):
             cust_tin = ''
 
         payload = {

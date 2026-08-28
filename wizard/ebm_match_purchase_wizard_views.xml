@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_ebm_match_purchase_wizard_form" model="ir.ui.view">
+        <field name="name">ebm.match.purchase.wizard.form</field>
+        <field name="model">ebm.match.purchase.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Match to an Existing Purchase">
+                <sheet>
+                    <group>
+                        <group string="RRA Says">
+                            <field name="inbox_spplr_nm" readonly="1" string="Supplier"/>
+                            <field name="inbox_tot_item_cnt" readonly="1" string="Items"/>
+                            <field name="inbox_tot_amt" readonly="1" string="Total" widget="monetary"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                        <group string="This Bill Says">
+                            <field name="move_item_cnt" readonly="1" string="Items"/>
+                            <field name="move_amount_total" readonly="1" string="Total" widget="monetary"/>
+                        </group>
+                    </group>
+                    <field name="purchase_inbox_id" invisible="1"/>
+                    <field name="company_id" invisible="1"/>
+                    <group>
+                        <field name="move_id"
+                               placeholder="Select the provisional bill this RRA record describes…"/>
+                    </group>
+                    <div class="alert alert-warning" role="alert" invisible="not discrepancy_note">
+                        <field name="discrepancy_note" readonly="1" nolabel="1"/>
+                    </div>
+                    <group invisible="not discrepancy_note">
+                        <field name="force_mismatch"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_confirm" type="object"
+                            string="Match &amp; Send to RRA" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ebm_match_purchase_wizard" model="ir.actions.act_window">
+        <field name="name">Match to Existing Purchase</field>
+        <field name="res_model">ebm.match.purchase.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+</odoo>

@@ -54,6 +54,9 @@
                 <header>
                     <button name="action_open_receive_wizard" string="Receive into Stock" type="object"
                             class="btn-primary" invisible="picking_id or status == 'ignored'"/>
+                    <button name="action_open_match_wizard" string="Match to Existing Purchase" type="object"
+                            invisible="picking_id or status == 'ignored'"
+                            help="Use this instead of 'Receive into Stock' when the goods were already received and billed provisionally before this RRA record showed up."/>
                     <button name="action_reject_purchase" string="Reject with RRA" type="object"
                             class="btn-secondary" invisible="rra_confirmed or status == 'ignored'"/>
                     <button name="action_mark_ignored" string="Mark Ignored" type="object"
