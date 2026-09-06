@@ -105,7 +105,7 @@ class EbmClosingStockReport(models.TransientModel):
             'res_model': 'ebm.stock.closing.report',
             'res_id': self.id,
             'view_mode': 'form',
-            'views': [(self.env.ref('rra_ebm_connector.view_ebm_closing_stock_report_form').id, 'form')],
+            'views': [(self.env.ref('pellucid.view_ebm_closing_stock_report_form').id, 'form')],
             'target': 'new',
         }
 
@@ -113,11 +113,11 @@ class EbmClosingStockReport(models.TransientModel):
         self.ensure_one()
         if not self.line_ids:
             self.action_compute()
-        return self.env.ref('rra_ebm_connector.action_report_ebm_closing_stock').report_action(self)
+        return self.env.ref('pellucid.action_report_ebm_closing_stock').report_action(self)
 
 
 class ReportEbmClosingStock(models.AbstractModel):
-    _name = 'report.rra_ebm_connector.report_ebm_closing_stock_template'
+    _name = 'report.pellucid.report_ebm_closing_stock_template'
     _description = 'EBM Closing Stock Report Template'
 
     @api.model

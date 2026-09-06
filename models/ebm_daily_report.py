@@ -307,7 +307,7 @@ class EbmDailyReport(models.Model):
 
     def _print_report(self):
         """Return the action to print the daily report QWeb template."""
-        return self.env.ref('rra_ebm_connector.action_report_ebm_daily').report_action(self)
+        return self.env.ref('pellucid.action_report_ebm_daily').report_action(self)
 
     def action_print(self):
         return self._print_report()

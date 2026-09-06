@@ -954,7 +954,7 @@ class ResCompany(models.Model):
         # Wake the cron reliably by dropping its nextcall to now.
         # The cron runner picks this up on its next minute loop.
         cron = self.env.ref(
-            'rra_ebm_connector.ir_cron_ebm_sync_codes', raise_if_not_found=False
+            'pellucid.ir_cron_ebm_sync_codes', raise_if_not_found=False
         )
         if cron:
             cron.sudo().write({'nextcall': fields.Datetime.now()})

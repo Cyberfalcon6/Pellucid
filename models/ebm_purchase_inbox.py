@@ -540,7 +540,7 @@ class ResCompanyPurchaseFetch(models.Model):
 
     def action_open_purchase_inbox(self):
         self.ensure_one()
-        view_id = self.env.ref('rra_ebm_connector.view_company_purchase_inbox').id
+        view_id = self.env.ref('pellucid.view_company_purchase_inbox').id
         return {
             'type': 'ir.actions.act_window',
             'name': 'Purchase Inbox',

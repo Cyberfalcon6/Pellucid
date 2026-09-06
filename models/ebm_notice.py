@@ -128,7 +128,7 @@ class ResCompany(models.Model):
         if expanded:
             self.sudo().write({'ebm_last_notice_req_dt': fields.Datetime.now()})
 
-        action = self.env.ref('rra_ebm_connector.action_ebm_notices').read()[0]
+        action = self.env.ref('pellucid.action_ebm_notices').read()[0]
         action['domain'] = [('company_id', '=', self.id)]
         action['context'] = {'default_company_id': self.id}
         return action

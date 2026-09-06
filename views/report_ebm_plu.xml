@@ -20,8 +20,8 @@
         <field name="name">EBM PLU Report</field>
         <field name="model">ebm.plu.report.wizard</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_plu_template</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_plu_template</field>
+        <field name="report_name">pellucid.report_ebm_plu_template</field>
+        <field name="report_file">pellucid.report_ebm_plu_template</field>
         <field name="print_report_name">'PLU_REPORT_%s' % (object.date_from.strftime('%Y%m%d'))</field>
         <field name="binding_model_id" ref="model_ebm_plu_report_wizard"/>
         <field name="binding_type">report</field>

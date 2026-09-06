@@ -33,13 +33,13 @@
                 <attribute name="invisible">move_type not in ('out_invoice', 'in_invoice') or state != 'posted' or ebm_sales_ty_cd == 'P'</attribute>
             </xpath>
             <xpath expr="//header" position="inside">
-                <button name="%(rra_ebm_connector.action_report_ebm_receipt)d"
+                <button name="%(pellucid.action_report_ebm_receipt)d"
                         type="action"
                         string="Print EBM (80mm)"
                         class="btn-primary"
                         invisible="move_type not in ['out_invoice','out_refund'] or state != 'posted' or not ebm_company_initialized"
                         groups="base.group_user"/>
-                <button name="%(rra_ebm_connector.action_report_ebm_receipt_58mm)d"
+                <button name="%(pellucid.action_report_ebm_receipt_58mm)d"
                         type="action"
                         string="Print EBM (58mm)"
                         class="btn-primary"

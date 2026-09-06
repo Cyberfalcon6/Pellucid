@@ -1113,7 +1113,7 @@ class PosOrder(models.Model):
 
     def action_print_electronic_journal(self):
         self.ensure_one()
-        return self.env.ref('rra_ebm_connector.action_report_ebm_ej_from_pos').report_action(self)
+        return self.env.ref('pellucid.action_report_ebm_ej_from_pos').report_action(self)
 
     def get_payload_data(self):
         """Return the EBM payload dict for Electronic Journal report.

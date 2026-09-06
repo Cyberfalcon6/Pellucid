@@ -98,13 +98,13 @@ class EbmPluReportWizard(models.TransientModel):
             'plu_list': plu_list,
         }
         
-        return self.env.ref('rra_ebm_connector.action_report_ebm_plu').report_action(self, data=data)
+        return self.env.ref('pellucid.action_report_ebm_plu').report_action(self, data=data)
 
 import logging
 _logger = logging.getLogger(__name__)
 
 class ReportEbmPlu(models.AbstractModel):
-    _name = 'report.rra_ebm_connector.report_ebm_plu_template'
+    _name = 'report.pellucid.report_ebm_plu_template'
     _description = 'EBM PLU Report Parser'
 
     @api.model

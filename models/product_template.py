@@ -117,9 +117,7 @@ class ProductTemplate(models.Model):
         'ebm.code',
         string='Country of Origin',
         domain=[('code_class', '=', '05')],
-        default=lambda self: self.env['ebm.code'].search(
-            [('code_class', '=', '05'), ('code', '=', 'RW')], limit=1
-        ),
+        default=lambda self: self._default_ebm_orign_nat_id(),
     )
     ebm_orign_nat_cd = fields.Char(
         string='Country of Origin Code',
@@ -131,6 +129,30 @@ class ProductTemplate(models.Model):
     def _compute_ebm_orign_nat_cd(self):
         for rec in self:
             rec.ebm_orign_nat_cd = rec.ebm_orign_nat_id.code or 'RW'
+
+    @api.model
+    def _default_ebm_orign_nat_id(self):
+        """Default the country of origin to Rwanda's ebm.code row, if any exists yet.
+
+        Wrapped defensively: this default also gets evaluated once, outside any
+        request, to backfill the column on existing products when it's first
+        added -- and at that point ebm.code's own table may not exist yet
+        (module load order), or its RRA code list may not be synced yet (the
+        sync wizard populates it after install). Either way this should degrade
+        to "no default" rather than abort the whole module load/save.
+        """
+        try:
+            with self.env.cr.savepoint():
+                return self.env['ebm.code'].search(
+                    [('code_class', '=', '05'), ('code', '=', 'RW')], limit=1
+                )
+        except Exception:
+            _logger.warning(
+                "EBM: could not resolve default country of origin (ebm.code not "
+                "ready yet); leaving ebm_orign_nat_id unset.", exc_info=True
+            )
+            return self.env['ebm.code']
+
     ebm_item_cd = fields.Char(
         string='EBM Item Code',
         readonly=True,
@@ -511,7 +533,7 @@ class ProductTemplate(models.Model):
             if not seq:
                 raise UserError(
                     'The EBM Item Code sequence (ebm.item.code) is not found in this database. '
-                    'Please upgrade the rra_ebm_connector module or create the sequence manually '
+                    'Please upgrade the Pellucid module or create the sequence manually '
                     'under Settings → Sequences.'
                 )
 

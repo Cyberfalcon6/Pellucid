@@ -6,7 +6,7 @@
         The cashier must enter the RRA Purchase Code (sent via SMS to the buyer)
         before the system can issue a compliant B2B EBM receipt.
     -->
-    <t t-name="rra_ebm_connector.EbmPurchaseCodeDialog">
+    <t t-name="pellucid.EbmPurchaseCodeDialog">
         <Dialog title="'RRA Purchase Code Required'" size="'sm'">
             <t t-set-slot="default">
                 <t t-if="props.currentCode">
@@ -61,7 +61,7 @@
         The selected code is written to the server and picked up by process_ebm_sync
         before the VSDC payload is dispatched (refund reason race correction).
     -->
-    <t t-name="rra_ebm_connector.EbmRefundReasonDialog">
+    <t t-name="pellucid.EbmRefundReasonDialog">
         <Dialog title="'EBM Refund Reason'" size="'sm'">
             <t t-set-slot="default">
                 <div class="alert alert-info mb-3" role="alert">

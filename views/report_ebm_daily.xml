@@ -22,8 +22,8 @@
         <field name="name">EBM Daily Report</field>
         <field name="model">ebm.daily.report</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_daily_template</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_daily_template</field>
+        <field name="report_name">pellucid.report_ebm_daily_template</field>
+        <field name="report_file">pellucid.report_ebm_daily_template</field>
         <field name="print_report_name">'%s_REPORT_%s' % (object.report_type, object.date_from.strftime('%Y%m%d'))</field>
         <field name="binding_model_id" ref="model_ebm_daily_report"/>
         <field name="binding_type">report</field>

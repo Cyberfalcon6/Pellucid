@@ -43,8 +43,8 @@
         <field name="name">Print EBM Receipt (80mm)</field>
         <field name="model">account.move</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_receipt</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_receipt</field>
+        <field name="report_name">pellucid.report_ebm_receipt</field>
+        <field name="report_file">pellucid.report_ebm_receipt</field>
         <field name="print_report_name">(object._get_report_base_filename() + '_EBM_80mm')</field>
         <field name="binding_model_id" ref="account.model_account_move"/>
         <field name="binding_type">report</field>
@@ -56,8 +56,8 @@
         <field name="name">Print EBM Receipt (58mm)</field>
         <field name="model">account.move</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_receipt_58mm</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_receipt_58mm</field>
+        <field name="report_name">pellucid.report_ebm_receipt_58mm</field>
+        <field name="report_file">pellucid.report_ebm_receipt_58mm</field>
         <field name="print_report_name">(object._get_report_base_filename() + '_EBM_58mm')</field>
         <field name="binding_model_id" ref="account.model_account_move"/>
         <field name="binding_type">report</field>
@@ -84,8 +84,8 @@
         <field name="name">Print RRA EBM Invoice (A4)</field>
         <field name="model">account.move</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_rra_invoice</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_rra_invoice</field>
+        <field name="report_name">pellucid.report_ebm_rra_invoice</field>
+        <field name="report_file">pellucid.report_ebm_rra_invoice</field>
         <field name="print_report_name">(object._get_report_base_filename() + '_RRA')</field>
         <field name="binding_model_id" ref="account.model_account_move"/>
         <field name="binding_type">report</field>
@@ -119,7 +119,7 @@
                         <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
                             <tr>
                                 <td style="width: 20%; text-align: left; vertical-align: middle;">
-                                    <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 40px; width: auto;" alt="RRA Logo" />
+                                    <img src="/pellucid/static/description/rra_logo.png" style="max-height: 40px; width: auto;" alt="RRA Logo" />
                                 </td>
                                 <td style="width: 60%; text-align: center; vertical-align: middle; padding: 0 4px;">
                                     <div style="font-weight: bold;"><t t-esc="snc['name']"/></div>
@@ -147,7 +147,7 @@
                                     </t>
                                 </td>
                                 <td style="width: 20%; text-align: right; vertical-align: middle;">
-                                    <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="max-height: 40px; width: auto;" alt="EBM Checkmark" />
+                                    <img src="/pellucid/static/description/rra_checkmark.png" style="max-height: 40px; width: auto;" alt="EBM Checkmark" />
                                 </td>
                             </tr>
                         </table>
@@ -373,7 +373,7 @@
                         <table style="width: 100%; border-collapse: collapse; margin-bottom: 5px;">
                             <tr>
                                 <td style="width: 20%; text-align: left; vertical-align: middle;">
-                                    <img src="/rra_ebm_connector/static/description/rra_logo.png" style="max-height: 25px; width: auto;" alt="RRA Logo" />
+                                    <img src="/pellucid/static/description/rra_logo.png" style="max-height: 25px; width: auto;" alt="RRA Logo" />
                                 </td>
                                 <td style="width: 60%; text-align: center; vertical-align: middle; padding: 0 2px;">
                                     <div style="font-weight: bold;"><t t-esc="snc['name']"/></div>
@@ -401,7 +401,7 @@
                                     </t>
                                 </td>
                                 <td style="width: 20%; text-align: right; vertical-align: middle;">
-                                    <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="max-height: 25px; width: auto;" alt="EBM Checkmark" />
+                                    <img src="/pellucid/static/description/rra_checkmark.png" style="max-height: 25px; width: auto;" alt="EBM Checkmark" />
                                 </td>
                             </tr>
                         </table>
@@ -644,7 +644,7 @@
                         <tr>
                             <!-- RRA Logo -->
                             <td style="width: 75px; vertical-align: top;">
-                                <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 65px;"/>
+                                <img src="/pellucid/static/description/rra_logo.png" style="height: 65px;"/>
                             </td>
                             <!-- Company Details -->
                             <td style="vertical-align: top; text-align: center; padding: 0 10px;">
@@ -658,7 +658,7 @@
                             </td>
                             <!-- Rwanda Certification Stamp -->
                             <td style="width: 100px; vertical-align: top;">
-                                <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="height: 100px;"/>
+                                <img src="/pellucid/static/description/rra_checkmark.png" style="height: 100px;"/>
                             </td>
                         </tr>
                     </table>

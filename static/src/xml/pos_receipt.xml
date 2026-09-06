@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates id="template" xml:space="preserve">
-    <t t-name="rra_ebm_connector.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+    <t t-name="pellucid.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
 
         <!-- ── 1. Inject CSS — only when EBM is enabled ── -->
         <xpath expr="//div[hasclass('pos-receipt')]" position="inside">
@@ -251,7 +251,7 @@
                 <div class="ebm-receipt-block ebm-header-block">
                     <div class="company-info">
                         <div class="ebm-logo">
-                            <img src="/rra_ebm_connector/static/description/rra_logo.png" alt="RRA Logo" />
+                            <img src="/pellucid/static/description/rra_logo.png" alt="RRA Logo" />
                         </div>
                         <div class="company-details">
                             <div class="ebm-text-center ebm-bold">
@@ -274,7 +274,7 @@
                             </t>
                         </div>
                         <div class="ebm-logo">
-                            <img src="/rra_ebm_connector/static/description/rra_checkmark.png" alt="RRA Checkmark" />
+                            <img src="/pellucid/static/description/rra_checkmark.png" alt="RRA Checkmark" />
                         </div>
                     </div>
 
@@ -525,7 +525,7 @@
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
                         <tr>
                             <td style="width: 75px; vertical-align: top;">
-                                <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 65px;" alt="RRA Logo"/>
+                                <img src="/pellucid/static/description/rra_logo.png" style="height: 65px;" alt="RRA Logo"/>
                             </td>
                             <td style="vertical-align: top; text-align: center; padding: 0 10px;">
                                 <div style="font-weight: bold; font-size: 15px;"><t t-esc="eco.name"/></div>
@@ -535,7 +535,7 @@
                                 <div>TIN: <t t-esc="eco.vat"/></div>
                             </td>
                             <td style="width: 100px; vertical-align: top; text-align: right;">
-                                <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="height: 100px;" alt="EBM Checkmark"/>
+                                <img src="/pellucid/static/description/rra_checkmark.png" style="height: 100px;" alt="EBM Checkmark"/>
                             </td>
                         </tr>
                     </table>
@@ -716,7 +716,7 @@
         </xpath>
     </t>
 
-    <t t-name="rra_ebm_connector.EbmReceiptTypeDialog">
+    <t t-name="pellucid.EbmReceiptTypeDialog">
         <Dialog title="'EBM Receipt Type'" size="'sm'">
             <t t-set-slot="default">
                 <div class="alert alert-info mb-3" role="alert">
@@ -735,7 +735,7 @@
         </Dialog>
     </t>
 
-    <t t-name="rra_ebm_connector.PaymentScreenButtonsExtension" t-inherit="point_of_sale.PaymentScreenButtons" t-inherit-mode="extension">
+    <t t-name="pellucid.PaymentScreenButtonsExtension" t-inherit="point_of_sale.PaymentScreenButtons" t-inherit-mode="extension">
         <xpath expr="//div[@class='d-flex flex-column flex-sm-row gap-1 w-100']" position="after">
             <t t-if="currentOrder.company.ebm_enabled">
                 <button class="button btn btn-secondary btn-lg w-100 w-md-50 lh-lg"

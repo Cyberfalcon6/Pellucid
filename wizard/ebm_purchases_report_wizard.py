@@ -51,11 +51,11 @@ class EbmPurchasesReportWizard(models.TransientModel):
             'date_to': self.date_to.strftime('%Y-%m-%d') if (self.filter_by_date and self.date_to) else 'All',
             'purchases_list': purchases_list,
         }
-        return self.env.ref('rra_ebm_connector.action_report_ebm_purchases').report_action(self, data=data)
+        return self.env.ref('pellucid.action_report_ebm_purchases').report_action(self, data=data)
 
 
 class ReportEbmPurchases(models.AbstractModel):
-    _name = 'report.rra_ebm_connector.report_ebm_purchases_template'
+    _name = 'report.pellucid.report_ebm_purchases_template'
     _description = 'EBM Purchases Report Parser'
 
     def _get_report_values(self, docids, data=None):

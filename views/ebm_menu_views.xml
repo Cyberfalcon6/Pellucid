@@ -5,7 +5,7 @@
     <menuitem
         id="menu_rra_ebm_root"
         name="Pellucid EBM"
-        web_icon="rra_ebm_connector,static/description/icon.png"
+        web_icon="pellucid,static/description/icon.png"
         sequence="75"/>
 
     <!-- ── Dashboard ─────────────────────────────────────────────────────── -->
@@ -210,7 +210,7 @@
         id="menu_rra_ebm_branches"
         name="Branches"
         parent="menu_rra_ebm_config"
-        action="rra_ebm_connector.action_ebm_branches"
+        action="pellucid.action_ebm_branches"
         sequence="15"/>
 
     <menuitem
