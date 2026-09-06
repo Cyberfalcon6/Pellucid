@@ -785,13 +785,22 @@ class ResCompany(models.Model):
         try:
             result = client.initialize()
         except (EBMConnectionError, EBMAPIError) as e:
-            self.env['ebm.log'].sudo().create_log(
-                company=self,
-                operation='initialization',
-                status='error',
-                message=str(e),
-            )
-            raise UserError(str(e))
+            # client.initialize() raises (via the shared _check_result helper)
+            # for ANY resultCd != '000', which pre-empts the '902' handling
+            # below before it ever sees a result object. '[902]' means "this
+            # TIN/branch/device is already registered" -- not a real failure --
+            # so re-synthesize a result dict here and fall through to the
+            # existing success handling instead of surfacing an error.
+            if '[902]' in str(e):
+                result = {'resultCd': '902', 'resultMsg': str(e), 'data': None}
+            else:
+                self.env['ebm.log'].sudo().create_log(
+                    company=self,
+                    operation='initialization',
+                    status='error',
+                    message=str(e),
+                )
+                raise UserError(str(e))
 
         # Check result code — if device already initialized, treat as success
         result_cd = str(result.get('resultCd', ''))
@@ -799,13 +808,23 @@ class ResCompany(models.Model):
             # Error 902 = "Device already initialized" = SUCCESS condition
             # This is expected if the device was already registered with RRA.
             # Set initialized status to True and log as success (not error).
+            # Note: RRA does not resend signing keys on a repeat 902 -- if
+            # `data` is empty here, this device/TIN has no keys anywhere
+            # (nothing to apply), and the fix is an RRA-side device reset or
+            # a different device serial, not a code path here.
             self.write({'ebm_initialized': True})
             self._ebm_stamp_lock_date()
+            message = 'Device is already initialized on RRA (error 902). Configuration preserved.'
+            if not result.get('data'):
+                message += (
+                    ' RRA returned no keys for this device/TIN -- if signing later '
+                    'fails, ask RRA to reset this device or use a different device serial.'
+                )
             self.env['ebm.log'].sudo().create_log(
                 company=self,
                 operation='initialization',
                 status='success',
-                message='Device is already initialized on RRA (error 902). Configuration preserved.',
+                message=message,
                 response=str(result),
             )
             return result
