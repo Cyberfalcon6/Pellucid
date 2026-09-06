@@ -55,7 +55,7 @@ function _ebmIsRefundOrder(order) {
  * ─────────────────────────────────────────────────────────────
  */
 class EbmPurchaseCodeDialog extends Component {
-    static template = "rra_ebm_connector.EbmPurchaseCodeDialog";
+    static template = "pellucid.EbmPurchaseCodeDialog";
     static components = { Dialog };
     static props = {
         partnerName: String,
@@ -94,7 +94,7 @@ class EbmPurchaseCodeDialog extends Component {
  * ─────────────────────────────────────────────────────────────
  */
 class EbmRefundReasonDialog extends Component {
-    static template = "rra_ebm_connector.EbmRefundReasonDialog";
+    static template = "pellucid.EbmRefundReasonDialog";
     static components = { Dialog };
     static props = {
         close: Function,
@@ -139,7 +139,7 @@ class EbmRefundReasonDialog extends Component {
 }
 
 class EbmReceiptTypeDialog extends Component {
-    static template = "rra_ebm_connector.EbmReceiptTypeDialog";
+    static template = "pellucid.EbmReceiptTypeDialog";
     static components = { Dialog };
     static props = {
         currentType: String,
@@ -836,7 +836,7 @@ patch(OrderReceipt.prototype, {
 
         Dialog.create({
             title: 'Print Receipt — Select Paper Size',
-            contentTemplate: 'rra_ebm_connector.PrintReceiptSizeDialog',
+            contentTemplate: 'pellucid.PrintReceiptSizeDialog',
             contentData: { sizes },
             buttons: [
                 {

@@ -3,7 +3,7 @@
 
     <record id="ir_cron_ebm_process_queue" model="ir.cron">
         <field name="name">RRA EBM: Process Submission Queue</field>
-        <field name="model_id" ref="rra_ebm_connector.model_ebm_queue"/>
+        <field name="model_id" ref="pellucid.model_ebm_queue"/>
         <field name="state">code</field>
         <field name="code">model.action_process_queue()</field>
         <field name="interval_number">1</field>

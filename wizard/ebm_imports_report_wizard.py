@@ -42,11 +42,11 @@ class EbmImportsReportWizard(models.TransientModel):
             'date_to': self.date_to.strftime('%Y-%m-%d') if (self.filter_by_date and self.date_to) else 'All',
             'imports_list': imports_list,
         }
-        return self.env.ref('rra_ebm_connector.action_report_ebm_imports').report_action(self, data=data)
+        return self.env.ref('pellucid.action_report_ebm_imports').report_action(self, data=data)
 
 
 class ReportEbmImports(models.AbstractModel):
-    _name = 'report.rra_ebm_connector.report_ebm_imports_template'
+    _name = 'report.pellucid.report_ebm_imports_template'
     _description = 'EBM Imports Report Parser'
 
     def _get_report_values(self, docids, data=None):

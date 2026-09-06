@@ -80,11 +80,11 @@ class EbmSalesReportWizard(models.TransientModel):
             'total_amount': total_amount,
             'total_vat': total_vat,
         }
-        return self.env.ref('rra_ebm_connector.action_report_ebm_sales').report_action(self, data=data)
+        return self.env.ref('pellucid.action_report_ebm_sales').report_action(self, data=data)
 
 
 class ReportEbmSales(models.AbstractModel):
-    _name = 'report.rra_ebm_connector.report_ebm_sales_template'
+    _name = 'report.pellucid.report_ebm_sales_template'
     _description = 'EBM Sales Report Parser'
 
     def _get_report_values(self, docids, data=None):

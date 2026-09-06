@@ -66,7 +66,7 @@
     <record id="view_res_company_ebm_branch_tab" model="ir.ui.view">
         <field name="name">res.company.form.ebm.branches</field>
         <field name="model">res.company</field>
-        <field name="inherit_id" ref="rra_ebm_connector.view_company_form_ebm"/>
+        <field name="inherit_id" ref="pellucid.view_company_form_ebm"/>
         <field name="arch" type="xml">
             <xpath expr="//notebook" position="inside">
                 <page string="Branches" name="ebm_branches">

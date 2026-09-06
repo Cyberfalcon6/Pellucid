@@ -578,7 +578,7 @@ class ResCompanyImportFetch(models.Model):
 
     def action_open_import_inbox(self):
         self.ensure_one()
-        view_id = self.env.ref('rra_ebm_connector.view_company_import_inbox').id
+        view_id = self.env.ref('pellucid.view_company_import_inbox').id
         return {
             'type': 'ir.actions.act_window',
             'name': 'Import Inbox',

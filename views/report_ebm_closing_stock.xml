@@ -4,8 +4,8 @@
         <field name="name">EBM Closing Stock Report</field>
         <field name="model">ebm.stock.closing.report</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_closing_stock_template</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_closing_stock_template</field>
+        <field name="report_name">pellucid.report_ebm_closing_stock_template</field>
+        <field name="report_file">pellucid.report_ebm_closing_stock_template</field>
         <field name="print_report_name">'CLOSING_STOCK_%s' % (object.report_date.strftime('%Y%m%d'))</field>
         <field name="binding_type">report</field>
         <field name="paperformat_id" ref="base.paperformat_euro"/>
@@ -18,13 +18,13 @@
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px;">
                         <tr>
                             <td style="width: 80px; vertical-align: middle;">
-                                <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 55px;" alt="RRA Logo"/>
+                                <img src="/pellucid/static/description/rra_logo.png" style="height: 55px;" alt="RRA Logo"/>
                             </td>
                             <td style="text-align: center; vertical-align: middle;">
                                 <h2 style="margin: 0;">EBM CLOSING STOCK REPORT</h2>
                             </td>
                             <td style="width: 80px; text-align: right; vertical-align: middle;">
-                                <img src="/rra_ebm_connector/static/description/rra_checkmark.png" style="height: 60px;" alt="EBM Checkmark"/>
+                                <img src="/pellucid/static/description/rra_checkmark.png" style="height: 60px;" alt="EBM Checkmark"/>
                             </td>
                         </tr>
                     </table>

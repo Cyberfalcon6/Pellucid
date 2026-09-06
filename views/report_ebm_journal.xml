@@ -5,8 +5,8 @@
         <field name="name">Electronic Journal (EJ)</field>
         <field name="model">ebm.log</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_ej_template</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_ej_template</field>
+        <field name="report_name">pellucid.report_ebm_ej_template</field>
+        <field name="report_file">pellucid.report_ebm_ej_template</field>
         <field name="print_report_name">'EJ_%s' % (object.ebm_rcpt_no or 'Draft')</field>
         <field name="binding_model_id" ref="model_ebm_log"/>
         <field name="binding_type">report</field>
@@ -17,8 +17,8 @@
         <field name="name">Electronic Journal (EJ)</field>
         <field name="model">account.move</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_ej_template</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_ej_template</field>
+        <field name="report_name">pellucid.report_ebm_ej_template</field>
+        <field name="report_file">pellucid.report_ebm_ej_template</field>
         <field name="print_report_name">'EJ_%s' % (object.ebm_rcpt_no or 'Draft')</field>
     </record>
 
@@ -27,8 +27,8 @@
         <field name="name">Electronic Journal (EJ)</field>
         <field name="model">pos.order</field>
         <field name="report_type">qweb-pdf</field>
-        <field name="report_name">rra_ebm_connector.report_ebm_ej_template</field>
-        <field name="report_file">rra_ebm_connector.report_ebm_ej_template</field>
+        <field name="report_name">pellucid.report_ebm_ej_template</field>
+        <field name="report_file">pellucid.report_ebm_ej_template</field>
         <field name="print_report_name">'EJ_%s' % (object.ebm_rcpt_no or 'Draft')</field>
     </record>
 
@@ -46,7 +46,7 @@
                     <div class="page" style="font-family: monospace; font-size: 11px; margin: 0 auto; width: 100%; color: #000;">
                         <!-- EBM Logo + Watermark -->
                         <div style="text-align: center; margin-bottom: 20px;">
-                            <img src="/rra_ebm_connector/static/description/rra_logo.png" style="height: 60px; margin-bottom: 15px;"/>
+                            <img src="/pellucid/static/description/rra_logo.png" style="height: 60px; margin-bottom: 15px;"/>
                             <h3 style="font-weight: bold; margin: 0;">ELECTRONIC JOURNAL</h3>
                             <div style="font-size: 14px;">(VSDC Audit Copy)</div>
                         </div>

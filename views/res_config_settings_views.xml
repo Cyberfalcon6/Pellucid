@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="base.res_config_settings_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//form" position="inside">
-                <app data-string="Pellucid EBM" string="Pellucid EBM" name="rra_ebm_connector" id="rra_ebm_connector">
+                <app data-string="Pellucid EBM" string="Pellucid EBM" name="pellucid" id="pellucid">
                     <block title="EBM Integration" name="ebm_settings">
                         <setting id="ebm_enabled_setting"
                                  string="Enable RRA EBM"
