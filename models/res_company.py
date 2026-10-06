@@ -334,6 +334,7 @@ class ResCompany(models.Model):
             'ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_branch_id',
             'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status',
             'ebm_training_mode', 'ebm_enforce_purchase_code', 'ebm_vat_registered',
+            'ebm_taxpr_nm',
         ])
         return fields
 

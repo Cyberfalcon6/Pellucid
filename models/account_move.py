@@ -343,7 +343,7 @@ class AccountMove(models.Model):
             }
         return {
             'company': {
-                'name':    co.name or '',
+                'name':    co.ebm_taxpr_nm or co.name or '',
                 'street':  co.street or '',
                 'city':    co.city or '',
                 'zip':     co.zip or '',
@@ -1166,7 +1166,7 @@ class AccountMove(models.Model):
             prc_ord_cd = None
 
         payload = {
-            'taxprNm': self.company_id.name or '',
+            'taxprNm': self.company_id.ebm_taxpr_nm or self.company_id.name or '',
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': org_invc_no,
             'cfmDt': VSDCClient.now_dt(),
@@ -1226,9 +1226,9 @@ class AccountMove(models.Model):
         adrs_parts = [p for p in [co.street, co.city, co.zip] if p]
         payload['receipt'] = {
             'rptNo': self.ebm_invoice_no,
-            'trdeNm': co.name or '',
+            'trdeNm': co.ebm_taxpr_nm or co.name or '',
             'adrs': ', '.join(adrs_parts),
-            'topMsg': "\n".join(filter(None, [co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
+            'topMsg': "\n".join(filter(None, [co.ebm_taxpr_nm or co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,

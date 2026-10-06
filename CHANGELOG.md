@@ -4,6 +4,61 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.33] - 2026-10-06
+
+### Branch Companies Showed Their Internal Location Label as the Business Name, on Both the Printed Receipt and the RRA Payload Itself
+
+---
+
+#### Receipts and RRA Submissions Both Used `res.company.name`, Which Is a Branch Label Here, Not the Legal Entity
+
+**Problem:** branches of the same taxpayer (same TIN) have `res.company.name` set to a location
+label for internal bookkeeping purposes (e.g. "Sonatube Wine Shop", "Gikondo Wine Shop") rather
+than the registered legal business name. That branch label was what printed on the fiscal
+receipt header — and, found while scoping this, what was actually sent to RRA as the taxpayer
+name in every sale (`taxprNm`), the receipt trade name (`trdeNm`), and the receipt top message
+(`topMsg`) in both the invoice and POS sales payloads. Not just a paper-presentation issue: RRA's
+own system of record was being told the branch label was the taxpayer identity for every
+transaction.
+
+**No new field needed** — `res.company.ebm_taxpr_nm` already exists, already holds the correct
+value for all three branches (`"TERRASSA WINES Limited"`, synced directly from RRA's own
+`selectInitInfo` response, not manually entered), and was simply never read by any of these call
+sites. Using it instead of introducing a parallel manually-maintained field avoids the staleness/
+typo risk a new field would carry, and needed zero additional configuration — it was already
+right for all three companies.
+
+**Fix**, `co.ebm_taxpr_nm or co.name` (falls back to today's behavior for any company that has
+never synced with RRA), applied at every site that builds a company name for a receipt or RRA
+payload — nine locations across three code paths that must independently mirror each other
+(flagged previously in [[pos-a4-receipt-mirror]] as a recurring source of bugs):
+
+- `account_move.py` — the receipt snapshot builder (`_build_ebm_receipt_snapshot`), and the
+  sales-payload `taxprNm`/`trdeNm`/`topMsg` (`_build_sale_payload`).
+- `pos_order.py` — the same three payload fields, and its own receipt snapshot builder
+  (explicitly documented as mirroring `account_move.py`'s).
+- `pos_ebm.js` — `ebmCompany()`'s live-order fallback (used only when no frozen snapshot exists
+  yet, i.e. an unsigned order) — the signed/frozen-snapshot path already reads through the
+  snapshot dict both server methods above populate, so no second POS-side payload change was
+  needed there, only this one client-side fallback.
+
+**Deliberately left unchanged**: internal admin-facing surfaces where the branch label is
+actually the useful value — error/confirmation messages shown to staff, `_logger` calls, the EBM
+dashboard, and the back-office X/Z/PLU/closing-stock/purchases/sales reports (those are
+per-branch operational reports; showing the shared legal name there would make it impossible to
+tell which branch's report you're looking at).
+
+**Verified live, read-only** (production — no test document created, given this touches payload
+construction directly): called `account_move._build_sale_payload()` and `_get_ebm_receipt_view()`
+directly against a real, already-posted Sonatube invoice — both are pure, side-effect-free
+dict-construction methods, nothing dispatched to RRA. Confirmed `taxprNm`, `trdeNm`, `topMsg`,
+and the receipt snapshot's company name all now resolve to `"TERRASSA WINES Limited"` instead of
+`"Sonatube Wine Shop"`. The POS-side equivalent (`_enqueue_pos_to_ebm`) also dispatches as part of
+the same method, so it wasn't called directly for testing — verified instead by confirming its
+edits are textually identical to the already-proven `account_move.py` pattern.
+
+---
+
 ## [3.1.32] - 2026-09-06
 
 ### Sibling-Branch Sales Invoices Could Report a Fictitious Sale to RRA, and Two Layers Were Needed to Stop It Without Leaving an Invoice-Number Gap
