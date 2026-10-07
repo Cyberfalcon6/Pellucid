@@ -4,6 +4,56 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.34] - 2026-10-07
+
+### v3.1.33 Regression: Legal Name Overflowed the VSDC Bridge's Own 20-Character Column, Blocking Live Sales
+
+---
+
+#### `trdeNm` Blew Past the Bridge's Local Database Column, Failing Every Sale With a Generic "[899] VSDC Disconnected" Error
+
+**Bug, introduced by v3.1.33, caught live the same day**: `"TERRASSA WINES Limited"` is 22
+characters; `"Sonatube Wine Shop"` (and the other two branch labels it replaced) was 18–19 —
+just under a limit nobody knew existed until it was crossed. The VSDC bridge's own local
+database table backing the sales receipt (`TRNS_SALE_RECEIPT.TRDE_NM`) is `VARCHAR(20)`,
+confirmed directly against the bridge's own WAR (`javap` against `TrnsSaleReceipt.class` —
+not assumed, not guessed). Every sale at Sonatube failed with a generic "[899] An error
+regarding Request Status occurred: Client" / "VSDC is disconnected or malfunctioning" — the
+bridge's own `DataException` from the oversized insert surfaces to the cashier as an opaque
+connectivity error, with no indication the actual cause was a field-length overflow two
+layers down. 2 real transactions blocked at Sonatube before this was caught and fixed the
+same day — both cleanly stopped before completing (sitting as unposted drafts, `ebm_invoice_no`
+never assigned), nothing corrupted or partially recorded anywhere.
+
+**Investigated directly against the bridge's own schema, not inferred**: pulled the live WAR
+(`docker cp`) and ran `javap -v` against the relevant JPA entity classes to read the actual
+`@Column` annotations rather than guess at limits. Confirmed in the same pass that `taxprNm`
+(also changed in v3.1.33) isn't a persisted column in either the parent sale entity or the
+receipt entity at all — not at risk — and that `topMsg` (`VARCHAR(1000)`) and `adrs`
+(`VARCHAR(200)`) have ample room for the longer legal name. Only `trdeNm` was the problem.
+
+**Fix**, two layers:
+- `account_move.py`/`pos_order.py`'s `trdeNm` now truncates to 20 chars at the source
+  (`(co.ebm_taxpr_nm or co.name or '')[:20]`), the same treatment `regrNm`/`modrNm`/`itemCd`
+  already get elsewhere in this codebase.
+- `vsdc_client.py`'s existing generic truncation safety net (`_post`'s `trunc_map`, which only
+  ever handled top-level payload keys) gained a second, explicit pass for the nested
+  `payload['receipt']['trdeNm']` — so a future caller that forgets to truncate at the source
+  can't silently reproduce this exact failure.
+
+**Deliberately not changed**: the printed/fiscal receipt itself is unaffected — it reads through
+the separate `ebm_receipt_snapshot`/`_get_ebm_receipt_view` mechanism (v3.1.33), which still
+shows the full, untruncated "TERRASSA WINES Limited". Only the `trdeNm` field inside the RRA
+payload itself — the bridge's own internal record, not what prints on paper — gets the
+20-character-limited value, because the bridge's own schema leaves no other option.
+
+**Verified**: called `_build_sale_payload()` directly (pure, side-effect-free — nothing
+dispatched) against a real posted Sonatube invoice; confirmed `trdeNm` is now exactly 20
+characters and fits the column. Deployed via module upgrade the same day; confirmed clean
+reload with no new errors.
+
+---
+
 ## [3.1.33] - 2026-10-06
 
 ### Branch Companies Showed Their Internal Location Label as the Business Name, on Both the Printed Receipt and the RRA Payload Itself
