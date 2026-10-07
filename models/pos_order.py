@@ -635,7 +635,10 @@ class PosOrder(models.Model):
         adrs_parts = [p for p in [co.street, co.city, co.zip] if p]
         payload['receipt'] = {
             'rptNo': self.ebm_invoice_no,
-            'trdeNm': co.ebm_taxpr_nm or co.name or '',
+            # VSDC bridge's own TRNS_SALE_RECEIPT.TRDE_NM column is VARCHAR(20) — see the
+            # matching comment in account_move.py's _build_sale_payload for how this was
+            # confirmed. Observed live 2026-10-07.
+            'trdeNm': (co.ebm_taxpr_nm or co.name or '')[:20],
             'adrs': ', '.join(adrs_parts),
             'topMsg': "\n".join(filter(None, [co.ebm_taxpr_nm or co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
             'btmMsg': '',
