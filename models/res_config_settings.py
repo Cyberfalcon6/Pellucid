@@ -61,6 +61,13 @@ class ResConfigSettings(models.TransientModel):
     ], related='company_id.ebm_default_sales_ty_cd', readonly=False,
         string='Default EBM Receipt Type',
         help='Default receipt type assigned to newly created sales invoices.')
+    ebm_receipt_bottom_msg = fields.Text(
+        related='company_id.ebm_receipt_bottom_msg',
+        readonly=False,
+        string='Receipt Bottom Message',
+        help='Printed at the bottom of the fiscal receipt/invoice, below the SDC information. '
+             'One line per line of text. Does not affect what is reported to RRA.',
+    )
     ebm_default_incoming_warehouse_id = fields.Many2one(
         related='company_id.ebm_default_incoming_warehouse_id',
         readonly=False,
