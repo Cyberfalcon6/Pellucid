@@ -637,6 +637,7 @@ patch(OrderReceipt.prototype, {
             mrc:    c.ebm_mrc_no || '',
             sdc_id: order.ebm_sdc_id || c.ebm_sdc_id || '',
             cis:    c.ebm_cis_version || '3.0.0',
+            bottom_msg: c.ebm_receipt_bottom_msg || '',
         };
     },
 

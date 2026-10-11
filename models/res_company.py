@@ -203,6 +203,12 @@ class ResCompany(models.Model):
         default=False,
         help='Prompt the user for the EBM receipt type before automatically submitting a sales invoice to VSDC.',
     )
+    ebm_receipt_bottom_msg = fields.Text(
+        string='Receipt Bottom Message',
+        default='THANK YOU!\nCOME BACK AGAIN',
+        help='Printed at the bottom of the fiscal receipt/invoice, below the SDC information. '
+             'One line per line of text. Does not affect what is reported to RRA.',
+    )
 
     # ─── Stock & Receipt Defaults ────────────────────────────────────────────
 
@@ -334,7 +340,7 @@ class ResCompany(models.Model):
             'ebm_enabled', 'ebm_initialized', 'ebm_tin', 'ebm_branch_id',
             'ebm_sdc_id', 'ebm_mrc_no', 'ebm_cis_version', 'ebm_vsdc_status',
             'ebm_training_mode', 'ebm_enforce_purchase_code', 'ebm_vat_registered',
-            'ebm_taxpr_nm',
+            'ebm_taxpr_nm', 'ebm_receipt_bottom_msg',
         ])
         return fields
 

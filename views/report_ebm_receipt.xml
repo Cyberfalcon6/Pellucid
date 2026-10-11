@@ -344,8 +344,9 @@
                         </table>
 
                         <div style="border-top: 1px dashed black; margin: 8px 0; width: 100%;"></div>
-                        <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
-                        <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
+                        <t t-foreach="(snc['bottom_msg'] or '').split('\n')" t-as="bottom_msg_line">
+                            <div t-if="bottom_msg_line.strip()" style="text-align: center; font-weight: bold;" t-esc="bottom_msg_line"/>
+                        </t>
                         <div style="text-align: center; margin-top: 4px;">Pellucid <t t-esc="snc['cis']"/> Powered by EBM V2.1 RRA_VSDC</div>
                         
                         <!-- Record the print event to track COPY status -->
@@ -598,8 +599,9 @@
                         </table>
 
                         <div style="border-top: 1px dashed black; margin: 5px 0; width: 100%;"></div>
-                        <div style="text-align: center; font-weight: bold;">THANK YOU!</div>
-                        <div style="text-align: center; font-weight: bold;">COME BACK AGAIN</div>
+                        <t t-foreach="(snc['bottom_msg'] or '').split('\n')" t-as="bottom_msg_line">
+                            <div t-if="bottom_msg_line.strip()" style="text-align: center; font-weight: bold;" t-esc="bottom_msg_line"/>
+                        </t>
                         <div style="text-align: center; margin-top: 2px;">Pellucid <t t-esc="snc['cis']"/> Powered by EBM V2.1 RRA_VSDC</div>
                         
                         <!-- Record the print event to track COPY status -->
@@ -847,10 +849,11 @@
                         </tr>
                     </table>
 
-                    <!-- Thank You Message -->
+                    <!-- Bottom Message -->
                     <div style="text-align: center; margin-top: 20px;">
-                        <div style="font-weight: bold; font-size: 14px;">THANK YOU!</div>
-                        <div style="font-weight: bold; font-size: 14px;">COME BACK AGAIN</div>
+                        <t t-foreach="(snc['bottom_msg'] or '').split('\n')" t-as="bottom_msg_line">
+                            <div t-if="bottom_msg_line.strip()" style="font-weight: bold; font-size: 14px;" t-esc="bottom_msg_line"/>
+                        </t>
                     </div>
 
                 </div>

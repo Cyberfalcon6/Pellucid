@@ -502,8 +502,7 @@
                     </t>
 
                     <div class="ebm-dashed" />
-                    <div class="ebm-text-center ebm-bold">THANK YOU!</div>
-                    <div class="ebm-text-center ebm-bold">COME BACK AGAIN</div>
+                    <div class="ebm-text-center ebm-bold" style="white-space:pre-line;" t-esc="eco.bottom_msg" />
                     <div class="ebm-text-center mt-1">Pellucid <t t-esc="eco.cis" /> Powered by EBM V2.1 RRA_VSDC</div>
                 </div>
             </t>
@@ -707,9 +706,7 @@
                         </tr>
                     </table>
 
-                    <div style="text-align: center; margin-top: 20px;">
-                        <div style="font-weight: bold; font-size: 14px;">THANK YOU!</div>
-                        <div style="font-weight: bold; font-size: 14px;">COME BACK AGAIN</div>
+                    <div style="text-align: center; margin-top: 20px; font-weight: bold; font-size: 14px; white-space:pre-line;" t-esc="eco.bottom_msg">
                     </div>
                 </div>
             </t>

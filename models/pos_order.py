@@ -1051,6 +1051,7 @@ class PosOrder(models.Model):
                 'sdc_id': self.ebm_sdc_id or co.ebm_sdc_id or '',
                 'cis':    co.ebm_cis_version or '3.0.0',
                 'branch': co.ebm_branch_id or '00',
+                'bottom_msg': co.ebm_receipt_bottom_msg or '',
             },
             'customer': {
                 'name':  self.partner_id.name or '',
