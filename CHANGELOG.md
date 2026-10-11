@@ -4,6 +4,184 @@ All notable changes to the RRA EBM Connector are documented here.
 
 ---
 
+## [3.1.34] - 2026-10-07
+
+### v3.1.33 Regression: Legal Name Overflowed the VSDC Bridge's Own 20-Character Column, Blocking Live Sales
+
+---
+
+#### `trdeNm` Blew Past the Bridge's Local Database Column, Failing Every Sale With a Generic "[899] VSDC Disconnected" Error
+
+**Bug, introduced by v3.1.33, caught live the same day**: `"TERRASSA WINES Limited"` is 22
+characters; `"Sonatube Wine Shop"` (and the other two branch labels it replaced) was 18–19 —
+just under a limit nobody knew existed until it was crossed. The VSDC bridge's own local
+database table backing the sales receipt (`TRNS_SALE_RECEIPT.TRDE_NM`) is `VARCHAR(20)`,
+confirmed directly against the bridge's own WAR (`javap` against `TrnsSaleReceipt.class` —
+not assumed, not guessed). Every sale at Sonatube failed with a generic "[899] An error
+regarding Request Status occurred: Client" / "VSDC is disconnected or malfunctioning" — the
+bridge's own `DataException` from the oversized insert surfaces to the cashier as an opaque
+connectivity error, with no indication the actual cause was a field-length overflow two
+layers down. 2 real transactions blocked at Sonatube before this was caught and fixed the
+same day — both cleanly stopped before completing (sitting as unposted drafts, `ebm_invoice_no`
+never assigned), nothing corrupted or partially recorded anywhere.
+
+**Investigated directly against the bridge's own schema, not inferred**: pulled the live WAR
+(`docker cp`) and ran `javap -v` against the relevant JPA entity classes to read the actual
+`@Column` annotations rather than guess at limits. Confirmed in the same pass that `taxprNm`
+(also changed in v3.1.33) isn't a persisted column in either the parent sale entity or the
+receipt entity at all — not at risk — and that `topMsg` (`VARCHAR(1000)`) and `adrs`
+(`VARCHAR(200)`) have ample room for the longer legal name. Only `trdeNm` was the problem.
+
+**Fix**, two layers:
+- `account_move.py`/`pos_order.py`'s `trdeNm` now truncates to 20 chars at the source
+  (`(co.ebm_taxpr_nm or co.name or '')[:20]`), the same treatment `regrNm`/`modrNm`/`itemCd`
+  already get elsewhere in this codebase.
+- `vsdc_client.py`'s existing generic truncation safety net (`_post`'s `trunc_map`, which only
+  ever handled top-level payload keys) gained a second, explicit pass for the nested
+  `payload['receipt']['trdeNm']` — so a future caller that forgets to truncate at the source
+  can't silently reproduce this exact failure.
+
+**Deliberately not changed**: the printed/fiscal receipt itself is unaffected — it reads through
+the separate `ebm_receipt_snapshot`/`_get_ebm_receipt_view` mechanism (v3.1.33), which still
+shows the full, untruncated "TERRASSA WINES Limited". Only the `trdeNm` field inside the RRA
+payload itself — the bridge's own internal record, not what prints on paper — gets the
+20-character-limited value, because the bridge's own schema leaves no other option.
+
+**Verified**: called `_build_sale_payload()` directly (pure, side-effect-free — nothing
+dispatched) against a real posted Sonatube invoice; confirmed `trdeNm` is now exactly 20
+characters and fits the column. Deployed via module upgrade the same day; confirmed clean
+reload with no new errors.
+
+---
+
+## [3.1.33] - 2026-10-06
+
+### Branch Companies Showed Their Internal Location Label as the Business Name, on Both the Printed Receipt and the RRA Payload Itself
+
+---
+
+#### Receipts and RRA Submissions Both Used `res.company.name`, Which Is a Branch Label Here, Not the Legal Entity
+
+**Problem:** branches of the same taxpayer (same TIN) have `res.company.name` set to a location
+label for internal bookkeeping purposes (e.g. "Sonatube Wine Shop", "Gikondo Wine Shop") rather
+than the registered legal business name. That branch label was what printed on the fiscal
+receipt header — and, found while scoping this, what was actually sent to RRA as the taxpayer
+name in every sale (`taxprNm`), the receipt trade name (`trdeNm`), and the receipt top message
+(`topMsg`) in both the invoice and POS sales payloads. Not just a paper-presentation issue: RRA's
+own system of record was being told the branch label was the taxpayer identity for every
+transaction.
+
+**No new field needed** — `res.company.ebm_taxpr_nm` already exists, already holds the correct
+value for all three branches (`"TERRASSA WINES Limited"`, synced directly from RRA's own
+`selectInitInfo` response, not manually entered), and was simply never read by any of these call
+sites. Using it instead of introducing a parallel manually-maintained field avoids the staleness/
+typo risk a new field would carry, and needed zero additional configuration — it was already
+right for all three companies.
+
+**Fix**, `co.ebm_taxpr_nm or co.name` (falls back to today's behavior for any company that has
+never synced with RRA), applied at every site that builds a company name for a receipt or RRA
+payload — nine locations across three code paths that must independently mirror each other
+(flagged previously in [[pos-a4-receipt-mirror]] as a recurring source of bugs):
+
+- `account_move.py` — the receipt snapshot builder (`_build_ebm_receipt_snapshot`), and the
+  sales-payload `taxprNm`/`trdeNm`/`topMsg` (`_build_sale_payload`).
+- `pos_order.py` — the same three payload fields, and its own receipt snapshot builder
+  (explicitly documented as mirroring `account_move.py`'s).
+- `pos_ebm.js` — `ebmCompany()`'s live-order fallback (used only when no frozen snapshot exists
+  yet, i.e. an unsigned order) — the signed/frozen-snapshot path already reads through the
+  snapshot dict both server methods above populate, so no second POS-side payload change was
+  needed there, only this one client-side fallback.
+
+**Deliberately left unchanged**: internal admin-facing surfaces where the branch label is
+actually the useful value — error/confirmation messages shown to staff, `_logger` calls, the EBM
+dashboard, and the back-office X/Z/PLU/closing-stock/purchases/sales reports (those are
+per-branch operational reports; showing the shared legal name there would make it impossible to
+tell which branch's report you're looking at).
+
+**Verified live, read-only** (production — no test document created, given this touches payload
+construction directly): called `account_move._build_sale_payload()` and `_get_ebm_receipt_view()`
+directly against a real, already-posted Sonatube invoice — both are pure, side-effect-free
+dict-construction methods, nothing dispatched to RRA. Confirmed `taxprNm`, `trdeNm`, `topMsg`,
+and the receipt snapshot's company name all now resolve to `"TERRASSA WINES Limited"` instead of
+`"Sonatube Wine Shop"`. The POS-side equivalent (`_enqueue_pos_to_ebm`) also dispatches as part of
+the same method, so it wasn't called directly for testing — verified instead by confirming its
+edits are textually identical to the already-proven `account_move.py` pattern.
+
+---
+
+## [3.1.32] - 2026-09-06
+
+### Sibling-Branch Sales Invoices Could Report a Fictitious Sale to RRA, and Two Layers Were Needed to Stop It Without Leaving an Invoice-Number Gap
+
+---
+
+#### 1. The Sales Side Had the Same Missing Sibling Check the Purchase Side Just Got Fixed For
+
+**Problem:** an inter-branch stock transfer (Odoo's Inter-Company Rules SO/PO) keeps each
+branch's own books accurate by creating a customer invoice on the source branch and a vendor
+bill on the destination branch — the same physical stock movement needs to be valued on both
+sides of two genuinely separate sets of company books. v3.1.31 closed this gap on the bill/
+purchase side (`_ebm_sibling_company` checked in the no-inbox-link branch), but the mirror-image
+gap on the invoice/sales side was untouched: `action_post`'s `out_invoice`/`out_refund` handling
+checked POS-source, VAT registration, and the sales-type wizard, but never sibling status. Posting
+an invoice billed to a sibling company — auto-generated by Inter-Company Rules, or created by
+hand to patch the accounting-sync gap the user was otherwise doing manually — would report a
+fictitious commercial sale to RRA via `saveSales` for what is purely an internal stock
+reallocation.
+
+**Fix:** `_ebm_sibling_company(move.partner_id)` checked early in `action_post`'s per-move loop,
+right after the pre-EBM-backfill check. A sibling invoice is marked `ebm_status = 'not_required'`
+and skips straight past `_enqueue_to_ebm()` — the invoice still posts normally (still does its
+accounting job of transferring stock value between the two companies' books), it just never
+reaches RRA.
+
+---
+
+#### 2. That Alone Wasn't Enough — the EBM Invoice-Number Counter Is Assigned Inside `_enqueue_to_ebm()`, Which Has Two Other Callers
+
+**Problem:** a guard only in `action_post`'s loop protects automatic posting, but
+`_enqueue_to_ebm()` — where `ebm_invoice_no` actually gets assigned, drawn from
+`last_sale_invc_no` or one of its training/proforma/copy variants — has two other callers: the
+manual "Send to EBM" button and the proforma-send action. Either one, called on a sibling invoice
+after the first guard, would still consume a counter value for an invoice that RRA will never
+receive — an unexplained gap in RRA's own sequence, exactly the kind of anomaly EBM's own fraud
+detection is designed to flag as a possibly-hidden sale.
+
+**Fix:** a second guard directly inside `_enqueue_to_ebm()`, before the invoice-number assignment,
+alongside the existing `ebm_is_prefiled`/`ebm_first_sent_ref` checks it already had — raises a
+clear `UserError` rather than silently no-opping, so a user who tries to manually send a sibling
+invoice is told why, instead of clicking a button that appears to do nothing. This is the
+load-bearing layer: it protects the counter at its actual assignment site regardless of which of
+the three current callers reaches it, and regardless of any future caller that doesn't exist yet.
+
+---
+
+#### 3. The Purchase-Code Wizard Fires *Before* Either Guard, and Also Isn't Sibling-Aware
+
+**Problem:** found while testing #1 and #2 live — a real sibling company (Sonatube ↔ Gikondo,
+for instance) legitimately has `is_company=True` and a valid 9-digit TIN, so
+`_is_ebm_b2b_customer()` returns `True` for it. That check runs in a *separate*, earlier
+pre-flight loop in `action_post`, before `super().action_post()` is even called — it returned the
+"EBM Purchase Code Required" wizard action and posting never completed at all, so neither of the
+two guards above was ever reached in testing.
+
+**Fix:** `_is_ebm_b2b_customer()` now checks `_ebm_sibling_company` first and returns `False`
+immediately if the partner is a sibling — a sibling is never a genuine B2B third party requiring
+a purchase code, no matter how company-like or TIN-bearing the partner record looks. Fixed at
+its single call site rather than duplicating the check where it's used, since the method's whole
+purpose is exactly this question.
+
+**Verified live** (test invoice created against a real sibling company using a non-storable
+product, to isolate this fix from an unrelated pre-existing gate requiring storable lines to
+trace back to a Sales Order — real Inter-Company-Rules invoices already have that link):
+`_is_ebm_b2b_customer()` returns `False`, the invoice posts cleanly to `state='posted'` with
+`ebm_status='not_required'`, `ebm.queue` for it stays empty, the sales invoice-number counter is
+numerically confirmed unchanged (before/after both 549), and a manual `_enqueue_to_ebm(force=True)`
+call correctly raises rather than silently succeeding. Test invoice fully reversed afterward
+(cancelled; the earlier attempt that never posted at all was deleted outright).
+
+---
+
 ## [3.1.31] - 2026-08-21
 
 ### Informal vs. Formal Purchase Classification, and Matching a Provisional Purchase to Its RRA Record

@@ -169,6 +169,16 @@ class VSDCClient:
             if key in payload and payload[key]:
                 payload[key] = str(payload[key])[:length]
 
+        # Same safety layer, one level deeper: the sales 'receipt' sub-object's trdeNm maps to
+        # the VSDC bridge's own TRNS_SALE_RECEIPT.TRDE_NM column, VARCHAR(20) — confirmed
+        # directly against the bridge's WAR. Callers already truncate at the source (see
+        # account_move.py/pos_order.py), this is the second layer so a future caller that
+        # forgets to can't silently reproduce the same "[899] VSDC disconnected" failure
+        # (observed live 2026-10-07 — a 22-char legal name overflowed it).
+        receipt = payload.get('receipt')
+        if isinstance(receipt, dict) and receipt.get('trdeNm'):
+            receipt['trdeNm'] = str(receipt['trdeNm'])[:20]
+
         _logger.info('EBM → POST %s | %s', url, json.dumps(payload))
         
         # Tomcat 9+ strictly enforces RFC 3986 and rejects un   derscores in the Host header.

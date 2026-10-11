@@ -343,7 +343,7 @@ class AccountMove(models.Model):
             }
         return {
             'company': {
-                'name':    co.name or '',
+                'name':    co.ebm_taxpr_nm or co.name or '',
                 'street':  co.street or '',
                 'city':    co.city or '',
                 'zip':     co.zip or '',
@@ -428,6 +428,13 @@ class AccountMove(models.Model):
     def _is_ebm_b2b_customer(self):
         self.ensure_one()
         if not self.partner_id:
+            return False
+        # A sibling (same-TIN, different branch) is never a genuine B2B third party, no
+        # matter how company-like or TIN-bearing the partner record looks — it's another
+        # branch of this same taxpayer. Checked first: without this, the purchase-code
+        # wizard demands a code for an internal transfer before action_post ever reaches
+        # the sibling exemption further down, and posting never completes at all.
+        if self.company_id._ebm_sibling_company(self.partner_id):
             return False
         vat = (self.partner_id.vat or '').strip()
         # B2B if explicitly a company, or if they have a valid 9-digit TIN that is not the B2C placeholder
@@ -730,6 +737,20 @@ class AccountMove(models.Model):
                 if move.ebm_is_prefiled:
                     move.write({'ebm_status': 'pre_ebm'})
                     continue
+                # Same-TIN inter-branch transfer (Odoo's Inter-Company Rules SO/PO): the
+                # "customer" is really another branch of this same taxpayer, not a genuine
+                # third party — RRA has no concept of a sale between siblings, and reporting
+                # one as saveSales would tell RRA a fictitious commercial sale happened for
+                # what is purely an internal stock reallocation. This invoice may still exist
+                # (needed to keep each branch's own books/inventory valuation accurate — see
+                # res.company._ebm_sibling_company), it just never reaches RRA. Checked before
+                # _enqueue_to_ebm() is ever called, not inside it, so a sibling invoice never
+                # consumes an EBM invoice-number counter either — one that's never assigned
+                # can't leave a gap for RRA to flag as a missing invoice.
+                if (move.move_type in ('out_invoice', 'out_refund')
+                        and company._ebm_sibling_company(move.partner_id)):
+                    move.write({'ebm_status': 'not_required'})
+                    continue
                 # Invoices born from a POS order must not be re-submitted — the POS order was
                 # already signed. Set ebm_first_sent_ref so the manual button is also blocked.
                 if move.move_type in ('out_invoice', 'out_refund'):
@@ -860,6 +881,17 @@ class AccountMove(models.Model):
         if self.ebm_is_prefiled:
             raise UserError(
                 f"{self.name or 'This document'} is marked Pre-EBM Backfill and cannot be sent to RRA."
+            )
+        # Load-bearing guard, not just belt-and-suspenders: this is the actual assignment
+        # site for the EBM invoice-number counter a few lines below. Checked here, not only
+        # in action_post's loop, so every caller — auto-submit on post, the manual "Send to
+        # EBM" button, the proforma action — is blocked before it can ever reach that
+        # assignment, regardless of which one a future change might add or forget to guard.
+        if self.move_type in ('out_invoice', 'out_refund') and self.company_id._ebm_sibling_company(self.partner_id):
+            raise UserError(
+                f"{self.name or 'This document'} is billed to a sibling branch (same RRA TIN, "
+                "different company) and cannot be sent to RRA — an inter-branch transfer is not "
+                "a commercial sale. It's reported to RRA through the delivery/receipt instead."
             )
         if self.ebm_first_sent_ref:
             raise UserError(
@@ -1134,7 +1166,7 @@ class AccountMove(models.Model):
             prc_ord_cd = None
 
         payload = {
-            'taxprNm': self.company_id.name or '',
+            'taxprNm': self.company_id.ebm_taxpr_nm or self.company_id.name or '',
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': org_invc_no,
             'cfmDt': VSDCClient.now_dt(),
@@ -1194,9 +1226,14 @@ class AccountMove(models.Model):
         adrs_parts = [p for p in [co.street, co.city, co.zip] if p]
         payload['receipt'] = {
             'rptNo': self.ebm_invoice_no,
-            'trdeNm': co.name or '',
+            # VSDC bridge's own TRNS_SALE_RECEIPT.TRDE_NM column is VARCHAR(20) — confirmed
+            # directly against the bridge's WAR (javap on TrnsSaleReceipt.class), not assumed.
+            # A longer legal name (e.g. "TERRASSA WINES Limited", 22 chars) overflows it and
+            # the bridge's own local insert fails with a DataException, surfacing to the
+            # cashier as a generic "[899] VSDC disconnected" error — observed live 2026-10-07.
+            'trdeNm': (co.ebm_taxpr_nm or co.name or '')[:20],
             'adrs': ', '.join(adrs_parts),
-            'topMsg': "\n".join(filter(None, [co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
+            'topMsg': "\n".join(filter(None, [co.ebm_taxpr_nm or co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,
