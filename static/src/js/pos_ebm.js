@@ -627,7 +627,7 @@ patch(OrderReceipt.prototype, {
         if (s && s.company) return s.company;
         const c = order.company;
         return {
-            name:   c.name || '',
+            name:   c.ebm_taxpr_nm || c.name || '',
             street: c.street || '',
             city:   c.city || '',
             zip:    c.zip || '',
