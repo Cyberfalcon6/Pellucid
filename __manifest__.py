@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.2.1',
+    'version': '3.2.2',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
+    v3.2.2 Changes:
+    - Posting a bill/invoice or a POS sale no longer fails with "You are not allowed to modify
+      'Company' records" for users without Settings rights: the pre-issue VSDC check records
+      its result on the company with sudo (throttled to status changes or every 5 minutes).
+
     v3.2.1 Changes:
     - Database errors are no longer swallowed by broad except blocks around EBM numbering:
       a sale that hit a serialization conflict (POS sale vs. VSDC heartbeat) now gets Odoo's

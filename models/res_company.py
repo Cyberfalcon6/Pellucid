@@ -398,6 +398,23 @@ class ResCompany(models.Model):
         self.invalidate_recordset(['ebm_vsdc_status', 'ebm_vsdc_last_ping'])
         return status
 
+    def _ebm_note_vsdc_status(self, status):
+        """Record the VSDC status seen by a pre-issue check (invoice/bill post, POS).
+
+        sudo: any user who may post a document must be able to record this, not only
+        users allowed to edit company settings. Same transaction as the caller (not a
+        separate cursor: a committed UPDATE of this row in between would make the caller's
+        own later UPDATE of it, e.g. the EBM invoice counter, fail with a serialization
+        error). Throttled like the heartbeat: only when the status changed or the stored
+        ping is over 5 minutes old, so busy tills don't rewrite the company row each sale.
+        """
+        self.ensure_one()
+        company = self.sudo()
+        now = fields.Datetime.now()
+        last = company.ebm_vsdc_last_ping
+        if company.ebm_vsdc_status != status or not last or (now - last).total_seconds() > 300:
+            company.write({'ebm_vsdc_status': status, 'ebm_vsdc_last_ping': now})
+
     # ─── Taxpayer name ───────────────────────────────────────────────────────
 
     def _ebm_taxpayer_name(self):

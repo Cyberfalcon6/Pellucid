@@ -538,11 +538,11 @@ class AccountMove(models.Model):
                     f"VSDC is not functioning correctly (response: {res.get('resultCd')} — {res.get('resultMsg', 'Unknown error')}).\n"
                     "Cannot issue a receipt until the VSDC unit is restored."
                 )
-            company.write({'ebm_vsdc_status': 'online', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            company._ebm_note_vsdc_status('online')
         except UserError:
             raise
         except Exception as e:
-            company.write({'ebm_vsdc_status': 'offline', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            company._ebm_note_vsdc_status('offline')
             raise UserError(
                 f"Cannot reach the VSDC unit: {e}\n"
                 "The receipt cannot be issued until the VSDC connection is restored."
