@@ -19,7 +19,6 @@
         <field name="model">ebm.purchases.report.wizard</field>
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">pellucid.report_ebm_purchases_template</field>
-        <field name="report_file">pellucid.report_ebm_purchases_template</field>
         <field name="print_report_name">'PURCHASES_REPORT_%s' % (object.date_from.strftime('%Y%m%d') if object.filter_by_date and object.date_from else 'ALL')</field>
         <field name="binding_model_id" ref="model_ebm_purchases_report_wizard"/>
         <field name="binding_type">report</field>

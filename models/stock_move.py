@@ -31,6 +31,16 @@ class StockMove(models.Model):
             if not company.ebm_enabled or not company.ebm_initialized:
                 continue
                 
+            # Odoo 20: a scrap IS a stock.move. It has its own report (stock_scrap.py)
+            # and must never also be sent as a '16' adjustment.
+            if move.is_scrap:
+                if move.state == 'done' and company.ebm_auto_submit_stock:
+                    try:
+                        move._enqueue_scrap_to_ebm()
+                    except Exception as e:
+                        _logger.warning('EBM scrap enqueue failed for %s: %s', move.reference, e)
+                continue
+
             # Only intercept standalone inventory adjustments (no picking)
             if move.picking_id:
                 continue

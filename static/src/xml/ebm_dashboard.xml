@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <templates xml:space="preserve">
 
-<t t-name="rra_ebm.DashboardTemplate" owl="1">
+<t t-name="rra_ebm.DashboardTemplate">
     <div class="o_ebm_dashboard">
 
         <!-- ── Loading ──────────────────────────────────────────────────── -->
-        <t t-if="state.loading">
+        <t t-if="this.state.loading">
             <div class="o_ebm_loading">
                 <i class="fa fa-spinner fa-spin fa-2x"/>
                 <p>Loading EBM data…</p>
@@ -19,8 +19,8 @@
                 <div class="o_ebm_header_left">
                     <h2>RRA EBM Dashboard</h2>
                     <span class="o_ebm_refresh_time">
-                        Last refreshed: <t t-esc="state.lastRefresh"/>
-                        <button class="btn btn-sm btn-link" t-on-click="_load">
+                        Last refreshed: <t t-out="this.state.lastRefresh"/>
+                        <button class="btn btn-sm btn-link" t-on-click="() => this._load()">
                             <i class="fa fa-refresh"/> Refresh
                         </button>
                     </span>
@@ -30,44 +30,44 @@
             <!-- ── KPI Cards ─────────────────────────────────────────────── -->
             <div class="o_ebm_kpi_row">
 
-                <div class="o_ebm_kpi_card o_ebm_kpi_success" t-on-click="openSentToday">
+                <div class="o_ebm_kpi_card o_ebm_kpi_success" t-on-click="() => this.openSentToday()">
                     <div class="o_ebm_kpi_value">
-                        <t t-esc="state.kpis.sent_today ?? 0"/>
+                        <t t-out="this.state.kpis.sent_today ?? 0"/>
                     </div>
                     <div class="o_ebm_kpi_label">Sent Today</div>
                 </div>
 
-                <div class="o_ebm_kpi_card o_ebm_kpi_warning" t-on-click="openPending">
+                <div class="o_ebm_kpi_card o_ebm_kpi_warning" t-on-click="() => this.openPending()">
                     <div class="o_ebm_kpi_value">
-                        <t t-esc="state.kpis.pending_now ?? 0"/>
+                        <t t-out="this.state.kpis.pending_now ?? 0"/>
                     </div>
                     <div class="o_ebm_kpi_label">Pending / In Queue</div>
                 </div>
 
-                <div class="o_ebm_kpi_card o_ebm_kpi_danger" t-on-click="openFailed">
+                <div class="o_ebm_kpi_card o_ebm_kpi_danger" t-on-click="() => this.openFailed()">
                     <div class="o_ebm_kpi_value">
-                        <t t-esc="state.kpis.failed_total ?? 0"/>
+                        <t t-out="this.state.kpis.failed_total ?? 0"/>
                     </div>
                     <div class="o_ebm_kpi_label">Failed (all time)</div>
                 </div>
 
                 <div class="o_ebm_kpi_card o_ebm_kpi_info">
                     <div class="o_ebm_kpi_value">
-                        <t t-esc="state.kpis.active_companies ?? 0"/>
+                        <t t-out="this.state.kpis.active_companies ?? 0"/>
                     </div>
                     <div class="o_ebm_kpi_label">Active Companies</div>
                 </div>
 
-                <div class="o_ebm_kpi_card o_ebm_kpi_warning" t-on-click="openUnmatchedStockLines">
+                <div class="o_ebm_kpi_card o_ebm_kpi_warning" t-on-click="() => this.openUnmatchedStockLines()">
                     <div class="o_ebm_kpi_value">
-                        <t t-esc="state.stock.unmatched_count ?? 0"/>
+                        <t t-out="this.state.stock.unmatched_count ?? 0"/>
                     </div>
                     <div class="o_ebm_kpi_label">Unmatched Stock Moves</div>
                 </div>
 
                 <div class="o_ebm_kpi_card o_ebm_kpi_info">
                     <div class="o_ebm_kpi_value">
-                        <t t-esc="state.stock.diverged_count ?? 0"/>
+                        <t t-out="this.state.stock.diverged_count ?? 0"/>
                     </div>
                     <div class="o_ebm_kpi_label">Stock Divergences</div>
                 </div>
@@ -89,34 +89,34 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <t t-if="state.companies.length === 0">
+                        <t t-if="this.state.companies.length === 0">
                             <tr>
                                 <td colspan="6" class="o_ebm_empty">
                                     No EBM-enabled companies found.
                                 </td>
                             </tr>
                         </t>
-                        <t t-foreach="state.companies" t-as="co" t-key="co.id">
+                        <t t-foreach="this.state.companies" t-as="co" t-key="co.id">
                             <tr>
                                 <td class="o_ebm_company_name">
-                                    <t t-esc="co.name"/>
+                                    <t t-out="co.name"/>
                                 </td>
                                 <td>
                                     <span t-attf-class="o_ebm_badge {{co.initialized ? 'o_ebm_badge_active' : 'o_ebm_badge_warning'}}">
-                                        <t t-esc="co.initialized ? 'Active' : 'Not Initialized'"/>
+                                        <t t-out="co.initialized ? 'Active' : 'Not Initialized'"/>
                                     </span>
                                 </td>
                                 <td class="o_ebm_num o_ebm_success">
-                                    <t t-esc="co.sent_today"/>
+                                    <t t-out="co.sent_today"/>
                                 </td>
                                 <td class="o_ebm_num o_ebm_warn">
-                                    <t t-esc="co.pending_now"/>
+                                    <t t-out="co.pending_now"/>
                                 </td>
                                 <td class="o_ebm_num o_ebm_danger">
-                                    <t t-esc="co.failed_total"/>
+                                    <t t-out="co.failed_total"/>
                                 </td>
                                 <td class="o_ebm_muted">
-                                    <t t-esc="fmtRraDate(co.last_sync)"/>
+                                    <t t-out="this.fmtRraDate(co.last_sync)"/>
                                 </td>
                             </tr>
                         </t>
@@ -138,36 +138,36 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <t t-if="state.companies.length === 0">
+                        <t t-if="this.state.companies.length === 0">
                             <tr>
                                 <td colspan="5" class="o_ebm_empty">
                                     No EBM-enabled companies found.
                                 </td>
                             </tr>
                         </t>
-                        <t t-foreach="state.companies" t-as="co" t-key="co.id">
+                        <t t-foreach="this.state.companies" t-as="co" t-key="co.id">
                             <tr>
-                                <td class="o_ebm_company_name"><t t-esc="co.name"/></td>
-                                <td class="o_ebm_muted"><t t-esc="fmtDate(co.last_purchase_req)"/></td>
-                                <td class="o_ebm_muted"><t t-esc="fmtDate(co.last_import_req)"/></td>
-                                <td class="o_ebm_muted"><t t-esc="fmtDate(co.last_notice_req)"/></td>
+                                <td class="o_ebm_company_name"><t t-out="co.name"/></td>
+                                <td class="o_ebm_muted"><t t-out="this.fmtDate(co.last_purchase_req)"/></td>
+                                <td class="o_ebm_muted"><t t-out="this.fmtDate(co.last_import_req)"/></td>
+                                <td class="o_ebm_muted"><t t-out="this.fmtDate(co.last_notice_req)"/></td>
                                 <td style="white-space:nowrap;">
                                     <button class="btn btn-sm btn-primary me-1"
-                                            t-att-disabled="isFetching(co.id, 'purchases')"
+                                            t-att-disabled="this.isFetching(co.id, 'purchases')"
                                             t-on-click="() => this.triggerFetch(co.id, 'purchases')">
-                                        <i t-attf-class="fa {{isFetching(co.id, 'purchases') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
+                                        <i t-attf-class="fa {{this.isFetching(co.id, 'purchases') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
                                         Purchases
                                     </button>
                                     <button class="btn btn-sm btn-secondary me-1"
-                                            t-att-disabled="isFetching(co.id, 'imports')"
+                                            t-att-disabled="this.isFetching(co.id, 'imports')"
                                             t-on-click="() => this.triggerFetch(co.id, 'imports')">
-                                        <i t-attf-class="fa {{isFetching(co.id, 'imports') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
+                                        <i t-attf-class="fa {{this.isFetching(co.id, 'imports') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
                                         Imports
                                     </button>
                                     <button class="btn btn-sm btn-secondary"
-                                            t-att-disabled="isFetching(co.id, 'notices')"
+                                            t-att-disabled="this.isFetching(co.id, 'notices')"
                                             t-on-click="() => this.triggerFetch(co.id, 'notices')">
-                                        <i t-attf-class="fa {{isFetching(co.id, 'notices') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
+                                        <i t-attf-class="fa {{this.isFetching(co.id, 'notices') ? 'fa-spinner fa-spin' : 'fa-cloud-download'}}"/>
                                         Notices
                                     </button>
                                 </td>
@@ -181,14 +181,14 @@
             <div class="o_ebm_section">
                 <h4 class="o_ebm_section_title">
                     Failed Submissions
-                    <t t-if="state.failing.length > 0">
+                    <t t-if="this.state.failing.length > 0">
                         <span class="o_ebm_badge o_ebm_badge_danger">
-                            <t t-esc="state.failing.length"/>
+                            <t t-out="this.state.failing.length"/>
                         </span>
                     </t>
                 </h4>
 
-                <t t-if="state.failing.length === 0">
+                <t t-if="this.state.failing.length === 0">
                     <div class="o_ebm_empty_state">
                         <i class="fa fa-check-circle fa-2x o_ebm_success"/>
                         <p>No failed submissions. All clear.</p>
@@ -209,31 +209,31 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <t t-foreach="state.failing" t-as="item" t-key="item.id">
+                            <t t-foreach="this.state.failing" t-as="item" t-key="item.id">
                                 <tr>
                                     <td class="o_ebm_ref">
-                                        <t t-esc="item.ref"/>
+                                        <t t-out="item.ref"/>
                                     </td>
                                     <td>
                                         <span class="o_ebm_badge o_ebm_badge_op">
-                                            <t t-esc="item.operation"/>
+                                            <t t-out="item.operation"/>
                                         </span>
                                     </td>
-                                    <td><t t-esc="item.company"/></td>
+                                    <td><t t-out="item.company"/></td>
                                     <td class="o_ebm_num">
-                                        <t t-esc="item.retry_count"/>
+                                        <t t-out="item.retry_count"/>
                                     </td>
                                     <td class="o_ebm_error_text">
-                                        <t t-esc="item.last_error"/>
+                                        <t t-out="item.last_error"/>
                                     </td>
                                     <td class="o_ebm_muted">
-                                        <t t-esc="fmtDate(item.write_date)"/>
+                                        <t t-out="this.fmtDate(item.write_date)"/>
                                     </td>
                                     <td>
                                         <button
                                             class="btn btn-sm btn-warning o_ebm_retry_btn"
                                             t-att-data-item-id="item.id"
-                                            t-on-click="onRetryClick">
+                                            t-on-click="(ev) => this.onRetryClick(ev)">
                                             <i class="fa fa-refresh"/> Retry
                                         </button>
                                     </td>
@@ -242,7 +242,7 @@
                         </tbody>
                     </table>
                     <div class="o_ebm_view_all">
-                        <button class="btn btn-sm btn-link" t-on-click="openFailed">
+                        <button class="btn btn-sm btn-link" t-on-click="() => this.openFailed()">
                             View all failed items →
                         </button>
                     </div>
@@ -250,11 +250,11 @@
             </div>
 
             <!-- ── Stock Divergences ──────────────────────────────────────── -->
-            <div class="o_ebm_section" t-if="state.stock.diverged.length > 0">
+            <div class="o_ebm_section" t-if="this.state.stock.diverged.length > 0">
                 <h4 class="o_ebm_section_title">
                     EBM vs Actual Stock Divergences
                     <span class="o_ebm_badge o_ebm_badge_danger">
-                        <t t-esc="state.stock.diverged_count"/>
+                        <t t-out="this.state.stock.diverged_count"/>
                     </span>
                 </h4>
                 <table class="o_ebm_table">
@@ -267,13 +267,13 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <t t-foreach="state.stock.diverged" t-as="row" t-key="row.id">
+                        <t t-foreach="this.state.stock.diverged" t-as="row" t-key="row.id">
                             <tr t-on-click="() => this.openDivergedProduct(row.id)" style="cursor:pointer">
-                                <td><t t-esc="row.name"/></td>
-                                <td class="o_ebm_num"><t t-esc="row.ebm_qty"/></td>
-                                <td class="o_ebm_num"><t t-esc="row.actual_qty"/></td>
+                                <td><t t-out="row.name"/></td>
+                                <td class="o_ebm_num"><t t-out="row.ebm_qty"/></td>
+                                <td class="o_ebm_num"><t t-out="row.actual_qty"/></td>
                                 <td t-attf-class="o_ebm_num {{row.diff !== 0 ? 'o_ebm_danger' : ''}}">
-                                    <t t-esc="row.diff"/>
+                                    <t t-out="row.diff"/>
                                 </td>
                             </tr>
                         </t>

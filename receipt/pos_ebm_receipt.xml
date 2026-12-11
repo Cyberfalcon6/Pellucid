@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        EBM receipt, rendered by BOTH the POS browser and the server (see ir_ui_view.py).
+        Core converts it to a browser template, which only supports a small subset:
+        t-if / t-else / t-foreach / t-out / t-att, plain ebm['key'] lookups, no function
+        calls, no greater-than sign inside attributes or CSS. All logic and formatting
+        belongs in ebm_receipt_data.js / ebm_receipt_data.py.
+
+        Thermal sizes are in em so ePOS printers, which set their own root font size
+        and width, scale the whole ticket. A4 only goes through the browser, in px.
+    -->
+    <template id="pos_ebm_receipt" name="EBM POS Receipt">
+        <html id="pos-receipt">
+            <head>
+                <meta charset="UTF-8"></meta>
+                <style>
+                    body { margin: 0; }
+                    #pos-receipt * { box-sizing: border-box; }
+                    #pos-receipt { color: #000000; background: #ffffff; line-height: 1.25; }
+                    #pos-receipt table { width: 100%; border-collapse: collapse; }
+                    #pos-receipt td, #pos-receipt th { vertical-align: top; }
+                    .ebm-c { text-align: center; }
+                    .ebm-b { font-weight: bold; }
+                    .ebm-r { text-align: right; white-space: nowrap; }
+                    .ebm-l { text-align: left; }
+                    .ebm-row { font-size: 1em; }
+                    .ebm-row td { padding: 0; }
+                    .ebm-big td { font-size: 1.1667em; font-weight: bold; }
+                    .ebm-dashed { overflow: hidden; white-space: nowrap; margin: 0.36em 0; height: 1em; line-height: 1; font-size: 0.9167em; }
+                    .ebm-long { word-break: break-all; font-size: 0.8333em; margin-bottom: 0.6em; text-align: center; }
+                    .ebm-note { margin: 0.5em 0; font-size: 1.0833em; text-align: center; font-weight: bold; }
+                    .ebm-item { margin-bottom: 0.33em; }
+                    .ebm-item-name { white-space: pre-wrap; word-wrap: break-word; margin-bottom: 0.17em; }
+                    .ebm-item-row { font-size: 0.9167em; }
+                    .ebm-item-row td { white-space: nowrap; }
+                    .a4-box { border: 1px solid black; padding: 8px; }
+                    .a4-title { text-align: center; font-weight: bold; font-size: 20px; letter-spacing: 2px; margin: 6px 0; }
+                    .a4-items th { border: 1px solid black; padding: 8px; background: #f5f5f5; }
+                    .a4-items td { border-left: 1px solid black; border-right: 1px solid black; padding: 4px 8px; }
+                    .a4-rule { border-top: 1px solid black; margin: 8px 0; width: 100%; }
+                </style>
+                <style t-if="ebm['is_a4']">
+                    @page { size: A4 portrait; margin: 10mm; }
+                    #pos-receipt { font-family: Arial, sans-serif; font-size: 13px; }
+                    #pos-receipt .ebm-body { width: 190mm; max-width: 100%; margin: 0 auto; }
+                </style>
+                <style t-else="">
+                    #pos-receipt { font-family: Consolas, Menlo, 'DejaVu Sans Mono', 'Courier New', monospace; font-size: 12px; }
+                    #pos-receipt .ebm-body { padding: 1mm; }
+                </style>
+                <style t-if="ebm['paper'] == '80mm'">
+                    @page { size: 72mm auto; margin: 0; }
+                    #pos-receipt { width: 72mm; }
+                </style>
+                <style t-if="ebm['paper'] == '58mm'">
+                    #pos-receipt { width: 58mm; }
+                </style>
+                <style t-if="ebm['is_image'] and not ebm['is_a4']">
+                    #pos-receipt { width: 500px; font-size: 22px; }
+                </style>
+            </head>
+
+            <!-- ═══════════════ THERMAL (58mm / 80mm) ═══════════════ -->
+            <div class="ebm-body" t-if="not ebm['is_a4']">
+                <table>
+                    <tr>
+                        <td style="width: 3.4em; vertical-align: middle;"><img t-att-src="ebm['logo']" style="height: 3.33em; max-width: 3.33em;"/></td>
+                        <td class="ebm-c" style="line-height: 1.5; word-break: break-word;">
+                            <div class="ebm-b" t-out="ebm['name']"/>
+                            <div t-out="ebm['address']"/>
+                            <div t-if="ebm['phone']">Tel: <t t-out="ebm['phone']"/></div>
+                            <div t-if="ebm['email']" style="word-break: break-all;">Email: <t t-out="ebm['email']"/></div>
+                            <div>TIN: <t t-out="ebm['tin']"/></div>
+                            <div class="ebm-b" style="margin-top: 0.33em;" t-if="ebm['label']" t-out="ebm['label']"/>
+                        </td>
+                        <td style="width: 3.4em; vertical-align: middle;"><img t-att-src="ebm['checkmark']" style="height: 3.33em; max-width: 3.33em;"/></td>
+                    </tr>
+                </table>
+                <div class="ebm-dashed">------------------------------------------------------------------</div>
+
+                <div t-if="ebm['is_refund']">
+                    <div class="ebm-c ebm-b" style="font-size: 1.1667em;">REFUND</div>
+                    <table class="ebm-row" t-if="ebm['orig_rcpt_no']">
+                        <tr><td>REF. NORMAL RECEIPT#:</td><td class="ebm-r ebm-b" t-out="ebm['orig_rcpt_no']"/></tr>
+                    </table>
+                    <div class="ebm-dashed">------------------------------------------------------------------</div>
+                    <div class="ebm-c ebm-b">REFUND IS APPROVED ONLY FOR</div>
+                    <div class="ebm-c ebm-b">ORIGINAL SALES RECEIPT</div>
+                    <div class="ebm-dashed">------------------------------------------------------------------</div>
+                </div>
+                <div class="ebm-c">Client Name: <t t-out="ebm['client_name']"/></div>
+                <div class="ebm-c">Client TIN: <t t-out="ebm['client_tin']"/></div>
+                <div class="ebm-c" t-if="ebm['client_phone']">Client Tel: <t t-out="ebm['client_phone']"/></div>
+                <div class="ebm-dashed">------------------------------------------------------------------</div>
+
+                <div class="ebm-item" t-foreach="ebm['lines']" t-as="line">
+                    <div class="ebm-item-name" t-out="line['name']"/>
+                    <table class="ebm-item-row">
+                        <tr>
+                            <td><t t-out="line['qty']"/>x&#160;&#160;&#160;<t t-out="line['price']"/></td>
+                            <td class="ebm-r"><t t-out="line['total']"/>&#160;<t t-out="line['tax_ty']"/></td>
+                        </tr>
+                        <tr t-if="line['has_discount']">
+                            <td>discount -<t t-out="line['discount']"/>%</td>
+                            <td class="ebm-r" t-out="line['discount_total']"/>
+                        </tr>
+                    </table>
+                </div>
+                <div class="ebm-dashed">------------------------------------------------------------------</div>
+
+                <div t-if="ebm['label']">
+                    <div class="ebm-note">THIS IS NOT AN OFFICIAL RECEIPT</div>
+                    <div class="ebm-dashed">------------------------------------------------------------------</div>
+                </div>
+                <table class="ebm-row ebm-big"><tr><td>TOTAL</td><td class="ebm-r" t-out="ebm['total']"/></tr></table>
+                <table class="ebm-row" t-foreach="ebm['tax_rows']" t-as="tax">
+                    <tr><td t-out="tax['name']"/><td class="ebm-r" t-out="tax['amount']"/></tr>
+                </table>
+                <table class="ebm-row ebm-big" t-if="ebm['total_tax']"><tr><td>TOTAL TAX</td><td class="ebm-r" t-out="ebm['total_tax']"/></tr></table>
+                <div class="ebm-dashed">------------------------------------------------------------------</div>
+
+                <table class="ebm-row" t-foreach="ebm['payments']" t-as="payment">
+                    <tr><td t-out="payment['name']"/><td class="ebm-r" t-out="payment['amount']"/></tr>
+                </table>
+                <table class="ebm-row"><tr><td>ITEMS NUMBER</td><td class="ebm-r" t-out="ebm['item_count']"/></tr></table>
+                <div class="ebm-dashed">------------------------------------------------------------------</div>
+                <div t-if="ebm['label']">
+                    <div class="ebm-note" t-out="ebm['label']"/>
+                    <div class="ebm-dashed">------------------------------------------------------------------</div>
+                </div>
+
+                <div t-if="ebm['signed']">
+                    <div class="ebm-c ebm-b">SDC INFORMATION</div>
+                    <table class="ebm-row">
+                        <tr><td>Date: <t t-out="ebm['date']"/></td><td class="ebm-r">Time: <t t-out="ebm['time']"/></td></tr>
+                        <tr><td>SDC ID</td><td class="ebm-r" t-out="ebm['sdc_id']"/></tr>
+                        <tr><td>RECEIPT NUMBER</td><td class="ebm-r ebm-b" t-out="ebm['rcpt_no']"/></tr>
+                    </table>
+                    <div t-if="ebm['show_signature']" style="margin-top: 0.6em;">
+                        <div class="ebm-c ebm-b">Internal Data:</div>
+                        <div class="ebm-long" t-out="ebm['intrl_data']"/>
+                        <div class="ebm-c ebm-b">Receipt Signature:</div>
+                        <div class="ebm-long" t-out="ebm['rcpt_sign']"/>
+                    </div>
+                    <div class="ebm-c" style="margin-top: 0.6em;" t-if="ebm['qr']">
+                        <img t-att-src="ebm['qr']" style="width: 11.667em; height: 11.667em;"/>
+                    </div>
+                    <div class="ebm-dashed">------------------------------------------------------------------</div>
+                    <table class="ebm-row">
+                        <tr><td class="ebm-b">RECEIPT NUMBER</td><td class="ebm-r ebm-b" t-out="ebm['invoice_no']"/></tr>
+                        <tr><td>DATE: <t t-out="ebm['date']"/></td><td class="ebm-r">TIME: <t t-out="ebm['time']"/></td></tr>
+                        <tr><td>MRC</td><td class="ebm-r" t-out="ebm['mrc']"/></tr>
+                    </table>
+                </div>
+                <div t-else="">
+                    <div class="ebm-note" style="font-size: 1.1667em;">PROVISIONAL RECEIPT — NOT A TAX RECEIPT</div>
+                    <div class="ebm-dashed">------------------------------------------------------------------</div>
+                    <table class="ebm-row">
+                        <tr><td>Order Ref</td><td class="ebm-r" t-out="ebm['order_name']"/></tr>
+                        <tr><td>Date</td><td class="ebm-r" t-out="ebm['date']"/></tr>
+                        <tr><td>Time</td><td class="ebm-r" t-out="ebm['time']"/></tr>
+                    </table>
+                    <div class="ebm-c" style="margin-top: 0.6em;">This receipt is pending EBM validation. A signed copy is available on request.</div>
+                </div>
+                <div class="ebm-dashed">------------------------------------------------------------------</div>
+                <div class="ebm-c ebm-b" style="white-space: pre-line;" t-out="ebm['bottom_msg']"/>
+                <div class="ebm-c" style="margin-top: 0.33em;">Pellucid <t t-out="ebm['cis']"/> Powered by EBM V2.1 RRA_VSDC</div>
+            </div>
+
+            <!-- ═══════════════ A4 FORMAL INVOICE ═══════════════ -->
+            <div class="ebm-body" t-if="ebm['is_a4']">
+                <table style="margin-bottom: 8px;">
+                    <tr>
+                        <td style="width: 75px;"><img t-att-src="ebm['logo']" style="height: 65px;" alt="RRA Logo"/></td>
+                        <td style="text-align: center; padding: 0 10px;">
+                            <div style="font-weight: bold; font-size: 15px;" t-out="ebm['name']"/>
+                            <div t-out="ebm['address']"/>
+                            <div t-if="ebm['phone']">TEL : <t t-out="ebm['phone']"/></div>
+                            <div t-if="ebm['email']">EMAIL: <t t-out="ebm['email']"/></div>
+                            <div>TIN: <t t-out="ebm['tin']"/></div>
+                        </td>
+                        <td style="width: 100px; text-align: right;"><img t-att-src="ebm['checkmark']" style="height: 100px;" alt="EBM Checkmark"/></td>
+                    </tr>
+                </table>
+
+                <div class="a4-title" t-if="ebm['a4_training']">TRAINING MODE</div>
+                <div class="a4-title" t-if="ebm['a4_proforma']">PROFORMA</div>
+                <div class="a4-title" t-if="ebm['a4_copy']">COPY</div>
+                <div t-if="ebm['is_refund']">
+                    <div class="a4-title">REFUND</div>
+                    <div style="text-align: center; font-weight: bold; margin-bottom: 6px;">REFUND IS APPROVED ONLY FOR ORIGINAL SALES RECEIPT</div>
+                </div>
+
+                <table style="margin-bottom: 12px;">
+                    <tr>
+                        <td class="a4-box" style="width: 48%;">
+                            <div style="font-weight: bold; margin-bottom: 4px;">INVOICE TO</div>
+                            <div>Client Name: <t t-out="ebm['client_name']"/></div>
+                            <div t-if="ebm['client_tin']">Client TIN: <t t-out="ebm['client_tin']"/></div>
+                            <div t-else="">Client TIN: N/A</div>
+                            <div t-if="ebm['client_phone']">Client Tel: <t t-out="ebm['client_phone']"/></div>
+                        </td>
+                        <td style="width: 4%;"></td>
+                        <td style="width: 48%;">
+                            <div class="a4-box" style="font-size: 17px; font-weight: bold; margin-bottom: 6px;">INVOICE NO : <t t-out="ebm['invoice_no']"/></div>
+                            <div t-if="ebm['is_refund']">
+                                <div class="a4-box" style="margin-bottom: 6px;" t-if="ebm['orig_rcpt_no']">REF. NORMAL RECEIPT#: <t t-out="ebm['orig_rcpt_no']"/></div>
+                            </div>
+                            <div class="a4-box">Date : <t t-out="ebm['date_a4']"/>&#160;&#160;Time : <t t-out="ebm['time']"/></div>
+                        </td>
+                    </tr>
+                </table>
+
+                <table class="a4-items" style="margin-bottom: 6px; border-bottom: 1px solid black;">
+                    <thead>
+                        <tr>
+                            <th class="ebm-l">Item Code</th>
+                            <th class="ebm-l">Item Description</th>
+                            <th class="ebm-c">Qty</th>
+                            <th class="ebm-c">Tax</th>
+                            <th class="ebm-r">Unit Price</th>
+                            <th class="ebm-r">Total Price</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="ebm['lines']" t-as="line">
+                            <td t-out="line['item_cd']"/>
+                            <td>
+                                <div t-out="line['name']"/>
+                                <div t-if="line['has_discount']">discount -<t t-out="line['discount']"/>%</div>
+                            </td>
+                            <td class="ebm-c" t-out="line['a4_qty']"/>
+                            <td class="ebm-c" t-out="line['tax_ty']"/>
+                            <td class="ebm-r" t-out="line['a4_price']"/>
+                            <td class="ebm-r">
+                                <div t-out="line['a4_total']"/>
+                                <div style="font-size: 11px;" t-if="line['has_discount']" t-out="line['a4_discount_total']"/>
+                            </td>
+                        </tr>
+                        <tr t-foreach="ebm['a4_pad']" t-as="pad">
+                            <td style="height: 22px;"></td><td></td><td></td><td></td><td></td><td></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div style="text-align: center; font-weight: bold; font-size: 15px; letter-spacing: 1px; margin: 10px 0;" t-if="ebm['a4_not_official']">THIS IS NOT AN OFFICIAL RECEIPT</div>
+
+                <table>
+                    <tr>
+                        <td style="width: 45%; padding-right: 5px;">
+                            <div style="font-size: 14px; margin-bottom: 4px;">SDC INFORMATION</div>
+                            <div class="a4-rule" style="margin: 4px 0;"></div>
+                            <div>Date : <t t-out="ebm['date_a4']"/>&#160;&#160;time: <t t-out="ebm['time']"/></div>
+                            <div>SDC ID : <t t-out="ebm['sdc_id']"/></div>
+                            <div>RECEIPT NUMBER : <t t-out="ebm['rcpt_no']"/></div>
+                            <div t-if="ebm['a4_show_signature']" style="word-wrap: break-word; word-break: break-word;">
+                                <div>Internal Data : <t t-out="ebm['intrl_data']"/></div>
+                                <div>Receipt Signature : <t t-out="ebm['rcpt_sign']"/></div>
+                            </div>
+                            <div class="a4-rule"></div>
+                            <div>RECEIPT NUMBER : <t t-out="ebm['invoice_no']"/></div>
+                            <div>Date : <t t-out="ebm['date_a4']"/>&#160;&#160;time: <t t-out="ebm['time']"/></div>
+                            <div t-if="ebm['mrc']">MRC:<t t-out="ebm['mrc']"/></div>
+                            <div class="a4-rule"></div>
+                            <div>Pellucid <t t-out="ebm['cis']"/> Powered by EBM V2.1 RRA_VSDC</div>
+                        </td>
+                        <td style="width: 15%; text-align: center; padding-top: 10px;">
+                            <img t-if="ebm['qr_a4']" t-att-src="ebm['qr_a4']" style="width: 120px; height: 120px;"/>
+                        </td>
+                        <td style="width: 40%;">
+                            <table style="margin-bottom: 20px;">
+                                <tr><td class="a4-box">Total Rwf</td><td class="a4-box ebm-r" t-out="ebm['a4_total']"/></tr>
+                                <tr t-foreach="ebm['a4_rows']" t-as="tax"><td class="a4-box" t-out="tax['name']"/><td class="a4-box ebm-r" t-out="tax['amount']"/></tr>
+                                <tr><td class="a4-box">TOTAL TAX:</td><td class="a4-box ebm-r" t-out="ebm['a4_total_tax']"/></tr>
+                            </table>
+                            <table>
+                                <tr><td class="a4-box">PAYMENT METHOD:</td><td class="a4-box ebm-r" t-out="ebm['a4_payment_methods']"/></tr>
+                                <tr><td class="a4-box">ITEMS NUMBER:</td><td class="a4-box ebm-r" t-out="ebm['item_count']"/></tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+                <div style="text-align: center; margin-top: 20px; font-weight: bold; font-size: 14px; white-space: pre-line;" t-out="ebm['bottom_msg']"/>
+            </div>
+        </html>
+    </template>
+</odoo>

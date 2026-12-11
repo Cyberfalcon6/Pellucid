@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.1.34',
+    'version': '3.2.0',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
+    v3.2.0 Changes:
+    - Odoo 20 port. Payload builders, counters and the certified CIS version
+      (3.0.0) are unchanged; see ODOO20_PORT.md for what moved and why.
+
     v3.1.27 Changes:
     - EBM shadow stock is now truly per-company: every read of the shadow ledger
       (stock_master rsdQty payloads, dispatch-time live re-read, Qty (RRA) display,
@@ -57,10 +61,9 @@
       deliveries (parity fix; confirmed no-op for the live flow)
     """,
     'author': 'iConsult Ltd',
-    'depends': ['base', 'account', 'stock', 'sale_stock', 'point_of_sale', 'purchase', 'web'],
+    'depends': ['base', 'account', 'stock', 'sale_stock', 'point_of_sale', 'pos_stock', 'purchase', 'web'],
     'data': [
-        'security/ir.model.access.csv',
-        'security/ebm_security.xml',
+        'security/ir.access.csv',
         'data/ebm_tax_data.xml',
         'data/ebm_uom_data.xml',
         'data/ebm_cron.xml',
@@ -68,6 +71,7 @@
         'views/res_config_settings_views.xml',
         'views/res_company_views.xml',
         'views/report_ebm_receipt.xml',
+        'receipt/pos_ebm_receipt.xml',
         'views/report_ebm_journal.xml',
         'views/account_move_views.xml',
         'views/sale_order_views.xml',
@@ -126,8 +130,9 @@
         ],
         'point_of_sale._assets_pos': [
             'pellucid/static/src/css/pos_ebm.css',
+            'pellucid/static/src/js/ebm_receipt_data.js',
             'pellucid/static/src/js/pos_ebm.js',
-            'pellucid/static/src/xml/pos_receipt.xml',
+            'pellucid/static/src/xml/pos_payment_screen.xml',
             'pellucid/static/src/xml/pos_navbar.xml',
             'pellucid/static/src/xml/ebm_purchase_code_dialog.xml',
         ],

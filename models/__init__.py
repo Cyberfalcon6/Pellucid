@@ -18,6 +18,8 @@ from . import stock_picking
 from . import stock_scrap
 from . import pos_config
 from . import pos_order
+from . import pos_order_receipt
+from . import ir_ui_view
 from . import purchase_order
 from . import pos_session
 from . import pos_payment_method

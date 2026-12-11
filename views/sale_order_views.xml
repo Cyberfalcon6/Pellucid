@@ -14,7 +14,7 @@
                     <field name="ebm_stock_line_count" widget="statinfo" string="EBM Stock"/>
                 </button>
             </xpath>
-            <xpath expr="//field[@name='order_line']/list/field[@name='qty_delivered']" position="after">
+            <xpath expr="//field[@name='order_line']/list/field[@name='qty_invoiced']" position="before">
                 <field name="ebm_qty_reported" optional="show" string="RRA Reported"
                        readonly="1" />
                 <field name="ebm_qty_to_deliver" optional="show" string="Reported Not Delivered"

@@ -145,7 +145,7 @@ class EbmReceiveWizard(models.TransientModel):
                 'picking_id': picking.id,
                 'product_id': line.product_id.id,
                 'product_uom_qty': line.qty,
-                'product_uom': line.product_id.uom_id.id,
+                'uom_id': line.product_id.uom_id.id,
                 'location_id': picking_type.default_location_src_id.id,
                 'location_dest_id': picking_type.default_location_dest_id.id,
                 'company_id': company.id,
@@ -207,7 +207,7 @@ class EbmReceiveWizard(models.TransientModel):
             'name': line.rra_item_nm or line.product_id.name,
             'product_id': line.product_id.id,
             'product_qty': line.qty,
-            'product_uom_id': line.product_id.uom_id.id,
+            'uom_id': line.product_id.uom_id.id,
             'price_unit': line.price_unit,
             'date_planned': fields.Date.today(),
         }) for line in mapped_lines]

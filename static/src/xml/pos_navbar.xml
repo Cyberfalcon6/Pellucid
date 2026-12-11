@@ -3,38 +3,38 @@
     <t t-name="pellucid.Navbar" t-inherit="point_of_sale.Navbar" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('status-buttons')]" position="inside">
             <!-- EBM Paper Size toggle — visible whenever EBM is active -->
-            <t t-if="pos.company.ebm_enabled and pos.company.ebm_initialized">
+            <t t-if="this.pos.company.ebm_enabled and this.pos.company.ebm_initialized">
                 <div class="oe_status btn btn-light btn-lg lh-lg h-100 pe-auto ebm-paper-btn"
-                     t-on-click="() => pos.cycleEbmPaperSize()"
-                     t-att-title="'Receipt paper: ' + pos.ebmPaperSize.size + ' — click to change'">
+                     t-on-click="() => this.pos.cycleEbmPaperSize()"
+                     t-att-title="'Receipt paper: ' + this.pos.ebmPaperSize.size + ' — click to change'">
                     <span class="ebm-paper-icon">&#9112;</span>
                     <span class="ebm-status-label ms-1"
-                          t-esc="pos.ebmPaperSize.size"/>
+                          t-out="this.pos.ebmPaperSize.size"/>
                 </div>
             </t>
-            <t t-if="pos.company.ebm_enabled and pos.company.ebm_initialized">
-                <t t-set="vs" t-value="pos.ebmState.vsdcStatus"/>
+            <t t-if="this.pos.company.ebm_enabled and this.pos.company.ebm_initialized">
+                <t t-set="vs" t-value="this.pos.ebmState.vsdcStatus"/>
                 <div class="oe_status btn btn-light btn-lg lh-lg h-100 pe-auto ebm-status-btn"
                      t-on-click="() => this.pos.refreshVsdcStatus()"
                      t-att-title="vs === 'online'    ? 'VSDC Online — click to refresh'
                                 : vs === 'offline'   ? 'VSDC OFFLINE — click to retry'
-                                : pos.ebmState.checking ? 'Checking VSDC connectivity…'
+                                : this.pos.ebmState.checking ? 'Checking VSDC connectivity…'
                                 : 'VSDC status unknown — click to check'">
                     <!-- Coloured dot -->
                     <span class="ebm-status-dot"
                           t-att-class="{
                               'ebm-dot-online':   vs === 'online',
                               'ebm-dot-offline':  vs === 'offline',
-                              'ebm-dot-checking': pos.ebmState.checking,
-                              'ebm-dot-unknown':  vs === 'unknown' and !pos.ebmState.checking
+                              'ebm-dot-checking': this.pos.ebmState.checking,
+                              'ebm-dot-unknown':  vs === 'unknown' and !this.pos.ebmState.checking
                           }"/>
                     <!-- Label always visible -->
                     <span class="ebm-status-label ms-1">EBM</span>
                     <!-- Status word — hidden on very small screens -->
-                    <t t-if="!ui.isSmall">
+                    <t t-if="!this.ui.isSmall">
                         <span class="ebm-status-sub ms-1"
                               t-att-style="vs === 'offline' ? 'color:#dc3545;' : ''">
-                            <t t-esc="pos.ebmState.checking ? '…'
+                            <t t-out="this.pos.ebmState.checking ? '…'
                                     : vs === 'online'  ? 'ONLINE'
                                     : vs === 'offline' ? 'OFFLINE'
                                     : '?'" />

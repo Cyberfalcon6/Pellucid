@@ -2,13 +2,10 @@
 
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-
-const fieldsRegistry = registry.category("fields");
-
-// Grab the descriptor object {component, supportedTypes, ...} from the registry
-// instead of importing from a path that can shift across Odoo versions.
-const booleanToggleDescriptor = fieldsRegistry.get("boolean_toggle");
-const BooleanToggleField = booleanToggleDescriptor && booleanToggleDescriptor.component;
+import {
+    BooleanToggleField,
+    booleanToggleField,
+} from "@web/views/fields/boolean_toggle/boolean_toggle_field";
 
 class VatRegisteredToggle extends BooleanToggleField {
     setup() {
@@ -16,9 +13,7 @@ class VatRegisteredToggle extends BooleanToggleField {
         this.actionService = useService("action");
     }
 
-    // Odoo 19 BooleanToggleField uses a CheckBox component whose onChange
-    // callback receives the new boolean value directly — NOT a DOM event.
-    // (Odoo 17 passed ev.target.checked; 19 passes the value itself.)
+    // onChange receives the new boolean value directly, not a DOM event.
     async onChange(newValue) {
         if (newValue) {
             // OFF → ON: open the migration wizard instead of writing the field.
@@ -42,7 +37,7 @@ class VatRegisteredToggle extends BooleanToggleField {
     }
 }
 
-fieldsRegistry.add("vat_registered_toggle", {
-    ...booleanToggleDescriptor,
+registry.category("fields").add("vat_registered_toggle", {
+    ...booleanToggleField,
     component: VatRegisteredToggle,
 });

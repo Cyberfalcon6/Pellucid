@@ -28,6 +28,10 @@ class EBMTestCommon(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.company = cls.env.company
+        # Odoo 20 installs no chart of accounts on a bare database, so no sale journal.
+        if not cls.company.chart_template:
+            cls.env['account.chart.template'].try_loading(
+                'generic_coa', company=cls.company, install_demo=False)
 
         # ── Standard codes: item class + the four tax types (ebm.code class '04') ──
         cls.item_class = cls.env['ebm.item.class'].create({
@@ -45,16 +49,21 @@ class EBMTestCommon(TransactionCase):
         # ── Product matrix — storable, registered, item-class + tax-type set.
         #    ebm_registered=True skips the auto-register VSDC call during send. ──
         def _product(name, tax):
-            return cls.env['product.template'].create({
+            tmpl = cls.env['product.template'].create({
                 'name': name,
                 'type': 'consu',
                 'is_storable': True,
                 'list_price': 1000.0,
                 'standard_price': 600.0,
+                'invoice_policy': 'order',
                 'ebm_item_cls_id': cls.item_class.id,
                 'ebm_tax_ty_id': tax.id,
                 'ebm_registered': True,
             })
+            # Registration is checked per company, not on the template.
+            cls.env['ebm.product.company']._upsert(tmpl, cls.company, {
+                'ebm_registered': True, 'ebm_registered_price': 1000.0})
+            return tmpl
         cls.product_A = _product('EBM Test Product A', cls.tax_A)
         cls.product_B = _product('EBM Test Product B', cls.tax_B)
         cls.product_C = _product('EBM Test Product C', cls.tax_C)
@@ -88,10 +97,10 @@ class EBMTestCommon(TransactionCase):
 
         # ── Partners ──
         cls.partner = cls.env['res.partner'].create({
-            'name': 'Walk-in Test Customer', 'company_type': 'person',
+            'name': 'Walk-in Test Customer',
         })
         cls.partner_b2b = cls.env['res.partner'].create({
-            'name': 'B2B Test Customer', 'company_type': 'company', 'vat': '123456789',
+            'name': 'B2B Test Customer', 'vat': '123456789',
         })
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -110,31 +119,27 @@ class EBMTestCommon(TransactionCase):
         }).action_apply_inventory()
 
     def _make_invoice(self, lines, partner=None, **kw):
-        """Build (not post) an out_invoice.
+        """Build (not post) an out_invoice from a confirmed Sales Order.
 
+        action_post refuses storable products with no Sales Order behind them.
         lines: iterable of (product_template, qty, price_unit[, discount]).
         Odoo taxes are left empty on purpose — the EBM rate comes from the
         product's tax type, so this keeps the asserted math clean.
         """
-        inv_lines = []
-        for entry in lines:
-            tmpl, qty, price = entry[0], entry[1], entry[2]
-            discount = entry[3] if len(entry) > 3 else 0.0
-            inv_lines.append((0, 0, {
-                'product_id': tmpl.product_variant_id.id,
-                'quantity': qty,
-                'price_unit': price,
-                'discount': discount,
-                'tax_ids': [(6, 0, [])],
-            }))
-        vals = {
-            'move_type': 'out_invoice',
+        order = self.env['sale.order'].create({
             'partner_id': (partner or self.partner).id,
-            'invoice_date': fields.Date.today(),
-            'invoice_line_ids': inv_lines,
-        }
-        vals.update(kw)
-        return self.env['account.move'].create(vals)
+            'order_line': [(0, 0, {
+                'product_id': entry[0].product_variant_id.id,
+                'product_uom_qty': entry[1],
+                'price_unit': entry[2],
+                'discount': entry[3] if len(entry) > 3 else 0.0,
+                'tax_ids': [(6, 0, [])],
+            }) for entry in lines],
+        })
+        order.action_confirm()
+        invoice = order._create_invoices()
+        invoice.write({'invoice_date': fields.Date.today(), **kw})
+        return invoice
 
     def _queue(self, record, operation):
         """Return the most recent ebm.queue row for a source record + operation."""

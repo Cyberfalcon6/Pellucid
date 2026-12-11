@@ -89,7 +89,8 @@ class StockPicking(models.Model):
         self.ensure_one()
         missing = self.env['product.product']
         for move in self.move_ids.filtered(lambda m: m.state not in ('done', 'cancel')):
-            if move.product_id.tracking == 'none':
+            # Odoo 20: untracked products have tracking=False (was 'none').
+            if not move.product_id.tracking:
                 continue
             if not move.move_line_ids or any(
                 not ml.lot_id and not ml.lot_name for ml in move.move_line_ids

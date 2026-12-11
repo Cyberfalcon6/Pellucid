@@ -16,6 +16,8 @@ class TestSmoke(EBMTestCommon):
 
     def test_invoice_signs_and_spawns_stock(self):
         inv = self._make_invoice([(self.product_B, 2, 1000.0)])
+        delivery = inv.invoice_line_ids.sale_line_ids.order_id.picking_ids
+        self.assertEqual(delivery.state, 'assigned')
         with self.mock_vsdc():
             inv.action_post()
 
@@ -32,3 +34,7 @@ class TestSmoke(EBMTestCommon):
         self.assertTrue(io and io.status == 'sent')
         master = self.env['ebm.queue'].search([('operation', '=', 'stock_master')])
         self.assertTrue(master and all(r.status == 'sent' for r in master))
+
+        # Odoo stock follows RRA: the delivery is validated once the sale is signed
+        self.assertEqual(delivery.state, 'done')
+        self.assertEqual(self.product_B.product_variant_id.qty_available, 998.0)
