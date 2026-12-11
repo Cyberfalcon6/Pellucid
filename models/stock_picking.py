@@ -4,6 +4,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 from ..vsdc_client import VSDCClient
 
+from ..tools import reraise_db_error
 _logger = logging.getLogger(__name__)
 
 STOCK_IO_TYPES = {
@@ -272,6 +273,7 @@ class StockPicking(models.Model):
                         try:
                             picking._enqueue_sibling_transfer_out_to_ebm(sibling)
                         except Exception as e:
+                            reraise_db_error(e)
                             _logger.warning(
                                 'EBM: sibling transfer OUT failed for %s: %s', picking.name, e)
                 elif picking.picking_type_code == 'incoming' and picking.purchase_id:
@@ -280,6 +282,7 @@ class StockPicking(models.Model):
                         try:
                             picking._enqueue_sibling_transfer_in_to_ebm(sibling)
                         except Exception as e:
+                            reraise_db_error(e)
                             _logger.warning(
                                 'EBM: sibling transfer IN failed for %s: %s', picking.name, e)
             # Mark inbox as received and auto-approve with RRA now that stock is actually validated.

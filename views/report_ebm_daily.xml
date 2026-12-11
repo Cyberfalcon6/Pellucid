@@ -48,7 +48,7 @@
                         <table style="width: 60%; border-collapse: collapse; margin-bottom: 18px; font-size: 14px;">
                             <tr>
                                 <td style="width: 130px; color: #666; padding: 3px 0; vertical-align: top;">Trade Name:</td>
-                                <td style="font-weight: bold;"><t t-esc="doc.company_id.name"/></td>
+                                <td style="font-weight: bold;"><t t-esc="doc.company_id._ebm_taxpayer_name()"/></td>
                             </tr>
                             <tr>
                                 <td style="color: #666; padding: 3px 0;">TIN:</td>
@@ -268,7 +268,7 @@
 
                         <!-- ── Orange footer bar ─────────────────────────────── -->
                         <div style="background-color: #BF5C2C; color: white; text-align: center; padding: 10px 0; font-size: 12px; margin-top: 40px;">
-                            &#169; <t t-esc="datetime.datetime.now().year"/> <t t-esc="doc.company_id.name"/>. All Rights Reserved.
+                            &#169; <t t-esc="datetime.datetime.now().year"/> <t t-esc="doc.company_id._ebm_taxpayer_name()"/>. All Rights Reserved.
                         </div>
 
                     </div>

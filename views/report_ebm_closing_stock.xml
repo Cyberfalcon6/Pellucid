@@ -29,7 +29,7 @@
                     </table>
                     <div class="row mb-4">
                         <div class="col-6">
-                            <strong>Company:</strong> <t t-esc="docs.company_id.name"/><br/>
+                            <strong>Company:</strong> <t t-esc="docs.company_id._ebm_taxpayer_name()"/><br/>
                             <strong>TIN:</strong> <t t-esc="docs.company_id.vat"/><br/>
                         </div>
                         <div class="col-6 text-end">

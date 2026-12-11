@@ -33,7 +33,7 @@
                     <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">SALES REPORT</h2>
 
                     <div style="margin-bottom: 14px;">
-                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company.name"/></div>
+                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company._ebm_taxpayer_name()"/></div>
                         <div>TIN: <t t-esc="res_company.vat"/></div>
                         <div>Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></div>
                     </div>

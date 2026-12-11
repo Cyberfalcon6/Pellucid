@@ -38,6 +38,7 @@ from odoo.exceptions import UserError
 from ..vsdc_client import EBM_RESPONSE_CODES, extract_purchase_code_error, extract_duplicate_invoice_error
 from .stock_scrap import SCRAP_SAR_TY_CD
 
+from ..tools import reraise_db_error
 _logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 5
@@ -770,6 +771,7 @@ class EbmQueue(models.Model):
                     try:
                         self.move_id._enqueue_synthetic_stock_io()
                     except Exception as e:
+                        reraise_db_error(e)
                         _logger.warning('EBM: synthetic stock IO failed for %s: %s', self.move_id.name, e)
                     try:
                         self._auto_validate_sale_delivery()
@@ -779,6 +781,7 @@ class EbmQueue(models.Model):
                     try:
                         self.move_id._enqueue_synthetic_stock_refund_io()
                     except Exception as e:
+                        reraise_db_error(e)
                         _logger.warning('EBM: synthetic refund stock IO failed for %s: %s', self.move_id.name, e)
                     try:
                         self._auto_return_sale_delivery()

@@ -4,6 +4,7 @@ import psycopg2
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from ..vsdc_client import VSDCClient, EBMConnectionError, EBMAPIError
+from ..tools import reraise_db_error
 
 _logger = logging.getLogger(__name__)
 
@@ -375,6 +376,10 @@ class ResCompany(models.Model):
 
         # Write in a fresh cursor so the UPDATE never conflicts with the cron's
         # existing snapshot of res_company. The cursor auto-commits on exit.
+        # Only write when something changed (status flipped, or the stored ping is over
+        # 5 minutes old): every committed UPDATE of this row makes any transaction already
+        # running against it fail with a serialization error on its own UPDATE of the row -
+        # e.g. a POS sale bumping the EBM invoice counter while the POS polls this heartbeat.
         with self.env.registry.cursor() as cr:
             cr.execute(
                 """
@@ -384,11 +389,57 @@ class ResCompany(models.Model):
                        write_date = NOW(),
                        write_uid = %s
                  WHERE id = %s
+                   AND (ebm_vsdc_status IS DISTINCT FROM %s
+                        OR ebm_vsdc_last_ping IS NULL
+                        OR ebm_vsdc_last_ping < NOW() - INTERVAL '5 minutes')
                 """,
-                [status, self.env.uid, self.id],
+                [status, self.env.uid, self.id, status],
             )
         self.invalidate_recordset(['ebm_vsdc_status', 'ebm_vsdc_last_ping'])
         return status
+
+    # ─── Taxpayer name ───────────────────────────────────────────────────────
+
+    def _ebm_taxpayer_name(self):
+        """Name for EBM receipts, RRA payloads (taxprNm, trdeNm, topMsg) and EBM reports.
+
+        The taxpayer name RRA returned for this TIN (ebm_taxpr_nm), else the nearest
+        parent company's (branches share the TIN), else the top company's name. Never a
+        branch's own name ("TWC Kigali"): that is an internal label, not the legal entity.
+        """
+        self.ensure_one()
+        node = self.sudo()
+        while node:
+            if (node.ebm_taxpr_nm or '').strip():
+                return node.ebm_taxpr_nm.strip()
+            if not node.parent_id:
+                return node.name or ''
+            node = node.parent_id
+        return ''
+
+    def _ebm_fill_taxpayer_name(self):
+        """Fill ebm_taxpr_nm from RRA when initialization did not return it.
+
+        A repeat initialization (RRA 902, "device already installed") returns no taxpayer
+        details, so the name stayed empty and receipts fell back to the Odoo company name.
+        selectCustomer on our own TIN returns RRA's registered taxpayer name. Never raises:
+        a failed lookup leaves the field empty and is retried by the daily code sync.
+        """
+        for company in self.sudo():
+            if (company.ebm_taxpr_nm or '').strip() or not company.ebm_tin:
+                continue
+            try:
+                res = company._get_vsdc_client(timeout=30).get_customer_by_tin(company.ebm_tin)
+                rows = (res.get('data') or {}).get('custList') or []
+                name = next((r.get('taxprNm').strip() for r in rows
+                             if r.get('custTin', company.ebm_tin) == company.ebm_tin and (r.get('taxprNm') or '').strip()), '')
+            except Exception as e:
+                reraise_db_error(e)
+                _logger.warning('EBM: taxpayer name lookup failed for %s: %s', company.name, e)
+                continue
+            if name:
+                company.ebm_taxpr_nm = name
+                _logger.info('EBM: taxpayer name for %s set from RRA: %s', company.name, name)
 
     def _cron_vsdc_heartbeat(self):
         """Cron job to check VSDC status for all active companies."""
@@ -821,6 +872,7 @@ class ResCompany(models.Model):
             # a different device serial, not a code path here.
             self.write({'ebm_initialized': True})
             self._ebm_stamp_lock_date()
+            self._ebm_fill_taxpayer_name()   # a 902 returns no taxpayer details
             message = 'Device is already initialized on RRA (error 902). Configuration preserved.'
             if not result.get('data'):
                 message += (
@@ -843,6 +895,7 @@ class ResCompany(models.Model):
         self._apply_init_data(info)
         self.write({'ebm_initialized': True})
         self._ebm_stamp_lock_date()
+        self._ebm_fill_taxpayer_name()   # only does something if RRA left taxprNm empty
         self.env['ebm.log'].sudo().create_log(
             company=self,
             operation='initialization',
@@ -1048,6 +1101,7 @@ class ResCompany(models.Model):
                 msg = f"Sync complete. {total_new_codes} standard codes and {new_item_cls} item classes updated."
 
 
+                company._ebm_fill_taxpayer_name()
                 company.sudo().write({
                     'ebm_codes_sync_state': 'idle',
                     'ebm_codes_sync_error': False,

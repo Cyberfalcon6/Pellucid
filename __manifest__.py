@@ -1,10 +1,20 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Pellucid EBM Connector',
-    'version': '3.2.0',
+    'version': '3.2.1',
     'category': 'Accounting/Rwanda',
     'summary': 'Rwanda Revenue Authority EBM 2.1 - Multi-company VSDC Integration',
     'description': """
+    v3.2.1 Changes:
+    - Database errors are no longer swallowed by broad except blocks around EBM numbering:
+      a sale that hit a serialization conflict (POS sale vs. VSDC heartbeat) now gets Odoo's
+      automatic retry instead of failing with "current transaction is aborted".
+    - VSDC heartbeat only writes the company row when the status changes or every 5 minutes.
+    - Taxpayer name: filled from RRA (selectCustomer on our own TIN) when initialization
+      returns none (RRA 902), at initialization and in the daily code sync. Receipts, payloads
+      and EBM reports use it; if empty, the parent company's, then the top company's name -
+      never a branch's own name.
+
     v3.2.0 Changes:
     - Odoo 20 port. Payload builders, counters and the certified CIS version
       (3.0.0) are unchanged; see ODOO20_PORT.md for what moved and why.
