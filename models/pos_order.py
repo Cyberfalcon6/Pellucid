@@ -6,6 +6,7 @@ from odoo import api, fields, models, SUPERUSER_ID
 from odoo.exceptions import UserError
 from ..vsdc_client import VSDCClient, EBM_RESPONSE_CODES, extract_purchase_code_error, extract_duplicate_invoice_error
 
+from ..tools import reraise_db_error
 _logger = logging.getLogger(__name__)
 
 EBM_TAX_RATES = {'A': 0, 'B': 18, 'C': 0, 'D': 0}
@@ -172,11 +173,11 @@ class PosOrder(models.Model):
                     f"VSDC is not functioning correctly (response: {res.get('resultCd')} — {res.get('resultMsg', 'Unknown error')}).\n"
                     "Cannot issue a receipt until the VSDC unit is restored."
                 )
-            company.write({'ebm_vsdc_status': 'online', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            company._ebm_note_vsdc_status('online')
         except UserError:
             raise
         except Exception as e:
-            company.write({'ebm_vsdc_status': 'offline', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            company._ebm_note_vsdc_status('offline')
             raise UserError(
                 f"Cannot reach the VSDC unit: {e}\n"
                 "The receipt cannot be issued until the VSDC connection is restored."
@@ -212,6 +213,7 @@ class PosOrder(models.Model):
                     try:
                         order._enqueue_pos_to_ebm()
                     except Exception as e:
+                        reraise_db_error(e)
                         _logger.error('EBM POS enqueue failed for %s: %s', order.name, e, exc_info=True)
                         order.sudo().write({'ebm_status': 'error'})
         return orders
@@ -577,7 +579,7 @@ class PosOrder(models.Model):
             prc_code = None
 
         payload = {
-            'taxprNm': company.ebm_taxpr_nm or company.name or '',
+            'taxprNm': company._ebm_taxpayer_name(),
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': orig_invc_no,
             'cfmDt': VSDCClient.now_dt(),
@@ -638,9 +640,9 @@ class PosOrder(models.Model):
             # VSDC bridge's own TRNS_SALE_RECEIPT.TRDE_NM column is VARCHAR(20) — see the
             # matching comment in account_move.py's _build_sale_payload for how this was
             # confirmed. Observed live 2026-10-07.
-            'trdeNm': (co.ebm_taxpr_nm or co.name or '')[:20],
+            'trdeNm': co._ebm_taxpayer_name()[:20],
             'adrs': ', '.join(adrs_parts),
-            'topMsg': "\n".join(filter(None, [co.ebm_taxpr_nm or co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
+            'topMsg': "\n".join(filter(None, [co._ebm_taxpayer_name(), ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,
@@ -699,12 +701,15 @@ class PosOrder(models.Model):
                     try:
                         order._enqueue_synthetic_stock_io()
                     except Exception as e:
+                        reraise_db_error(e)
                         _logger.warning('EBM: synthetic POS stock IO failed for %s: %s', order.name, e)
                     try:
                         order._enqueue_synthetic_stock_refund_io()
                     except Exception as e:
+                        reraise_db_error(e)
                         _logger.warning('EBM: synthetic POS refund stock IO failed for %s: %s', order.name, e)
             except Exception as e:
+                reraise_db_error(e)
                 _logger.warning('EBM post-commit: POS stock dispatch failed for order %s: %s', oid, e)
 
         self.env.cr.postcommit.add(_dispatch)
@@ -1040,7 +1045,7 @@ class PosOrder(models.Model):
             }
         return {
             'company': {
-                'name':   co.ebm_taxpr_nm or co.name or '',
+                'name':   co._ebm_taxpayer_name(),
                 'street': co.street or '',
                 'city':   co.city or '',
                 'zip':    co.zip or '',

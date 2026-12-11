@@ -5,7 +5,6 @@
         <field name="model">ebm.stock.closing.report</field>
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">pellucid.report_ebm_closing_stock_template</field>
-        <field name="report_file">pellucid.report_ebm_closing_stock_template</field>
         <field name="print_report_name">'CLOSING_STOCK_%s' % (object.report_date.strftime('%Y%m%d'))</field>
         <field name="binding_type">report</field>
         <field name="paperformat_id" ref="base.paperformat_euro"/>
@@ -30,7 +29,7 @@
                     </table>
                     <div class="row mb-4">
                         <div class="col-6">
-                            <strong>Company:</strong> <t t-esc="docs.company_id.name"/><br/>
+                            <strong>Company:</strong> <t t-esc="docs.company_id._ebm_taxpayer_name()"/><br/>
                             <strong>TIN:</strong> <t t-esc="docs.company_id.vat"/><br/>
                         </div>
                         <div class="col-6 text-end">

@@ -19,7 +19,6 @@
         <field name="model">ebm.purchases.report.wizard</field>
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">pellucid.report_ebm_purchases_template</field>
-        <field name="report_file">pellucid.report_ebm_purchases_template</field>
         <field name="print_report_name">'PURCHASES_REPORT_%s' % (object.date_from.strftime('%Y%m%d') if object.filter_by_date and object.date_from else 'ALL')</field>
         <field name="binding_model_id" ref="model_ebm_purchases_report_wizard"/>
         <field name="binding_type">report</field>
@@ -34,7 +33,7 @@
                     <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">Purchases REPORT</h2>
 
                     <div style="margin-bottom: 14px;">
-                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company.name"/></div>
+                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company._ebm_taxpayer_name()"/></div>
                         <div>TIN: <t t-esc="res_company.vat"/></div>
                         <div>
                             <t t-if="date_from == 'All'">Date: All</t>

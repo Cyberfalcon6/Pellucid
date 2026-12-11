@@ -13,6 +13,7 @@ def _q(value):
     """Round to 2 decimal places with ROUND_HALF_UP; return float for JSON serialisation."""
     return float(Decimal(str(value)).quantize(_CENTS, rounding=ROUND_HALF_UP))
 
+from ..tools import reraise_db_error
 _logger = logging.getLogger(__name__)
 
 
@@ -343,7 +344,7 @@ class AccountMove(models.Model):
             }
         return {
             'company': {
-                'name':    co.ebm_taxpr_nm or co.name or '',
+                'name':    co._ebm_taxpayer_name(),
                 'street':  co.street or '',
                 'city':    co.city or '',
                 'zip':     co.zip or '',
@@ -537,11 +538,11 @@ class AccountMove(models.Model):
                     f"VSDC is not functioning correctly (response: {res.get('resultCd')} — {res.get('resultMsg', 'Unknown error')}).\n"
                     "Cannot issue a receipt until the VSDC unit is restored."
                 )
-            company.write({'ebm_vsdc_status': 'online', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            company._ebm_note_vsdc_status('online')
         except UserError:
             raise
         except Exception as e:
-            company.write({'ebm_vsdc_status': 'offline', 'ebm_vsdc_last_ping': fields.Datetime.now()})
+            company._ebm_note_vsdc_status('offline')
             raise UserError(
                 f"Cannot reach the VSDC unit: {e}\n"
                 "The receipt cannot be issued until the VSDC connection is restored."
@@ -1167,7 +1168,7 @@ class AccountMove(models.Model):
             prc_ord_cd = None
 
         payload = {
-            'taxprNm': self.company_id.ebm_taxpr_nm or self.company_id.name or '',
+            'taxprNm': self.company_id._ebm_taxpayer_name(),
             'invcNo': self.ebm_invoice_no,
             'orgInvcNo': org_invc_no,
             'cfmDt': VSDCClient.now_dt(),
@@ -1232,9 +1233,9 @@ class AccountMove(models.Model):
             # A longer legal name (e.g. "TERRASSA WINES Limited", 22 chars) overflows it and
             # the bridge's own local insert fails with a DataException, surfacing to the
             # cashier as a generic "[899] VSDC disconnected" error — observed live 2026-10-07.
-            'trdeNm': (co.ebm_taxpr_nm or co.name or '')[:20],
+            'trdeNm': co._ebm_taxpayer_name()[:20],
             'adrs': ', '.join(adrs_parts),
-            'topMsg': "\n".join(filter(None, [co.ebm_taxpr_nm or co.name, ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
+            'topMsg': "\n".join(filter(None, [co._ebm_taxpayer_name(), ', '.join(adrs_parts) or None, ('Tel: ' + co.phone) if co.phone else None, ('Email: ' + co.email) if co.email else None, ('TIN: ' + (co.vat or co.ebm_tin)) if (co.vat or co.ebm_tin) else None])),
             'btmMsg': '',
             'prchrAcptcYn': 'Y',
             'custTin': cust_tin if cust_tin else None,
@@ -1684,6 +1685,7 @@ class AccountMove(models.Model):
                     # this bill posting rather than letting RRA get ahead of Odoo stock.
                     raise
                 except Exception as e:
+                    reraise_db_error(e)
                     _logger.warning('EBM: updateImportItems failed for %s: %s', self.name, e)
                     return  # Do not do stockIO if approval wasn't queued
             import_inbox.invalidate_recordset()
@@ -1691,6 +1693,7 @@ class AccountMove(models.Model):
             try:
                 self._enqueue_purchase_stock_io('01')
             except Exception as e:
+                reraise_db_error(e)
                 _logger.warning('EBM: import stockIO enqueue failed for %s: %s', self.name, e)
 
         elif is_formal_purchase:
@@ -1699,6 +1702,7 @@ class AccountMove(models.Model):
             except UserError:
                 raise  # Surface item-class / init errors before the bill commits
             except Exception as e:
+                reraise_db_error(e)
                 _logger.warning('EBM: savePurchases enqueue failed for %s: %s', self.name, e)
                 return
             queue = self.ebm_queue_id
@@ -1761,6 +1765,7 @@ class AccountMove(models.Model):
                 if result:
                     self.ebm_status = 'sent'
             except Exception as e:
+                reraise_db_error(e)
                 _logger.warning('EBM: informal stockIO enqueue failed for %s: %s', self.name, e)
 
     def _enqueue_synthetic_stock_refund_io(self):

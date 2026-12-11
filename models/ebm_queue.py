@@ -36,7 +36,9 @@ from datetime import timedelta
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 from ..vsdc_client import EBM_RESPONSE_CODES, extract_purchase_code_error, extract_duplicate_invoice_error
+from .stock_scrap import SCRAP_SAR_TY_CD
 
+from ..tools import reraise_db_error
 _logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 5
@@ -769,6 +771,7 @@ class EbmQueue(models.Model):
                     try:
                         self.move_id._enqueue_synthetic_stock_io()
                     except Exception as e:
+                        reraise_db_error(e)
                         _logger.warning('EBM: synthetic stock IO failed for %s: %s', self.move_id.name, e)
                     try:
                         self._auto_validate_sale_delivery()
@@ -778,6 +781,7 @@ class EbmQueue(models.Model):
                     try:
                         self.move_id._enqueue_synthetic_stock_refund_io()
                     except Exception as e:
+                        reraise_db_error(e)
                         _logger.warning('EBM: synthetic refund stock IO failed for %s: %s', self.move_id.name, e)
                     try:
                         self._auto_return_sale_delivery()
@@ -941,17 +945,12 @@ class EbmQueue(models.Model):
 
     @staticmethod
     def _fill_and_validate(picking):
-        """Set done qty on move lines = reserved qty, then validate.
+        """Mark the reserved quantities as picked, then validate.
 
-        _action_done() in Odoo 17+ processes stock.move.line.qty_done, not
-        stock.move.quantity. Setting only the move-level qty has no effect.
-        ml.qty_done has an inverse (_inverse_qty_done) that propagates to storage;
-        ml.quantity is the reserved qty we want to receive/deliver in full.
+        stock.move.line has no qty_done field: the reserved qty already sits in
+        ml.quantity, and _action_done() only processes moves flagged as picked.
         """
-        for move in picking.move_ids.filtered(lambda m: m.state not in ('done', 'cancel')):
-            for ml in move.move_line_ids:
-                if not ml.qty_done:
-                    ml.qty_done = ml.quantity  # quantity = reserved/demanded qty on the line
+        picking.move_ids.filtered(lambda m: m.state not in ('done', 'cancel')).picked = True
         picking.with_context(skip_immediate=True, skip_backorder=True)._action_done()
 
     def _auto_validate_purchase_receipt(self):
@@ -1115,17 +1114,16 @@ class EbmQueue(models.Model):
                     picking.name, existing.name,
                 )
                 continue
-            wizard = self.env['stock.return.picking'].with_context(
-                active_id=picking.id,
-                active_ids=[picking.id],
-                active_model='stock.picking',
-            ).create({})
-            # Default quantity is 0; fill from the original move's demand qty
+            # Odoo 20 removed the stock.return.picking wizard: the return is created
+            # straight from the delivery, as a draft whose quantities may be 0.
+            return_picking = picking._create_return()
+            # Fill from the original move's done qty
             # (in this flow delivery qty always equals invoice qty per RRA requirement)
-            for return_line in wizard.product_return_moves:
-                move = return_line.move_id
-                return_line.quantity = move.quantity or move.product_uom_qty
-            return_picking = wizard._create_return()
+            for return_move in return_picking.move_ids:
+                move = return_move.origin_returned_move_id
+                return_move.product_uom_qty = move.quantity or move.product_uom_qty
+            return_picking.action_confirm()
+            return_picking.action_assign()
             if return_picking.state == 'assigned':
                 self._fill_and_validate(return_picking)
             _logger.info(
@@ -1264,10 +1262,11 @@ class EbmQueue(models.Model):
         is set. Reads direction from sarTyCd in the payload:
           '06' = Incoming (inventory → internal) → shadow increases
           '16' = Outgoing (internal → inventory) → shadow decreases
+          '13' = Outgoing scrap (stock.move.is_scrap) → shadow decreases
         """
         payload = json.loads(self.payload_json or '{}')
         sar_ty_cd = payload.get('sarTyCd', '')
-        if sar_ty_cd not in ('06', '16'):
+        if sar_ty_cd not in ('06', '16') and not (sar_ty_cd == SCRAP_SAR_TY_CD and stock_move.is_scrap):
             return
         item_list = payload.get('itemList', [])
         qty = float(item_list[0].get('qty', 0.0)) if item_list else 0.0

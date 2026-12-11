@@ -1,15 +1,16 @@
 /** @odoo-module **/
 
 import { patch } from "@web/core/utils/patch";
-import { useService } from "@web/core/utils/hooks";
 import { PosStore } from "@point_of_sale/app/services/pos_store";
-import { OrderReceipt } from "@point_of_sale/app/screens/receipt_screen/receipt/order_receipt";
+import { PosTicketPrinterPlugin } from "@point_of_sale/app/plugins/pos_ticket_printer_plugin";
+import { PrintPopup } from "@point_of_sale/app/components/popups/print_popup/print_popup";
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
 import { PosOrder } from "@point_of_sale/app/models/pos_order";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
-import { Component, useState, useRef, reactive } from "@odoo/owl";
+import { Component, proxy, t, useProps } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { buildEbmReceipt } from "@pellucid/js/ebm_receipt_data";
 
 /**
  * Returns true if the POS partner qualifies as a B2B customer for EBM purposes:
@@ -57,17 +58,16 @@ function _ebmIsRefundOrder(order) {
 class EbmPurchaseCodeDialog extends Component {
     static template = "pellucid.EbmPurchaseCodeDialog";
     static components = { Dialog };
-    static props = {
-        partnerName: String,
-        close: Function,
-        currentCode: { type: String, optional: true },
-        onConfirm: { type: Function, optional: true },
-        onCancel:  { type: Function, optional: true },
-    };
+    props = useProps({
+        partnerName: t.string(),
+        close: t.function(),
+        currentCode: t.string().optional(),
+        onConfirm: t.function().optional(),
+        onCancel: t.function().optional(),
+    });
 
     setup() {
-        this.state = useState({ code: this.props.currentCode || "" });
-        this.inputRef = useRef("codeInput");
+        this.state = proxy({ code: this.props.currentCode || "" });
     }
 
     confirm() {
@@ -96,11 +96,11 @@ class EbmPurchaseCodeDialog extends Component {
 class EbmRefundReasonDialog extends Component {
     static template = "pellucid.EbmRefundReasonDialog";
     static components = { Dialog };
-    static props = {
-        close: Function,
-        onConfirm: { type: Function, optional: true },
-        onCancel:  { type: Function, optional: true },
-    };
+    props = useProps({
+        close: t.function(),
+        onConfirm: t.function().optional(),
+        onCancel: t.function().optional(),
+    });
 
     static REFUND_REASONS = [
         { code: '01', label: '01 - Missing Quantity' },
@@ -119,7 +119,7 @@ class EbmRefundReasonDialog extends Component {
     ];
 
     setup() {
-        this.state = useState({ reason: null });
+        this.state = proxy({ reason: null });
         this.reasons = EbmRefundReasonDialog.REFUND_REASONS;
     }
 
@@ -141,15 +141,15 @@ class EbmRefundReasonDialog extends Component {
 class EbmReceiptTypeDialog extends Component {
     static template = "pellucid.EbmReceiptTypeDialog";
     static components = { Dialog };
-    static props = {
-        currentType: String,
-        close: Function,
-        onConfirm: Function,
-        onCancel: { type: Function, optional: true },
-    };
+    props = useProps({
+        currentType: t.string(),
+        close: t.function(),
+        onConfirm: t.function(),
+        onCancel: t.function().optional(),
+    });
 
     setup() {
-        this.state = useState({ type: this.props.currentType || "N" });
+        this.state = proxy({ type: this.props.currentType || "N" });
     }
 
     select(type) {
@@ -173,6 +173,87 @@ patch(PosOrder.prototype, {
         const vals = args[0] || {};
         this.ebm_sales_ty_cd = vals.ebm_sales_ty_cd || "N";
     },
+
+    /** Normalized input of buildEbmReceipt; mirrors pos.order._get_ebm_receipt_source (Python). */
+    getEbmReceiptSource(paper) {
+        const company = this.company;
+        let snap = {};
+        try {
+            snap = JSON.parse(this.ebm_receipt_snapshot || "{}") || {};
+        } catch {
+            // unreadable snapshot: fall back to live data
+        }
+        const partner = this.partner_id;
+        const qr = (size) =>
+            this.ebm_qr_url
+                ? `/report/barcode/?barcode_type=QR&value=${this.ebm_qr_url}&width=${size}&height=${size}`
+                : "";
+        const date = this.date_order?.setZone ? this.date_order.setZone("Africa/Kigali") : null;
+        return {
+            paper,
+            logo: "/pellucid/static/description/rra_logo.png",
+            checkmark: "/pellucid/static/description/rra_checkmark.png",
+            training_mode: Boolean(company.ebm_training_mode),
+            sales_ty: this.ebm_sales_ty_cd || "N",
+            state: this.state,
+            nb_print: this.nb_print || 0,
+            amount_total: this.amount_total || 0,
+            company: snap.company || {
+                name: company.ebm_taxpr_nm || company.name || "",
+                street: company.street || "",
+                city: company.city || "",
+                phone: company.phone || "",
+                email: company.email || "",
+                vat: company.vat || company.ebm_tin || "",
+                mrc: company.ebm_mrc_no || "",
+                sdc_id: this.ebm_sdc_id || company.ebm_sdc_id || "",
+                cis: company.ebm_cis_version || "3.0.0",
+                bottom_msg: company.ebm_receipt_bottom_msg || "",
+            },
+            customer: snap.customer || {
+                name: partner?.name || "",
+                vat: partner?.vat || "",
+                phone: partner?.phone || "",
+            },
+            lines: this.lines.map((line) => {
+                const tmpl = line.product_id.product_tmpl_id;
+                const frozen = snap.lines?.[line.id] || {
+                    name: line.product_id.name || "",
+                    item_cd: tmpl?.ebm_item_cd || line.product_id.default_code || "",
+                    tax_ty: company.ebm_vat_registered ? tmpl?.ebm_tax_ty_cd || "B" : "D",
+                };
+                return {
+                    name: frozen.name,
+                    item_cd: frozen.item_cd,
+                    tax_ty: frozen.tax_ty,
+                    qty: line.qty,
+                    price_unit: line.price_unit,
+                    discount: line.discount || 0,
+                    price_subtotal_incl: line.price_subtotal_incl || 0,
+                };
+            }),
+            totals: {
+                taxbl_a: this.ebm_taxbl_amt_a, tax_a: this.ebm_tax_amt_a,
+                taxbl_b: this.ebm_taxbl_amt_b, tax_b: this.ebm_tax_amt_b,
+                taxbl_c: this.ebm_taxbl_amt_c, tax_c: this.ebm_tax_amt_c,
+                taxbl_d: this.ebm_taxbl_amt_d, tax_d: this.ebm_tax_amt_d,
+            },
+            payments: this.payment_ids
+                .filter((p) => !p.is_change)
+                .map((p) => ({ name: p.payment_method_id?.name || "", amount: p.getAmount() })),
+            orig_rcpt_no: this.ebm_orig_rcpt_no,
+            rcpt_no: this.ebm_rcpt_no,
+            sdc_id: this.ebm_sdc_id,
+            intrl_data: this.ebm_intrl_data,
+            rcpt_sign: this.ebm_rcpt_sign,
+            qr: qr(140),
+            qr_a4: qr(120),
+            invoice_no: this.ebm_invoice_no,
+            order_name: this.name || "",
+            date: date ? date.toFormat("dd/MM/yyyy") : "",
+            time: date ? date.toFormat("HH:mm:ss") : "",
+        };
+    },
 });
 
 patch(PaymentScreen.prototype, {
@@ -191,7 +272,7 @@ patch(PaymentScreen.prototype, {
 
         order.ebm_refund_reason = reason;
         if (typeof order.id === 'number') {
-            await this.env.services.orm.write('pos.order', [order.id], {
+            await this.pos.data.orm.write('pos.order', [order.id], {
                 ebm_refund_reason: reason,
             });
         }
@@ -227,7 +308,7 @@ patch(PaymentScreen.prototype, {
         order.ebm_sales_ty_cd = ebmType;
 
         if (typeof order.id === "number") {
-            await this.env.services.orm.write("pos.order", [order.id], {
+            await this.pos.data.orm.write("pos.order", [order.id], {
                 ebm_sales_ty_cd: ebmType,
             });
         }
@@ -241,10 +322,9 @@ patch(PaymentScreen.prototype, {
  *
  *  WHY HERE:
  *    afterOrderValidation() is called at the very end of finalizeValidation(),
- *    which runs while ui.block() is active (the spinner is showing).
- *    Navigation to ReceiptScreen only happens AFTER it resolves.
- *    By awaiting process_ebm_sync here, the receipt screen will render
- *    with the signed data already populated — no flash of the warning banner.
+ *    before anything is printed.
+ *    Odoo 20 runs it behind FeedbackScreen, whose Print button stays disabled
+ *    until this resolves, and stays disabled on a draft (rejected) order.
  *
  *  HOW WE GET THE SERVER ID:
  *    The order's local .id is set to the server integer ID once it has been
@@ -297,7 +377,7 @@ patch(OrderPaymentValidation.prototype, {
                             "products can be sold.\n\n" +
                             "The following products have a non-D tax type:\n" + names,
                     });
-                    return;   // abort before the order is committed
+                    return false;   // abort before the order is committed
                 }
             }
 
@@ -323,7 +403,7 @@ patch(OrderPaymentValidation.prototype, {
                             onCancel:  ()     => resolve(null),
                         });
                     });
-                    if (!reason) return;   // cancelled — abort
+                    if (!reason) return false;   // cancelled — abort
                     order.ebm_refund_reason = reason;
                 }
 
@@ -342,7 +422,7 @@ patch(OrderPaymentValidation.prototype, {
                                     onCancel:  ()  => resolve(null),
                                 });
                             });
-                            if (!code) return;
+                            if (!code) return false;
                             order.ebm_purchase_code = code;
                         }
                     }
@@ -364,7 +444,7 @@ patch(OrderPaymentValidation.prototype, {
                                 onCancel:  ()  => resolve(null),
                             });
                         });
-                        if (!code) return;   // cancelled — abort before the order is committed
+                        if (!code) return false;   // cancelled — abort before the order is committed
                         order.ebm_purchase_code = code;
                     }
                 }
@@ -386,7 +466,7 @@ patch(OrderPaymentValidation.prototype, {
                 if (order.ebm_purchase_code) fieldsToWrite.ebm_purchase_code = order.ebm_purchase_code;
                 if (order.ebm_refund_reason) fieldsToWrite.ebm_refund_reason = order.ebm_refund_reason;
                 fieldsToWrite.ebm_sales_ty_cd = order.ebm_sales_ty_cd || 'N';
-                await this.pos.orm.write('pos.order', [order.id], fieldsToWrite);
+                await this.pos.data.orm.write('pos.order', [order.id], fieldsToWrite);
 
                 // ── Sign with the VSDC BEFORE printing ──
                 // The cashier must hand the customer the legal SIGNED receipt, not a
@@ -408,7 +488,7 @@ patch(OrderPaymentValidation.prototype, {
         console.log("[EBM] VSDC sync started for order", order.id);
         // Returns the promise so callers can await signing before printing.
         // The .catch() below swallows errors (cron retries), so awaiting never throws.
-        return this.pos.orm.call("pos.order", "process_ebm_sync", [[order.id]])
+        return this.pos.data.orm.call("pos.order", "process_ebm_sync", [[order.id]])
             .then((data) => {
                 if (data && data.ebm_status === "sent") {
                     order.ebm_status         = "sent";
@@ -440,7 +520,7 @@ patch(OrderPaymentValidation.prototype, {
                 if (/\[88[1-4]\]/.test(msg)) {
                     // Bad purchase code — clear it so the dialog re-appears next time
                     order.ebm_purchase_code = null;
-                    this.pos.orm.write('pos.order', [order.id], { ebm_purchase_code: false })
+                    this.pos.data.orm.write('pos.order', [order.id], { ebm_purchase_code: false })
                         .catch(() => {});
                     this.pos.notification.add(msg, { type: 'danger', sticky: true });
                     console.warn("[EBM] purchase code rejected, cleared:", msg);
@@ -456,7 +536,7 @@ patch(OrderPaymentValidation.prototype, {
  * ─────────────────────────────────────────────────────────────
  *  EBM: VSDC heartbeat monitor on PosStore
  *
- *  Uses a reactive() object so OWL templates update immediately
+ *  Uses a proxy() object so OWL templates update immediately
  *  when connectivity changes — direct property assignment on a
  *  plain model record isn't guaranteed to trigger re-renders.
  *
@@ -470,11 +550,13 @@ const EBM_PAPER_SIZES = ['80mm', '58mm', 'A4'];
 patch(PosStore.prototype, {
     async setup() {
         // Declare reactive state BEFORE super so templates can bind on first render.
-        this.ebmState = reactive({ vsdcStatus: 'unknown', checking: false });
-        this.ebmPaperSize = reactive({ size: '80mm' });
+        this.ebmState = proxy({ vsdcStatus: 'unknown', checking: false });
+        this.ebmPaperSize = proxy({ size: '80mm' });
         this._vsdcPollTimer = null;
 
         const res = await super.setup(...arguments);
+        // The printer plugin has no access to the store: hand it the live toggle.
+        this.ticketPrinter.ebmPaperSize = this.ebmPaperSize;
 
         // Initialise paper size from the per-terminal pos.config setting.
         const cfgSize = this.config?.ebm_receipt_paper_size;
@@ -488,6 +570,14 @@ patch(PosStore.prototype, {
         }
 
         return res;
+    },
+
+    // A receipt signed by RRA cannot be modified, only refunded (CIS checklist 28).
+    canEditPayment(order) {
+        if (order?.company?.ebm_enabled && order.ebm_rcpt_sign) {
+            return false;
+        }
+        return super.canEditPayment(...arguments);
     },
 
     cycleEbmPaperSize() {
@@ -564,7 +654,7 @@ patch(PosStore.prototype, {
             // Use the server's authoritative result directly (same check Settings
             // uses). No field read-back — that removes a race and an extra failure
             // point.
-            const status = await this.orm.call("res.company", "action_vsdc_heartbeat", [[companyId]]);
+            const status = await this.data.orm.call("res.company", "action_vsdc_heartbeat", [[companyId]]);
             const next = status || 'offline';
             this.ebmState.vsdcStatus = next;
 
@@ -594,344 +684,48 @@ patch(PosStore.prototype, {
 
 /**
  * ─────────────────────────────────────────────────────────────
- *  EBM: Receipt formatting helpers
+ *  EBM: printing
+ *
+ *  Odoo 20 replaced the OrderReceipt component with QWeb templates printed through
+ *  this plugin. EBM orders always print the EBM receipt, whichever variant (full,
+ *  simplified, gift) was asked for.
  * ─────────────────────────────────────────────────────────────
  */
-patch(OrderReceipt.prototype, {
-    setup() {
-        super.setup(...arguments);
-        // OrderReceipt is a presentational component with no pos by default —
-        // it's rendered (often detached) for printing. Without the store we
-        // can't read the live paper-size toggle, so getEbmPaperSize() always
-        // fell back to 80mm and A4 never applied. useService("pos") works in
-        // both the on-screen and the print render (same app env).
-        this.pos = useService("pos");
-    },
-
-    getEbmPaperSize() {
-        return this.pos?.ebmPaperSize?.size || '80mm';
-    },
-
-    // ── Receipt snapshot (frozen-at-signing) helpers ──
-    // order.ebm_receipt_snapshot is a JSON string set when the order was signed.
-    // These return frozen values when present, else live ones — so a reprint
-    // reproduces the signed document even if company/product master data changed.
-    getEbmSnap(order) {
-        const raw = order && order.ebm_receipt_snapshot;
-        if (!raw) return null;
-        try { return JSON.parse(raw); } catch (e) { return null; }
-    },
-
-    ebmCompany(order) {
-        const s = this.getEbmSnap(order);
-        if (s && s.company) return s.company;
-        const c = order.company;
-        return {
-            name:   c.ebm_taxpr_nm || c.name || '',
-            street: c.street || '',
-            city:   c.city || '',
-            zip:    c.zip || '',
-            phone:  c.phone || '',
-            email:  c.email || '',
-            vat:    c.vat || c.ebm_tin || '',
-            mrc:    c.ebm_mrc_no || '',
-            sdc_id: order.ebm_sdc_id || c.ebm_sdc_id || '',
-            cis:    c.ebm_cis_version || '3.0.0',
-            bottom_msg: c.ebm_receipt_bottom_msg || '',
-        };
-    },
-
-    ebmCustomer(order) {
-        const s = this.getEbmSnap(order);
-        if (s && s.customer) return s.customer;
-        const p = order.partner_id;
-        return {
-            name:  p ? (p.name || '') : '',
-            vat:   p && p.vat ? p.vat.trim() : '',
-            phone: p ? (p.phone || '') : '',
-        };
-    },
-
-    ebmLine(order, line) {
-        const s = this.getEbmSnap(order);
-        const sl = s && s.lines && s.lines[line.id];
-        if (sl) return sl;
-        const tmpl = line.product_id.product_tmpl_id;
-        return {
-            name:    line.product_id.name || '',
-            item_cd: (tmpl && tmpl.ebm_item_cd) || line.product_id.default_code || '',
-            tax_ty:  order.company.ebm_vat_registered ? ((tmpl && tmpl.ebm_tax_ty_cd) || 'B') : 'D',
-        };
-    },
-
-    formatEbmString(str) {
-        if (!str || str === "PENDING") return str;
-        const clean = str.replace(/-/g, "");
-        const chunks = clean.match(/.{1,4}/g);
-        return chunks ? chunks.join("-") : clean;
-    },
-
-    formatEbmAmount(amount) {
-        const value = Number(amount);
-        if (Number.isNaN(value)) {
-            return "0.00";
+patch(PosTicketPrinterPlugin.prototype, {
+    async printOrderReceipt(options = {}) {
+        const { order, printBillActionTriggered = false, webFallback = true } = options;
+        if (!order?.company?.ebm_enabled) {
+            return super.printOrderReceipt(...arguments);
         }
-        const [int, dec] = value.toFixed(2).split(".");
-        return int.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + dec;
-    },
+        const paper = this.ebmPaperSize?.size || "80mm";
+        const ebm = buildEbmReceipt(order.getEbmReceiptSource(paper));
+        ebm.is_image = false;
+        const iframe = await this.generateIframe("pellucid.pos_ebm_receipt", { ebm });
 
-    // Whole-number amount, matching the backend A4 report's '{:,.0f}' format.
-    formatEbmWhole(amount) {
-        const value = Number(amount);
-        if (Number.isNaN(value)) {
-            return "0";
+        let result;
+        if (paper === "A4") {
+            // A full page cannot go to a ticket printer.
+            this.printWeb(iframe);
+        } else {
+            result = await this.printWithFallback({ iframe, webFallback });
         }
-        return Math.round(value)
-            .toString()
-            .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    },
-
-    sumEbmCents(...amounts) {
-        return amounts.reduce((acc, v) => acc + (Number(v) || 0), 0);
-    },
-
-    getPhoneTin(phone) {
-        if (!phone) return "";
-        const digits = phone.split("").filter(c => c >= "0" && c <= "9").join("");
-        return digits.length >= 9 ? digits.slice(-9) : "";
-    },
-
-    /**
-     * Returns the net applied amount for each payment line — what was actually
-     * applied to the bill, not what was physically tendered.
-     *
-     * For a 10,000 sale paid with 12,000 cash: returns 10,000 (not 12,000).
-     * For split payments (7,000 cash + 3,000 mobile = 10,000): returns each as-is.
-     * For refunds: returns the absolute value of each line.
-     *
-     * This aligns with the 80mm backend receipt which shows total_amount for the
-     * payment method, never the tendered amount.
-     */
-    getAppliedPaymentLines(paymentLines, orderTotal) {
-        if (!paymentLines || !paymentLines.length) return [];
-        const isRefund = orderTotal < 0;
-        const target = Math.abs(orderTotal);
-
-        const relevant = paymentLines.filter(p => {
-            const amt = p.getAmount();
-            return isRefund ? amt < 0 : amt > 0;
-        });
-
-        let remaining = target;
-        return relevant.map(p => {
-            const tendered = Math.abs(p.getAmount());
-            const applied = Math.min(tendered, remaining);
-            remaining = Math.max(0, remaining - applied);
-            return { line: p, amount: applied };
-        }).filter(e => e.amount > 0);
-    },
-
-    getReceiptDate() {
-        const date = this.order.date_order;
-        if (!date) return "";
-        if (date.toFormat) {
-            return date.setZone("Africa/Kigali").toFormat("dd/MM/yyyy");
+        if (!printBillActionTriggered && (result || webFallback)) {
+            // Unlike core, also count browser prints (result is undefined there):
+            // the next print of this order must be labelled COPY.
+            await this.markReceiptAsPrinted(order);
+        } else if (!order.nb_print) {
+            order.nb_print = 0;
         }
-        const d = new Date(date);
-        return d.toLocaleDateString("en-GB");
-    },
-
-    // dd-mm-yyyy, matching the backend A4 report's date format.
-    getReceiptDateA4() {
-        return this.getReceiptDate().replace(/\//g, "-");
-    },
-
-    // Filler rows so the A4 items table always draws a 13-row bordered box,
-    // like the backend report (discount lines take a second text line, so
-    // they count double).
-    getA4PadRows(order) {
-        const lines = order.lines || [];
-        const discountCount = lines.filter((l) => l.discount > 0).length;
-        const pad = Math.max(0, 13 - lines.length - discountCount);
-        return Array.from({ length: pad }, (_, i) => i);
-    },
-
-    // "PAYMENT METHOD:" cell content for the A4 layout — method names only,
-    // no amounts, matching the backend report.
-    getA4PaymentMethodNames(appliedLines) {
-        if (!appliedLines || !appliedLines.length) {
-            return "CASH";
+        if (result?.warningCode) {
+            this.displayPrinterWarning(result, "Receipt Printer");
         }
-        const names = appliedLines.map((e) =>
-            e.line.payment_method_id.name.split("-").pop().trim().toUpperCase()
-        );
-        return [...new Set(names)].join(", ");
+        return result;
     },
+});
 
-    getReceiptTime() {
-        const date = this.order.date_order;
-        if (!date) return "";
-        if (date.toFormat) {
-            return date.setZone("Africa/Kigali").toFormat("HH:mm:ss");
-        }
-        const d = new Date(date);
-        return d.toLocaleTimeString("en-GB", { hour12: false });
-    },
-
-    /**
-     * Returns tax categories (A, B, C, D) with taxable and tax amounts.
-     * Primary source: order.prices.taxDetails (live Odoo 19 structure).
-     * Fallback: compute from order lines (when loaded from server history).
-     */
-    getEbmTaxTotals() {
-        const totals = {
-            'A': { taxable: 0.0, tax: 0.0, rate: 'EX' },
-            'B': { taxable: 0.0, tax: 0.0, rate: '18.00%' },
-            'C': { taxable: 0.0, tax: 0.0, rate: '0.00%' },
-            'D': { taxable: 0.0, tax: 0.0, rate: '0.00%' }
-        };
-
-        // ── Primary: Odoo 19 taxDetails structure ─────────────────────────────
-        const taxGroups = this.order.prices?.taxDetails?.subtotals?.[0]?.tax_groups;
-        if (taxGroups && taxGroups.length > 0) {
-            for (const group of taxGroups) {
-                const label = (group.group_label || group.group_name || "").toUpperCase();
-                let key = null;
-                if (/\bA\b/.test(label)) key = 'A';
-                else if (/\bB\b/.test(label)) key = 'B';
-                else if (/\bC\b/.test(label)) key = 'C';
-                else if (/\bD\b/.test(label)) key = 'D';
-
-                if (key) {
-                    totals[key].taxable += (group.base_amount_currency ?? group.base_amount ?? 0);
-                    totals[key].tax     += (group.tax_amount_currency  ?? group.tax_amount  ?? 0);
-                }
-            }
-        } else if (this.order.lines && this.order.lines.length > 0) {
-            // ── Fallback: compute from order lines ─────────────────────────
-            for (const line of this.order.lines) {
-                const taxTy = line.product_id?.product_tmpl_id?.ebm_tax_ty_cd || 'B';
-                const key = ['A','B','C','D'].includes(taxTy) ? taxTy : 'B';
-                const taxable = Math.abs(line.price_subtotal || 0);
-                const total   = Math.abs(line.price_subtotal_incl || 0);
-                totals[key].taxable += taxable;
-                totals[key].tax     += Math.abs(total - taxable);
-            }
-        }
-
-        return Object.entries(totals).map(([key, val]) => ({
-            label: key,
-            rate_label: val.rate,
-            taxable: val.taxable,
-            tax: val.tax
-        }));
-    },
-
-    /**
-     * Print receipt with custom paper size selected at print time.
-     * User chooses: 58mm, 80mm, 100mm, A4, or custom CSS width.
-     */
-    printWithCustomPaperSize(sizes) {
-        const { Dialog } = this.env.services.dialog;
-        let selectedSize = '80mm'; // default
-
-        Dialog.create({
-            title: 'Print Receipt — Select Paper Size',
-            contentTemplate: 'pellucid.PrintReceiptSizeDialog',
-            contentData: { sizes },
-            buttons: [
-                {
-                    text: 'Cancel',
-                    close: true,
-                },
-                {
-                    text: 'Print',
-                    primary: true,
-                    onClick: (size) => {
-                        this._applyPaperSizeAndPrint(size || selectedSize);
-                    },
-                },
-            ],
-        });
-    },
-
-    /**
-     * Apply paper width CSS, trigger print, then revert.
-     * For A4: opens a clean popup with only the receipt to bypass POS container constraints.
-     * For thermal widths: sets receipt width inline and calls window.print().
-     */
-    _applyPaperSizeAndPrint(sizeValue) {
-        const receipt = document.querySelector('.pos-receipt');
-        if (!receipt) {
-            console.warn('[EBM] Receipt element not found');
-            return;
-        }
-
-        if (sizeValue && sizeValue.toLowerCase() === 'a4') {
-            // Capture receipt HTML before any DOM mutation
-            const receiptHtml = receipt.outerHTML;
-
-            // Pull in all linked CSS bundles (Odoo assets) and inline <style> blocks
-            const linkTags = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
-                .map(l => l.outerHTML).join('\n');
-            const styleTags = Array.from(document.querySelectorAll('style'))
-                .map(s => `<style>${s.textContent}</style>`).join('\n');
-
-            const htmlDoc = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-${linkTags}
-${styleTags}
-<style>
-@page { size: A4 portrait; margin: 10mm; }
-*, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; width: 100%; background: #fff; }
-.pos-receipt { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
-</style>
-</head>
-<body>${receiptHtml}</body>
-</html>`;
-
-            const printWin = window.open('', '_blank', 'width=900,height=700');
-            if (!printWin) {
-                // Popup blocked — fall back to window.print() with inline width
-                receipt.style.width = '210mm';
-                receipt.style.margin = '0 auto';
-                setTimeout(() => {
-                    window.print();
-                    setTimeout(() => { receipt.style.width = ''; receipt.style.margin = ''; }, 500);
-                }, 100);
-                return;
-            }
-
-            printWin.document.write(htmlDoc);
-            printWin.document.close();
-            // Give stylesheets time to load before triggering the print dialog
-            setTimeout(() => {
-                printWin.focus();
-                printWin.print();
-                printWin.addEventListener('afterprint', () => printWin.close());
-            }, 800);
-            return;
-        }
-
-        // Thermal sizes: set receipt width inline and call window.print()
-        const widthMap = { '58mm': '58mm', '80mm': '80mm', '100mm': '100mm' };
-        const width = widthMap[sizeValue] || sizeValue;
-        const originalWidth = receipt.style.width;
-
-        receipt.style.width = width;
-        receipt.style.margin = '0 auto';
-        receipt.style.padding = '8px';
-
-        setTimeout(() => {
-            window.print();
-            setTimeout(() => {
-                receipt.style.width = originalWidth;
-                receipt.style.margin = '';
-                receipt.style.padding = '';
-            }, 500);
-        }, 100);
+patch(PrintPopup.prototype, {
+    get printList() {
+        const list = super.printList;
+        return this.order.company?.ebm_enabled ? list.slice(0, 1) : list;
     },
 });

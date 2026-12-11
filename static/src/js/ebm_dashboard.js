@@ -2,7 +2,7 @@
 
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { Component, useState, onMounted, onWillUnmount } from "@odoo/owl";
+import { Component, proxy, onMounted, onWillUnmount } from "@odoo/owl";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -44,7 +44,7 @@ class EbmDashboard extends Component {
         this.action     = useService("action");
         this.notification = useService("notification");
 
-        this.state = useState({
+        this.state = proxy({
             loading:   true,
             kpis:      {},
             companies: [],

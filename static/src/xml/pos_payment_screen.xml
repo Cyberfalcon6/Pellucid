@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="pellucid.EbmReceiptTypeDialog">
+        <Dialog title="'EBM Receipt Type'" size="'sm'">
+            <t t-set-slot="default">
+                <div class="alert alert-info mb-3" role="alert">
+                    Select the type of EBM receipt for this order.
+                </div>
+                <div class="d-grid gap-2">
+                    <button class="btn" t-att-class="{ 'btn-primary': this.state.type === 'N', 'btn-outline-secondary': this.state.type !== 'N' }" t-on-click="() => this.select('N')">Normal</button>
+                    <button class="btn" t-att-class="{ 'btn-primary': this.state.type === 'T', 'btn-outline-secondary': this.state.type !== 'T' }" t-on-click="() => this.select('T')">Training</button>
+                    <button class="btn" t-att-class="{ 'btn-primary': this.state.type === 'P', 'btn-outline-secondary': this.state.type !== 'P' }" t-on-click="() => this.select('P')">Proforma</button>
+                </div>
+            </t>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-on-click="() => this.confirm()">Confirm</button>
+                <button class="btn btn-secondary ms-2" t-on-click="() => this.cancel()">Cancel</button>
+            </t>
+        </Dialog>
+    </t>
+
+    <t t-name="pellucid.PaymentScreenButtonsExtension" t-inherit="point_of_sale.PaymentScreenButtons" t-inherit-mode="extension">
+        <xpath expr="//div[@name='tip-order']" position="after">
+            <t t-if="this.currentOrder.company.ebm_enabled">
+                <button class="button btn btn-secondary btn-lg w-100 lh-lg"
+                    t-att-class="{ 'highlight active text-action': this.currentOrder.ebm_sales_ty_cd !== 'N' }"
+                    t-on-click="() => this.openReceiptTypeDialog()">
+                    <i class="fa fa-receipt me-2" />
+                    <span>Receipt Type</span>
+                    <span class="ms-2">
+                        <t t-out="this.currentOrder.ebm_sales_ty_cd === 'T' ? 'Training' : this.currentOrder.ebm_sales_ty_cd === 'P' ? 'Proforma' : 'Normal'" />
+                    </span>
+                </button>
+                <t t-if="this.isEbmRefundOrder()">
+                    <button class="button btn btn-secondary btn-lg w-100 lh-lg"
+                        t-att-class="{ 'highlight active text-action': !this.currentOrder.ebm_refund_reason }"
+                        t-on-click="() => this.openRefundReasonDialog()">
+                        <i class="fa fa-undo me-2" />
+                        <span>Refund Reason</span>
+                        <span class="ms-2" t-if="this.currentOrder.ebm_refund_reason">
+                            <t t-out="this.getRefundReasonLabel(this.currentOrder.ebm_refund_reason)" />
+                        </span>
+                        <span class="ms-2 text-danger" t-else="">Required</span>
+                    </button>
+                </t>
+            </t>
+        </xpath>
+    </t>
+</templates>

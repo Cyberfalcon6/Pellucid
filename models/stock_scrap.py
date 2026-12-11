@@ -9,53 +9,35 @@ _logger = logging.getLogger(__name__)
 EBM_TAX_RATES = {'A': 0.0, 'B': 18.0, 'C': 0.0, 'D': 0.0}
 
 
-class StockScrap(models.Model):
+# SAR type reported for scrapped goods. 13 is what Pellucid's scrap report sent on
+# Odoo 19. Keep every use of it behind this name so it can be changed in one place.
+SCRAP_SAR_TY_CD = '13'
+
+
+class StockMoveScrap(models.Model):
     """
-    Extend stock.scrap to report scrapped goods to the EBM bridge as
-    stock-adjustment-out (sarTyCd='13') once the scrap is confirmed.
+    Report scrapped goods to the EBM bridge once the scrap is done.
+
+    Odoo 20 removed stock.scrap: a scrap is now a stock.move with is_scrap=True, so
+    this reuses stock.move's ebm_status. The trigger lives in stock_move._action_done.
     """
-    _inherit = 'stock.scrap'
+    _inherit = 'stock.move'
 
     ebm_company_initialized = fields.Boolean(
         related='company_id.ebm_initialized', store=False,
     )
-    ebm_status = fields.Selection(
-        selection=[
-            ('not_required', 'Not Required'),
-            ('pending', 'Pending'),
-            ('queued', 'Queued'),
-            ('sent', 'Sent to EBM'),
-            ('error', 'Error'),
-        ],
-        string='EBM Status',
-        default='pending',
-        copy=False,
-        tracking=True,
-    )
-    ebm_queue_id = fields.Many2one(
-        'ebm.queue',
-        string='EBM Queue Entry',
-        readonly=True,
-        copy=False,
-    )
-
-    def action_validate(self):
-        """Override to report the scrap to EBM after validation."""
-        res = super().action_validate()
-        for scrap in self:
-            company = scrap.company_id
-            if company.ebm_enabled and company.ebm_initialized and company.ebm_auto_submit_stock:
-                try:
-                    scrap._enqueue_scrap_to_ebm()
-                except Exception as e:
-                    _logger.warning('EBM scrap enqueue failed for %s: %s', scrap.name, e)
-        return res
 
     def action_send_scrap_to_ebm(self):
         """Manual trigger to send this scrap to EBM."""
         self.ensure_one()
+        if not self.is_scrap or self.state != 'done':
+            raise UserError('Only a confirmed scrap can be reported to EBM.')
         if not self.company_id.ebm_initialized:
             raise UserError('EBM is not initialized.')
+        # The button is hidden once queued/sent; guard the RPC too, a resend would
+        # decrement RRA's stock twice.
+        if self.ebm_status in ('queued', 'sent'):
+            raise UserError('This scrap has already been reported to EBM.')
         self._enqueue_scrap_to_ebm(force=True)
 
     def _enqueue_scrap_to_ebm(self, force=False):
@@ -64,7 +46,7 @@ class StockScrap(models.Model):
             return
 
         product = self.product_id.product_tmpl_id
-        qty = self.scrap_qty
+        qty = self.quantity
         if not qty:
             self.ebm_status = 'not_required'
             return
@@ -104,22 +86,22 @@ class StockScrap(models.Model):
             'totAmt': tot_r,
         }]
 
-        scrap_date = self.date_done or fields.Datetime.now()
+        scrap_date = self.date or fields.Datetime.now()
+        ref = self.reference or f'SCRAP-{self.id}'
         payload = {
-            # sarTyCd='13' = Adjust Out (write-off / scrap)
             'sarNo': self.id,
             'orgSarNo': 0,
             'regTyCd': 'M',
             'custTin': None,
             'custNm': None,
             'custBhfId': '00',
-            'sarTyCd': '13',
+            'sarTyCd': SCRAP_SAR_TY_CD,
             'ocrnDt': VSDCClient.format_date(scrap_date),
             'totItemCnt': 1,
             'totTaxblAmt': taxbl_r,
             'totTaxAmt': tax_r,
             'totAmt': tot_r,
-            'remark': f'Stock scrap: {self.name}',
+            'remark': f'Stock scrap: {ref}',
             'regrId': (self.env.user.login or 'system')[:20],
             'regrNm': (self.env.user.name or 'System')[:20],
             'modrId': (self.env.user.login or 'system')[:20],
@@ -129,7 +111,7 @@ class StockScrap(models.Model):
 
         # Cancel any previously failed queue entries
         old = self.env['ebm.queue'].sudo().search([
-            ('ref', '=', self.name),
+            ('stock_move_id', '=', self.id),
             ('operation', '=', 'stock_io'),
             ('status', 'in', ['dead', 'retry', 'pending']),
         ])
@@ -138,13 +120,14 @@ class StockScrap(models.Model):
 
         queue_item = self.env['ebm.queue'].sudo().enqueue(
             operation='stock_io',
-            ref=self.name,
+            ref=ref,
             payload=payload,
+            stock_move=self,
             company=self.company_id,
         )
-        self.write({'ebm_status': 'queued', 'ebm_queue_id': queue_item.id})
-        _logger.info('EBM scrap %s queued as adjust_out (sarTyCd=13), queue id=%s',
-                     self.name, queue_item.id)
+        self.ebm_status = 'queued'
+        _logger.info('EBM scrap %s queued (sarTyCd=%s), queue id=%s',
+                     ref, SCRAP_SAR_TY_CD, queue_item.id)
 
 
 class StockInventoryAdjustment(models.Model):
