@@ -41,29 +41,29 @@
 
                         <!-- ── Orange header bar ────────────────────────────── -->
                         <div style="background-color: #BF5C2C; color: white; text-align: center; padding: 18px 0; font-size: 22px; font-weight: bold; letter-spacing: 3px; margin-bottom: 22px;">
-                            <t t-esc="doc.report_type"/> Report
+                            <t t-out="doc.report_type"/> Report
                         </div>
 
                         <!-- ── Company info block ───────────────────────────── -->
                         <table style="width: 60%; border-collapse: collapse; margin-bottom: 18px; font-size: 14px;">
                             <tr>
                                 <td style="width: 130px; color: #666; padding: 3px 0; vertical-align: top;">Trade Name:</td>
-                                <td style="font-weight: bold;"><t t-esc="doc.company_id._ebm_taxpayer_name()"/></td>
+                                <td style="font-weight: bold;"><t t-out="doc.company_id._ebm_taxpayer_name()"/></td>
                             </tr>
                             <tr>
                                 <td style="color: #666; padding: 3px 0;">TIN:</td>
-                                <td><t t-esc="doc.company_id.vat or ''"/></td>
+                                <td><t t-out="doc.company_id.vat or ''"/></td>
                             </tr>
                             <tr>
                                 <td style="color: #666; padding: 3px 0;">MRC:</td>
-                                <td><t t-esc="doc.company_id.ebm_mrc_no or 'N/A'"/></td>
+                                <td><t t-out="doc.company_id.ebm_mrc_no or 'N/A'"/></td>
                             </tr>
                             <tr>
                                 <td style="color: #666; padding: 3px 0; vertical-align: top;">Date:</td>
                                 <td>
-                                    <t t-esc="context_timestamp(doc.date_from).strftime('%Y-%m-%d %H:%M')"/>
+                                    <t t-out="context_timestamp(doc.date_from).strftime('%Y-%m-%d %H:%M')"/>
                                     <span style="margin: 0 4px;">&#8211;</span>
-                                    <t t-esc="context_timestamp(doc.date_to).strftime('%Y-%m-%d %H:%M')"/>
+                                    <t t-out="context_timestamp(doc.date_to).strftime('%Y-%m-%d %H:%M')"/>
                                 </td>
                             </tr>
                         </table>
@@ -86,31 +86,31 @@
                                 <!-- 1. Total Sales Amount (NS) -->
                                 <tr style="background-color: #FDF6F2;">
                                     <td style="padding: 7px 12px;">Total Sales Amount (NS)</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.ns_amount)"/> RWF</td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.ns_amount)"/> RWF</td>
                                 </tr>
 
                                 <!-- 2. Total Sales by Main Groups -->
                                 <tr>
                                     <td style="padding: 7px 12px;">Total Sales Amount by Main Groups</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.ns_amount)"/> RWF</td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.ns_amount)"/> RWF</td>
                                 </tr>
 
                                 <!-- 3. NS Receipt Count -->
                                 <tr style="background-color: #FDF6F2;">
                                     <td style="padding: 7px 12px;">Number of Sales Receipts (NS)</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="doc.ns_count"/></td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="doc.ns_count"/></td>
                                 </tr>
 
                                 <!-- 4. Total Refund Amount (NR) -->
                                 <tr>
                                     <td style="padding: 7px 12px;">Total Refund Amount (NR)</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.nr_amount)"/> RWF</td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.nr_amount)"/> RWF</td>
                                 </tr>
 
                                 <!-- 5. NR Receipt Count -->
                                 <tr style="background-color: #FDF6F2;">
                                     <td style="padding: 7px 12px;">Number of Refund Receipts (NR)</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="doc.nr_count"/></td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="doc.nr_count"/></td>
                                 </tr>
 
                                 <!-- 6. Taxable Amounts (payment × NS/NR) -->
@@ -125,23 +125,23 @@
                                             </tr>
                                             <tr t-if="round(doc.pmt_cash_ns, 2) or round(doc.pmt_cash_nr, 2)">
                                                 <td style="padding: 4px 8px;">CASH</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_cash_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_cash_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.pmt_card_ns, 2) or round(doc.pmt_card_nr, 2)">
                                                 <td style="padding: 4px 8px;">CARD / VISA</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_card_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_card_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.pmt_mobile_ns, 2) or round(doc.pmt_mobile_nr, 2)">
                                                 <td style="padding: 4px 8px;">MOBILE MONEY</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_mobile_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_mobile_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.pmt_bank_ns, 2) or round(doc.pmt_bank_nr, 2)">
                                                 <td style="padding: 4px 8px;">BANK TRANSFER</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_bank_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_bank_nr)"/> RWF</td>
                                             </tr>
                                         </table>
                                     </td>
@@ -150,13 +150,13 @@
                                 <!-- 7. Opening Deposit -->
                                 <tr style="background-color: #FDF6F2;">
                                     <td style="padding: 7px 12px;">Opening deposit</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.opening_deposit)"/> RWF</td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.opening_deposit)"/> RWF</td>
                                 </tr>
 
                                 <!-- 8. Items Sold -->
                                 <tr>
                                     <td style="padding: 7px 12px;">Number of items sold</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="doc.items_sold"/></td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="doc.items_sold"/></td>
                                 </tr>
 
                                 <!-- 9. Tax Amounts (payment × NS/NR) -->
@@ -171,23 +171,23 @@
                                             </tr>
                                             <tr t-if="round(doc.tax_cash_ns, 2) or round(doc.tax_cash_nr, 2)">
                                                 <td style="padding: 4px 8px;">CASH</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_cash_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_cash_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_cash_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_cash_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.tax_card_ns, 2) or round(doc.tax_card_nr, 2)">
                                                 <td style="padding: 4px 8px;">CARD / VISA</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_card_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_card_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_card_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_card_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.tax_mobile_ns, 2) or round(doc.tax_mobile_nr, 2)">
                                                 <td style="padding: 4px 8px;">MOBILE MONEY</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_mobile_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_mobile_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_mobile_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_mobile_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.tax_bank_ns, 2) or round(doc.tax_bank_nr, 2)">
                                                 <td style="padding: 4px 8px;">BANK TRANSFER</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_bank_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.tax_bank_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_bank_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.tax_bank_nr)"/> RWF</td>
                                             </tr>
                                         </table>
                                     </td>
@@ -196,19 +196,19 @@
                                 <!-- 10. CS / CR -->
                                 <tr>
                                     <td style="padding: 7px 12px;">Number of Receipt Copies (CS/CR)</td>
-                                    <td style="padding: 7px 12px; text-align: right;">CS : <t t-esc="doc.cs_count"/> | CR : <t t-esc="doc.cr_count"/></td>
+                                    <td style="padding: 7px 12px; text-align: right;">CS : <t t-out="doc.cs_count"/> | CR : <t t-out="doc.cr_count"/></td>
                                 </tr>
 
                                 <!-- 11. TS / TR -->
                                 <tr style="background-color: #FDF6F2;">
                                     <td style="padding: 7px 12px;">Number of Receipts in Training Mode (TS/TR)</td>
-                                    <td style="padding: 7px 12px; text-align: right;">TS : <t t-esc="doc.ts_count"/> | TR : <t t-esc="doc.tr_count"/></td>
+                                    <td style="padding: 7px 12px; text-align: right;">TS : <t t-out="doc.ts_count"/> | TR : <t t-out="doc.tr_count"/></td>
                                 </tr>
 
                                 <!-- 12. PS (Proforma) -->
                                 <tr>
                                     <td style="padding: 7px 12px;">Number of Advance Receipts in Proforma Mode (PS)</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="doc.ps_count"/></td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="doc.ps_count"/></td>
                                 </tr>
 
                                 <!-- 13. Total Sales by payment method (NS / NR) -->
@@ -223,23 +223,23 @@
                                             </tr>
                                             <tr t-if="round(doc.pmt_cash_ns, 2) or round(doc.pmt_cash_nr, 2)">
                                                 <td style="padding: 4px 8px;">CASH</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_cash_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_cash_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_cash_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.pmt_card_ns, 2) or round(doc.pmt_card_nr, 2)">
                                                 <td style="padding: 4px 8px;">CARD / VISA</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_card_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_card_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_card_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.pmt_mobile_ns, 2) or round(doc.pmt_mobile_nr, 2)">
                                                 <td style="padding: 4px 8px;">MOBILE MONEY</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_mobile_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_mobile_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_mobile_nr)"/> RWF</td>
                                             </tr>
                                             <tr t-if="round(doc.pmt_bank_ns, 2) or round(doc.pmt_bank_nr, 2)">
                                                 <td style="padding: 4px 8px;">BANK TRANSFER</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_ns)"/> RWF</td>
-                                                <td style="padding: 4px 8px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.pmt_bank_nr)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_bank_ns)"/> RWF</td>
+                                                <td style="padding: 4px 8px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.pmt_bank_nr)"/> RWF</td>
                                             </tr>
                                         </table>
                                     </td>
@@ -248,13 +248,13 @@
                                 <!-- 14. Discounts -->
                                 <tr>
                                     <td style="padding: 7px 12px;">All discounts</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="'{:,.2f}'.format(doc.total_discount)"/> RWF</td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="'{:,.2f}'.format(doc.total_discount)"/> RWF</td>
                                 </tr>
 
                                 <!-- 15. Incomplete Sales -->
                                 <tr style="background-color: #FDF6F2;">
                                     <td style="padding: 7px 12px;">Number of incomplete sales</td>
-                                    <td style="padding: 7px 12px; text-align: right;"><t t-esc="doc.incomplete_sales"/></td>
+                                    <td style="padding: 7px 12px; text-align: right;"><t t-out="doc.incomplete_sales"/></td>
                                 </tr>
 
                                 <!-- 16. Other registrations -->
@@ -268,7 +268,7 @@
 
                         <!-- ── Orange footer bar ─────────────────────────────── -->
                         <div style="background-color: #BF5C2C; color: white; text-align: center; padding: 10px 0; font-size: 12px; margin-top: 40px;">
-                            &#169; <t t-esc="datetime.datetime.now().year"/> <t t-esc="doc.company_id._ebm_taxpayer_name()"/>. All Rights Reserved.
+                            &#169; <t t-out="datetime.datetime.now().year"/> <t t-out="doc.company_id._ebm_taxpayer_name()"/>. All Rights Reserved.
                         </div>
 
                     </div>

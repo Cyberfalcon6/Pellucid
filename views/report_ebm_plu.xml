@@ -37,9 +37,9 @@
                     <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">PLU REPORT</h2>
 
                     <div style="margin-bottom: 14px;">
-                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company._ebm_taxpayer_name()"/></div>
-                        <div>TIN: <t t-esc="res_company.vat"/></div>
-                        <div>Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></div>
+                        <div style="font-weight: bold; font-size: 15px;"><t t-out="res_company._ebm_taxpayer_name()"/></div>
+                        <div>TIN: <t t-out="res_company.vat"/></div>
+                        <div>Date: <t t-out="date_from"/> - <t t-out="date_to"/></div>
                     </div>
 
                     <t t-if="plu_list">
@@ -58,13 +58,13 @@
                             <tbody>
                                 <t t-foreach="plu_list" t-as="plu">
                                     <tr>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="plu_index + 1"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="plu['itemNm']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="plu['itemCd']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(plu['unit_price'])"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="ebm_tax_rates.get(plu['taxTyCd'], 0)"/>%</td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(plu['qty_sold'])"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(plu['stock_qty'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="plu_index + 1"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="plu['itemNm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="plu['itemCd']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.2f}'.format(plu['unit_price'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="ebm_tax_rates.get(plu['taxTyCd'], 0)"/>%</td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.2f}'.format(plu['qty_sold'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.2f}'.format(plu['stock_qty'])"/></td>
                                     </tr>
                                 </t>
                             </tbody>
@@ -77,7 +77,7 @@
                     </t>
 
                     <div style="text-align: center; margin-top: 40px;">
-                        <div>Generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                        <div>Generated on: <t t-out="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
                     </div>
                 </div>
             </t>

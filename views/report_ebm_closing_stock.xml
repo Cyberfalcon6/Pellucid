@@ -29,11 +29,11 @@
                     </table>
                     <div class="row mb-4">
                         <div class="col-6">
-                            <strong>Company:</strong> <t t-esc="docs.company_id._ebm_taxpayer_name()"/><br/>
-                            <strong>TIN:</strong> <t t-esc="docs.company_id.vat"/><br/>
+                            <strong>Company:</strong> <t t-out="docs.company_id._ebm_taxpayer_name()"/><br/>
+                            <strong>TIN:</strong> <t t-out="docs.company_id.vat"/><br/>
                         </div>
                         <div class="col-6 text-end">
-                            <strong>Report Date:</strong> <t t-esc="docs.report_date.strftime('%Y-%m-%d')"/><br/>
+                            <strong>Report Date:</strong> <t t-out="docs.report_date.strftime('%Y-%m-%d')"/><br/>
                         </div>
                     </div>
                     <div class="text-muted small mb-2" style="font-style: italic;">
@@ -52,10 +52,10 @@
                             <tbody>
                                 <t t-foreach="docs.line_ids" t-as="line">
                                     <tr>
-                                        <td><t t-esc="line.product_id.display_name"/></td>
-                                        <td style="font-family: monospace;"><t t-esc="line.item_cd"/></td>
-                                        <td class="text-end"><t t-esc="'{0:,.2f}'.format(line.qty_at_date)"/></td>
-                                        <td class="text-end"><t t-esc="'{0:,.2f}'.format(line.current_qty)"/></td>
+                                        <td><t t-out="line.product_id.display_name"/></td>
+                                        <td style="font-family: monospace;"><t t-out="line.item_cd"/></td>
+                                        <td class="text-end"><t t-out="'{0:,.2f}'.format(line.qty_at_date)"/></td>
+                                        <td class="text-end"><t t-out="'{0:,.2f}'.format(line.current_qty)"/></td>
                                     </tr>
                                 </t>
                             </tbody>
@@ -68,7 +68,7 @@
                     </t>
                     <div class="text-center mt-5 pt-3" style="border-top: 1px solid #dee2e6;">
                         <p class="text-muted small">
-                            Report generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/>
+                            Report generated on: <t t-out="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/>
                         </p>
                     </div>
                 </div>

@@ -53,19 +53,19 @@
                             <tr>
                                 <td style="width: 50%; padding: 10px; border-right: 1px solid black; vertical-align: top;">
                                     <strong>COMPANY:</strong><br/>
-                                    <t t-esc="snc['name']"/><br/>
-                                    TIN: <t t-esc="snc['vat']"/><br/>
-                                    Branch: <t t-esc="snc.get('branch') or '00'"/><br/>
+                                    <t t-out="snc['name']"/><br/>
+                                    TIN: <t t-out="snc['vat']"/><br/>
+                                    Branch: <t t-out="snc.get('branch') or '00'"/><br/>
                                 </td>
                                 <td style="width: 50%; padding: 10px; vertical-align: top;">
                                     <strong>TRANSACTION:</strong><br/>
-                                    Invoice No: <t t-esc="payload.get('invcNo', '')"/><br/>
-                                    Receipt No: <t t-esc="doc.ebm_rcpt_no"/><br/>
-                                    Type: <t t-esc="r_type"/><br/>
-                                    Operation: <t t-esc="doc.operation"/><br/>
-                                    Customer TIN: <t t-esc="payload.get('custTin') or '-'"/><br/>
-                                    Customer Mobile: <t t-esc="payload.get('custMblNo') or '-'"/><br/>
-                                    Time: <t t-esc="doc.get_local_datetime()"/>
+                                    Invoice No: <t t-out="payload.get('invcNo', '')"/><br/>
+                                    Receipt No: <t t-out="doc.ebm_rcpt_no"/><br/>
+                                    Type: <t t-out="r_type"/><br/>
+                                    Operation: <t t-out="doc.operation"/><br/>
+                                    Customer TIN: <t t-out="payload.get('custTin') or '-'"/><br/>
+                                    Customer Mobile: <t t-out="payload.get('custMblNo') or '-'"/><br/>
+                                    Time: <t t-out="doc.get_local_datetime()"/>
                                 </td>
                             </tr>
                         </table>
@@ -86,13 +86,13 @@
                                     <t t-foreach="items" t-as="line">
                                         <tr style="border-bottom: 1px dashed #ccc;">
                                             <td style="padding: 5px;">
-                                                <div style="font-size: 9px; color: #555;"><t t-esc="line.get('itemCd', '')"/></div>
-                                                <div><t t-esc="line.get('itemNm', '')"/></div>
+                                                <div style="font-size: 9px; color: #555;"><t t-out="line.get('itemCd', '')"/></div>
+                                                <div><t t-out="line.get('itemNm', '')"/></div>
                                             </td>
-                                            <td style="text-align: right; padding: 5px;"><t t-esc="'{0:,.2f}'.format(line.get('qty', 0))"/></td>
-                                            <td style="text-align: right; padding: 5px;"><t t-esc="'{0:,.2f}'.format(line.get('prc', 0))"/></td>
-                                            <td style="text-align: center; padding: 5px;">(<t t-esc="line.get('taxTyCd', 'B')"/>)</td>
-                                            <td style="text-align: right; padding: 5px;"><t t-esc="'{0:,.2f}'.format(line.get('totAmt', 0))"/></td>
+                                            <td style="text-align: right; padding: 5px;"><t t-out="'{0:,.2f}'.format(line.get('qty', 0))"/></td>
+                                            <td style="text-align: right; padding: 5px;"><t t-out="'{0:,.2f}'.format(line.get('prc', 0))"/></td>
+                                            <td style="text-align: center; padding: 5px;">(<t t-out="line.get('taxTyCd', 'B')"/>)</td>
+                                            <td style="text-align: right; padding: 5px;"><t t-out="'{0:,.2f}'.format(line.get('totAmt', 0))"/></td>
                                         </tr>
                                     </t>
                                 </tbody>
@@ -109,15 +109,15 @@
                             <table style="width: 100%;">
                                 <tr>
                                     <td><strong>Total (Taxable):</strong></td>
-                                    <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('totTaxblAmt', 0))"/></td>
+                                    <td style="text-align: right;"><t t-out="'{0:,.2f}'.format(payload.get('totTaxblAmt', 0))"/></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Total Tax:</strong></td>
-                                    <td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('totTaxAmt', 0))"/></td>
+                                    <td style="text-align: right;"><t t-out="'{0:,.2f}'.format(payload.get('totTaxAmt', 0))"/></td>
                                 </tr>
                                 <tr style="border-top: 1px solid black;">
                                     <td><strong>Gross Total:</strong></td>
-                                    <td style="text-align: right; font-weight: bold;"><t t-esc="'{0:,.2f}'.format(payload.get('totAmt', 0))"/></td>
+                                    <td style="text-align: right; font-weight: bold;"><t t-out="'{0:,.2f}'.format(payload.get('totAmt', 0))"/></td>
                                 </tr>
                             </table>
                         </div>
@@ -128,19 +128,19 @@
                             <strong>Tax Summary:</strong>
                             <table style="width: 100%; font-size: 10px; margin-top: 5px;">
                                 <tr t-if="payload.get('taxblAmtA', 0) > 0">
-                                    <td>A-EX:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtA', 0))"/></td>
+                                    <td>A-EX:</td><td style="text-align: right;"><t t-out="'{0:,.2f}'.format(payload.get('taxblAmtA', 0))"/></td>
                                 </tr>
                                 <tr>
-                                    <td>B-18%:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtB', 0))"/></td>
+                                    <td>B-18%:</td><td style="text-align: right;"><t t-out="'{0:,.2f}'.format(payload.get('taxblAmtB', 0))"/></td>
                                 </tr>
                                 <tr>
-                                    <td>Tax B:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxAmtB', 0))"/></td>
+                                    <td>Tax B:</td><td style="text-align: right;"><t t-out="'{0:,.2f}'.format(payload.get('taxAmtB', 0))"/></td>
                                 </tr>
                                 <tr t-if="payload.get('taxblAmtC', 0) > 0">
-                                    <td>C-0%:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtC', 0))"/></td>
+                                    <td>C-0%:</td><td style="text-align: right;"><t t-out="'{0:,.2f}'.format(payload.get('taxblAmtC', 0))"/></td>
                                 </tr>
                                 <tr t-if="payload.get('taxblAmtD', 0) > 0">
-                                    <td>D-0%:</td><td style="text-align: right;"><t t-esc="'{0:,.2f}'.format(payload.get('taxblAmtD', 0))"/></td>
+                                    <td>D-0%:</td><td style="text-align: right;"><t t-out="'{0:,.2f}'.format(payload.get('taxblAmtD', 0))"/></td>
                                 </tr>
                             </table>
                         </div>
@@ -149,12 +149,12 @@
                         <div style="width: 50%; float: right; padding-top: 10px;">
                             <strong>SDC Information</strong><br/>
                             <div style="font-size: 10px; word-wrap: break-word; font-family: monospace;">
-                                <div>SDC ID: <t t-esc="snc['sdc_id'] or '-'"/></div>
-                                <div>VSDC Date: <t t-esc="doc.get_formatted_vsdc_date()"/></div>
-                                <div>Local Time: <t t-esc="doc.get_local_datetime()"/></div>
-                                <div>Intl Data: <t t-esc="doc.ebm_intrl_data"/></div>
-                                <div>Signature: <t t-esc="doc.ebm_rcpt_sign"/></div>
-                                <div>MRC: <t t-esc="snc['mrc']"/></div>
+                                <div>SDC ID: <t t-out="snc['sdc_id'] or '-'"/></div>
+                                <div>VSDC Date: <t t-out="doc.get_formatted_vsdc_date()"/></div>
+                                <div>Local Time: <t t-out="doc.get_local_datetime()"/></div>
+                                <div>Intl Data: <t t-out="doc.ebm_intrl_data"/></div>
+                                <div>Signature: <t t-out="doc.ebm_rcpt_sign"/></div>
+                                <div>MRC: <t t-out="snc['mrc']"/></div>
                             </div>
                         </div>
                         <div style="clear: both;"></div>

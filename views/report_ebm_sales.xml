@@ -33,9 +33,9 @@
                     <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">SALES REPORT</h2>
 
                     <div style="margin-bottom: 14px;">
-                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company._ebm_taxpayer_name()"/></div>
-                        <div>TIN: <t t-esc="res_company.vat"/></div>
-                        <div>Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></div>
+                        <div style="font-weight: bold; font-size: 15px;"><t t-out="res_company._ebm_taxpayer_name()"/></div>
+                        <div>TIN: <t t-out="res_company.vat"/></div>
+                        <div>Date: <t t-out="date_from"/> - <t t-out="date_to"/></div>
                     </div>
 
                     <t t-if="sales_list">
@@ -57,27 +57,27 @@
                             <tbody>
                                 <t t-foreach="sales_list" t-as="sale">
                                     <tr>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale_index + 1"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['buyer_tin']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['buyer_nm']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['rcpt_no']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['invoice_date']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(sale['tot_amt'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="sale_index + 1"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="sale['buyer_tin']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="sale['buyer_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="sale['rcpt_no']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="sale['invoice_date']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.2f}'.format(sale['tot_amt'])"/></td>
                                         <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;">
                                             <t t-foreach="sale['items']" t-as="item_line">
-                                                <div><t t-esc="item_line"/></div>
+                                                <div><t t-out="item_line"/></div>
                                             </t>
                                         </td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(sale['vat'])"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['receipt_type']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="sale['payment_method']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.2f}'.format(sale['vat'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="sale['receipt_type']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="sale['payment_method']"/></td>
                                     </tr>
                                 </t>
                                 <tr style="background-color: #f0f0f0; font-weight: bold;">
                                     <td colspan="5" style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;">Total Sales</td>
-                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(total_amount)"/></td>
+                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.2f}'.format(total_amount)"/></td>
                                     <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"></td>
-                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.2f}'.format(total_vat)"/></td>
+                                    <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.2f}'.format(total_vat)"/></td>
                                     <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"></td>
                                     <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"></td>
                                 </tr>
@@ -91,7 +91,7 @@
                     </t>
 
                     <div style="text-align: center; margin-top: 40px;">
-                        <div>Generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                        <div>Generated on: <t t-out="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
                     </div>
                 </div>
             </t>

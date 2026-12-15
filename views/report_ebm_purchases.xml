@@ -33,11 +33,11 @@
                     <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">Purchases REPORT</h2>
 
                     <div style="margin-bottom: 14px;">
-                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company._ebm_taxpayer_name()"/></div>
-                        <div>TIN: <t t-esc="res_company.vat"/></div>
+                        <div style="font-weight: bold; font-size: 15px;"><t t-out="res_company._ebm_taxpayer_name()"/></div>
+                        <div>TIN: <t t-out="res_company.vat"/></div>
                         <div>
                             <t t-if="date_from == 'All'">Date: All</t>
-                            <t t-else="">Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></t>
+                            <t t-else="">Date: <t t-out="date_from"/> - <t t-out="date_to"/></t>
                         </div>
                     </div>
 
@@ -58,18 +58,18 @@
                             <tbody>
                                 <t t-foreach="purchases_list" t-as="pur">
                                     <tr>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="pur_index + 1"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="pur['spplr_tin']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="pur['spplr_nm']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="pur['rra_invc_no']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="pur['request_date']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.0f}'.format(pur['tot_amt'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="pur_index + 1"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="pur['spplr_tin']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="pur['spplr_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="pur['rra_invc_no']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="pur['request_date']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.0f}'.format(pur['tot_amt'])"/></td>
                                         <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;">
                                             <t t-foreach="pur['items']" t-as="item_line">
-                                                <div><t t-esc="item_line"/></div>
+                                                <div><t t-out="item_line"/></div>
                                             </t>
                                         </td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="pur['tot_item_cnt']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="pur['tot_item_cnt']"/></td>
                                     </tr>
                                 </t>
                             </tbody>
@@ -82,7 +82,7 @@
                     </t>
 
                     <div style="text-align: center; margin-top: 40px;">
-                        <div>Generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                        <div>Generated on: <t t-out="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
                     </div>
                 </div>
             </t>

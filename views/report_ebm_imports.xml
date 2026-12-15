@@ -33,11 +33,11 @@
                     <h2 style="text-align: center; margin: 0 0 18px 0; letter-spacing: 1px;">Imports REPORT</h2>
 
                     <div style="margin-bottom: 14px;">
-                        <div style="font-weight: bold; font-size: 15px;"><t t-esc="res_company._ebm_taxpayer_name()"/></div>
-                        <div>TIN: <t t-esc="res_company.vat"/></div>
+                        <div style="font-weight: bold; font-size: 15px;"><t t-out="res_company._ebm_taxpayer_name()"/></div>
+                        <div>TIN: <t t-out="res_company.vat"/></div>
                         <div>
                             <t t-if="date_from == 'All'">Date: All</t>
-                            <t t-else="">Date: <t t-esc="date_from"/> - <t t-esc="date_to"/></t>
+                            <t t-else="">Date: <t t-out="date_from"/> - <t t-out="date_to"/></t>
                         </div>
                     </div>
 
@@ -60,16 +60,16 @@
                             <tbody>
                                 <t t-foreach="imports_list" t-as="imp">
                                     <tr>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp_index + 1"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['request_date']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['declaration_no']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['item_nm']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.0f}'.format(imp['qty'])"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['qty_unit_cd']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['spplr_nm']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['agnt_nm']"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="'{0:,.0f}'.format(imp['invc_fcur_amt'])"/></td>
-                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-esc="imp['invc_fcur_cd']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp_index + 1"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp['request_date']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp['declaration_no']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp['item_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.0f}'.format(imp['qty'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp['qty_unit_cd']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp['spplr_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp['agnt_nm']"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="'{0:,.0f}'.format(imp['invc_fcur_amt'])"/></td>
+                                        <td style="padding: 6px 8px; text-align: center; border: 1px solid #ddd;"><t t-out="imp['invc_fcur_cd']"/></td>
                                     </tr>
                                 </t>
                             </tbody>
@@ -82,7 +82,7 @@
                     </t>
 
                     <div style="text-align: center; margin-top: 40px;">
-                        <div>Generated on: <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
+                        <div>Generated on: <t t-out="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/></div>
                     </div>
                 </div>
             </t>
